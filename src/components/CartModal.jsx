@@ -1,7 +1,7 @@
 import { checkDeliveryCoverage, deliveryCoverageLimitMeters, hasActiveDeliveryRules, quoteDeliveryFromPins } from '../utils/deliveryPricing';
 import { useCustomerCredit } from '../hooks/useCustomerCredit';
 import OrderFulfillmentPicker from './OrderFulfillmentPicker';
-import { scheduledOrderTimestamp } from '../utils/orderScheduling';
+import { colombiaDateTime, scheduledOrderTimestamp } from '../utils/orderScheduling';
 import React, { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { useCart, getItemUnit } from "@/context/CartContext";
