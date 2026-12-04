@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, ArrowUp, ArrowDown, RotateCcw } from 'lucide-react';
 import BokuFlyerCanvas from './BokuFlyerCanvas';
-import { FLYER, DEFAULT_COPY, getFlyerCatalog, initialFlyerSelection, validateSelection, priceLabel, getFlyerLayout, minimumPrice } from './flyerModel';
+import { FLYER, DEFAULT_COPY, getFlyerCatalog, initialFlyerSelection, validateSelection, priceLabel, getFlyerLayout, minimumPrice, reconcileFlyerSelection } from './flyerModel';
 import { exportFlyerJpeg, loadFlyerImage } from './flyerExport';
 import { parseDraft } from './flyerDraft';
 const inputClass = 'mt-1 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900';
@@ -52,6 +52,8 @@ export default function BokuFlyerBuilder({ products, logoUrl = '/boku-icon-512.p
   const imageUrls = [...new Set([logoUrl,...selected.map(p => p.photo)].filter(Boolean))], imageKey = JSON.stringify(imageUrls);
   const layout = getFlyerLayout(others.length,extras.length,showIncludes,showFooter);
   const selectionError = validateSelection(catalog,dailyIds,otherIds,showExtras ? extraIds : []) || (!layout.fits ? 'Esta selección no cabe con fotos y texto legibles. Quita algún plato u oculta los extras.' : '');
+  const staleSelection = [...dailyIds,...otherIds,...extraIds].some(id => !catalog.otherCandidates.some(p => p.id === id));
+  const repairSelection = () => { const next = reconcileFlyerSelection(catalog,{dailyIds,otherIds,extraIds}); setDailyIds(next.dailyIds); setOtherIds(next.otherIds); setExtraIds(next.extraIds); };
   const missingPhotos = selected.filter(p => !p.photo), ready = imageUrls.every(url => images[url]) && !missingPhotos.length && daily.length === 2;
   const startingPrice = minimumPrice(extras), startingProduct = extras.find(p => p.currentPrice === startingPrice);
   useEffect(() => { revision.current += 1; setExportError(''); },[imageKey,dailyIds,otherIds,extraIds,showExtras,showDescriptions,descriptions,names,copy,showIncludes,showFooter,showStartingPrice]);
@@ -82,7 +84,7 @@ export default function BokuFlyerBuilder({ products, logoUrl = '/boku-icon-512.p
       <nav className="boku-flyer-tabs" aria-label="Pasos del constructor">{['Platos','Textos','Descargar'].map((label,i) => <button type="button" key={label} aria-current={step===i+1 ? 'step' : undefined} onClick={() => setStep(i+1)}>{i+1}. {label}</button>)}</nav>
       <div className="boku-flyer-panel-body"><fieldset disabled={exporting}>
         {step===1 && <><label className="block text-xs font-semibold">Buscar en el catálogo<input type="search" className={inputClass} placeholder="Nombre o categoría" value={query} onChange={e => setQuery(e.target.value)}/></label>
-          <ProductPicker title="Bentos del día" prefix="Bento del día" candidates={catalog.eligible} ids={dailyIds} limit={2} blocked={[]} query={query} onToggle={id => { if(dailyIds.includes(id) || dailyIds.length<2) { toggle(setDailyIds,id); setOtherIds(ids => ids.filter(x => x!==id)); setExtraIds(ids => ids.filter(x => x!==id)); } }} onMove={(i,d) => move(setDailyIds,i,d)}/>
+          <ProductPicker title="Promociones del día" prefix="Bento del día" candidates={catalog.eligible} ids={dailyIds} limit={2} blocked={[]} query={query} onToggle={id => { if(dailyIds.includes(id) || dailyIds.length<2) { toggle(setDailyIds,id); setOtherIds(ids => ids.filter(x => x!==id)); setExtraIds(ids => ids.filter(x => x!==id)); } }} onMove={(i,d) => move(setDailyIds,i,d)}/>
           <ProductPicker title="Galería principal" prefix="Plato de galería" candidates={catalog.otherCandidates} ids={otherIds} blocked={[...dailyIds,...(showExtras ? extraIds : [])]} query={query} onToggle={id => { toggle(setOtherIds,id); setExtraIds(ids => ids.filter(x => x!==id)); }} onMove={(i,d) => move(setOtherIds,i,d)}/>
           <label className="boku-flyer-switch"><input type="checkbox" role="switch" checked={showExtras} onChange={e => setShowExtras(e.target.checked)}/>Mostrar galería de extras</label>
           {showExtras && <ProductPicker title="Pokes y extras" prefix="Extra" candidates={catalog.otherCandidates} ids={extraIds} blocked={[...dailyIds,...otherIds]} query={query} onToggle={id => toggle(setExtraIds,id)} onMove={(i,d) => move(setExtraIds,i,d)}/>}
@@ -95,7 +97,7 @@ export default function BokuFlyerBuilder({ products, logoUrl = '/boku-icon-512.p
         </div>}
         {step===3 && <div className="space-y-4"><h2 className="font-bold text-lg">Revisa y comparte</h2><p className="text-sm text-stone-600">{daily.length} destacados · {others.length} platos · {extras.length} extras. Todos con fotografía.</p><p className="text-sm text-stone-600">El archivo incluye únicamente el flyer. JPG de 2160 × 2700 px, calidad 95%.</p><p className="text-sm text-stone-600">Revisa nombres, precios y el texto de sopa y jugo en la vista previa antes de descargar.</p>{ready && !selectionError && !imageError && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Fotografías listas. Puedes descargar.</p>}</div>}
       </fieldset></div>
-      <div className="boku-flyer-panel-bottom">{selectionError && <p role="status" className="boku-flyer-warning">{selectionError}</p>}{missingPhotos.length>0 && <p role="alert" className="boku-flyer-warning">Falta una foto real de: {missingPhotos.map(p => p.flyerName).join(', ')}.</p>}{imageError && <p role="alert" className="boku-flyer-warning">{imageError} <button type="button" onClick={() => setRetry(n => n+1)} className="underline">Reintentar fotos</button></p>}{!ready&&!imageError&&!missingPhotos.length && <p role="status" className="text-xs text-stone-500">Preparando fotografías…</p>}{exportError && <p role="alert" className="boku-flyer-warning">{exportError}</p>}
+      <div className="boku-flyer-panel-bottom">{selectionError && <p role="status" className="boku-flyer-warning">{selectionError}</p>}{staleSelection && <button type="button" className="boku-flyer-reset" onClick={repairSelection}>Quitar del diseño los platos que ya no están en el catálogo</button>}{missingPhotos.length>0 && <p role="alert" className="boku-flyer-warning">Falta una foto real de: {missingPhotos.map(p => p.flyerName).join(', ')}.</p>}{imageError && <p role="alert" className="boku-flyer-warning">{imageError} <button type="button" onClick={() => setRetry(n => n+1)} className="underline">Reintentar fotos</button></p>}{!ready&&!imageError&&!missingPhotos.length && <p role="status" className="text-xs text-stone-500">Preparando fotografías…</p>}{exportError && <p role="alert" className="boku-flyer-warning">{exportError}</p>}
         <button type="button" className="boku-flyer-download" disabled={exporting||Boolean(selectionError)||!ready||Boolean(imageError)} onClick={download}><Download size={17}/>{exporting ? 'Preparando JPG…' : 'Descargar JPG'}</button><small>1080 × 1350 · Exportación al doble de resolución</small>{saveStatus && <small role="status">{saveStatus}</small>}
       </div>
     </aside>
