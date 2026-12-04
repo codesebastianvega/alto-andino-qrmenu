@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLYER, getFlyerCatalog, getFlyerLayout, initialFlyerSelection, validateSelection, minimumPrice } from '../src/components/admin/boku-flyer/flyerModel.js';
+import { FLYER, getFlyerCatalog, getFlyerLayout, initialFlyerSelection, validateSelection, minimumPrice, featuredPriceLabel, reconcileFlyerSelection } from '../src/components/admin/boku-flyer/flyerModel.js';
 const dish = (id,categorySlug='boku-bentos',price=22000) => ({id,name:id,categorySlug,price,image_url:`/${id}.jpg`});
+
+test('promotional pokes retain configured 22000 price in picker and featured heading',()=>{
+ const c=getFlyerCatalog([{...dish('pollito','boku-bowls'),original_price:28000},{...dish('porky','boku-bowls'),original_price:30000}]);
+ assert.equal(validateSelection(c,['pollito','porky'],[]),'');
+ assert.deepEqual(c.eligible.map(p=>p.currentPrice),[22000,22000]);
+ assert.equal(featuredPriceLabel(c.eligible),new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(22000));
+ assert.match(featuredPriceLabel([c.eligible[0],{...c.eligible[1],currentPrice:24000}]),/^Desde /);
+});
+
+test('stale saved dishes can be removed without resetting custom selections or promoting replacements',()=>{
+ const c=getFlyerCatalog([dish('a'),dish('b'),dish('c')]);
+ const fixed=reconcileFlyerSelection(c,{dailyIds:['a','b'],otherIds:['gone','c'],extraIds:['missing']});
+ assert.deepEqual(fixed,{dailyIds:['a','b'],otherIds:['c'],extraIds:[]});
+ assert.equal(validateSelection(c,fixed.dailyIds,fixed.otherIds,fixed.extraIds),'');
+});
 test('deduplicates category aliases and retains actual sale and original prices',()=>{
  const p={...dish('a','boku-pastas-ramen',19000),original_price:26000};
  const c=getFlyerCatalog([p,{...p,categorySlug:'boku-bentos'},dish('b')]);

@@ -1,5 +1,5 @@
 import { formatCOP } from '../../../utils/money.js';
-export const FLYER = { width: 1080, height: 1350, pixelRatio: 2, quality: 0.95, dailyPrice: 19000 };
+export const FLYER = { width: 1080, height: 1350, pixelRatio: 2, quality: 0.95 };
 export const priceLabel = formatCOP;
 export const DEFAULT_COPY = { title: 'Hoy en Boku', dailyTitle: 'Bentos del día', includes: 'Incluyen sopa del día + jugo', menuTitle: 'También se antoja…', extrasTitle: 'Pokes y más', footer: 'Empaque kraft biodegradable · Hecho con cariño en Boku' };
 export function cleanText(value = '') { return String(value).replace(/\\n/g, ' ').replace(/<[^>]*>/g, '').replace(/[\p{Extended_Pictographic}\uFE0F]/gu, '').replace(/\s+/g, ' ').trim(); }
@@ -19,13 +19,24 @@ export function getFlyerCatalog(products) {
   const all = [...unique.values()].map(p => ({ ...p, flyerName: flyerName(p), photo: p.image_url || p.image || '', basePrice: [p.original_price, p._supabase?.price, p.price].map(Number).find(n => n > 0) || 0, currentPrice: Number(p.price), shortDescription: shortDescription(p) }));
   const bentos = all.filter(p => p.categorySlug === 'boku-bentos');
   const pokes = all.filter(p => p.categorySlug === 'boku-bowls' && !/^arma tu /i.test(p.flyerName) && p.currentPrice > 0);
-  return { eligible: bentos, otherCandidates: all, pokes, pokePrice: minimumPrice(pokes) };
+  return { eligible: [...bentos, ...all.filter(p => !bentos.some(b => b.id === p.id))], otherCandidates: all, pokes, pokePrice: minimumPrice(pokes) };
 }
 export function minimumPrice(products) { const priced = products.filter(p => Number.isFinite(p.currentPrice) && p.currentPrice > 0); return priced.length ? Math.min(...priced.map(p => p.currentPrice)) : null; }
+export function featuredPriceLabel(products) {
+  const minimum = minimumPrice(products);
+  if (minimum === null) return '';
+  return `${products.some(p => p.currentPrice !== minimum) ? 'Desde ' : ''}${priceLabel(minimum)}`;
+}
+export function reconcileFlyerSelection(catalog, selection) {
+  const available = new Set(catalog.otherCandidates.map(p => p.id));
+  const seen = new Set();
+  const keep = ids => ids.filter(id => { if (!available.has(id) || seen.has(id)) return false; seen.add(id); return true; });
+  return { dailyIds: keep(selection.dailyIds).slice(0,2), otherIds: keep(selection.otherIds), extraIds: keep(selection.extraIds) };
+}
 export function initialFlyerSelection(eligible, all = eligible, pokes = []) {
   const ordered = [...eligible].sort((a,b) => Number(Boolean(b.is_daily_special || b.is_bento_del_dia)) - Number(Boolean(a.is_daily_special || a.is_bento_del_dia)));
   const dailyIds = ordered.slice(0,2).map(p => p.id);
-  const otherIds = ordered.slice(2).map(p => p.id);
+  const otherIds = ordered.slice(2).filter(p => p.categorySlug === 'boku-bentos').map(p => p.id);
   // Fill the first six gallery places with existing main dishes, without duplicating promos or bowls.
   for (const p of all) if (otherIds.length < 6 && /pastas|ramen/.test(p.categorySlug || '') && !dailyIds.includes(p.id) && !otherIds.includes(p.id)) otherIds.push(p.id);
   return { dailyIds, otherIds, extraIds: pokes.filter(p => !dailyIds.includes(p.id) && !otherIds.includes(p.id)).slice(0,3).map(p => p.id) };
