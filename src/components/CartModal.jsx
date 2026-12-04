@@ -1972,7 +1972,7 @@ export default function CartModal({ open, onClose }) {
                         Pedido Programado ({preorderScheduleConfig.minScheduleLabel || 'Horario especial'})
                       </p>
                       <p className="text-sky-800 font-medium mt-0.5">
-                        {hasRestrictedItems ? Tu pedido incluye .  : 'Estamos fuera de horario. Puedes enviar tu pedido ahora para más tarde. '}Elige a continuación la hora en que deseas recibirlo.
+                        {hasRestrictedItems ? `Tu pedido incluye ${restrictedCartItems.map(i => i.name).join(', ')}. ` : 'Estamos fuera de horario. Puedes enviar tu pedido ahora para más tarde. '}Elige a continuación la hora en que deseas recibirlo.
                       </p>
                     </div>
                   </div>
