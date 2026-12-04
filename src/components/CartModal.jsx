@@ -1,7 +1,7 @@
 import { checkDeliveryCoverage, deliveryCoverageLimitMeters, hasActiveDeliveryRules, quoteDeliveryFromPins } from '../utils/deliveryPricing';
 import { useCustomerCredit } from '../hooks/useCustomerCredit';
 import OrderFulfillmentPicker from './OrderFulfillmentPicker';
-import { colombiaDateTime, scheduledOrderTimestamp } from '../utils/orderScheduling';
+import { colombiaDateTime, scheduledOrderTimestamp, scheduledServiceError, scheduledServiceSlots } from '../utils/orderScheduling';
 import React, { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import { useParams } from "react-router-dom";
 import { useCart, getItemUnit } from "@/context/CartContext";
@@ -824,79 +824,19 @@ export default function CartModal({ open, onClose }) {
 
   const hasRestrictedItems = restrictedCartItems.length > 0;
 
-  // Compute recommended quick schedule slots for pre-ordered items (e.g. Bentos starting at 12:00 PM)
+  const canScheduleWhileClosed = !isPOSMode && storeStatusInfo?.isScheduleClosed && (fulfillmentModes.scheduled || hasRestrictedItems);
+  const requiresScheduledOrder = !isPOSMode && (hasRestrictedItems || canScheduleWhileClosed);
+  const blockedByStore = !isPOSMode && storeStatusInfo && !storeStatusInfo.isOpen && !canScheduleWhileClosed;
+  const schedulingProducts = useMemo(() => items.map(it => productsMap.get(String(it.productId || it.id))).filter(Boolean),[items,productsMap]);
   const preorderScheduleConfig = useMemo(() => {
-    if (!hasRestrictedItems) {
-      return { minScheduleLabel: '', quickSlots: [] };
-    }
-    let maxFromMinutes = 12 * 60; // default 12:00 PM
-    let minLabel = 'Desde las 12:00 PM';
-
-    restrictedCartItems.forEach(it => {
-      const prod = productsMap.get(String(it.productId || it.id));
-      const info = prod?.schedule_info;
-      if (info?.available_from) {
-        const [h, m] = String(info.available_from).split(':').map(Number);
-        const mins = (h || 12) * 60 + (m || 0);
-        if (mins >= maxFromMinutes) {
-          maxFromMinutes = mins;
-          minLabel = info.from12 ? `Desde las ${info.from12}` : `Desde las ${info.available_from.slice(0, 5)}`;
-        }
-      }
-    });
-
-    const todayPrefix = colombiaDateTime().slice(0, 10);
-    const nowColStr = colombiaDateTime().slice(11, 16);
-    const [nowH, nowM] = nowColStr.split(':').map(Number);
-    const nowMinutes = (nowH || 0) * 60 + (nowM || 0);
-
-    // Base start minutes: at least maxFromMinutes, or rounded next 30m if already past
-    let baseStart = Math.max(maxFromMinutes, Math.ceil((nowMinutes + 15) / 30) * 30);
-    // If already past 8 PM, schedule slots for tomorrow at maxFromMinutes
-    let datePrefix = todayPrefix;
-    let dayPrefixLabel = '';
-    if (baseStart >= 20 * 60) {
-      const tomorrow = new Date(Date.now() - 5 * 3600000 + 86400000).toISOString().slice(0, 10);
-      datePrefix = tomorrow;
-      baseStart = maxFromMinutes;
-      dayPrefixLabel = 'Mañana ';
-    }
-
-    const formatSlotLabel = (totalMins) => {
-      const h24 = Math.floor(totalMins / 60) % 24;
-      const m = totalMins % 60;
-      const ampm = h24 >= 12 ? 'PM' : 'AM';
-      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-      return `${dayPrefixLabel}${h12}:${String(m).padStart(2, '0')} ${ampm}`;
-    };
-
-    const formatSlotIso = (totalMins) => {
-      const h24 = Math.floor(totalMins / 60) % 24;
-      const m = totalMins % 60;
-      return `${datePrefix}T${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-    };
-
-    const offsets = [0, 30, 60, 90, 120];
-    const quickSlots = offsets.map(off => ({
-      label: formatSlotLabel(baseStart + off),
-      value: formatSlotIso(baseStart + off)
-    }));
-
-    return { minScheduleLabel: minLabel, quickSlots };
-  }, [hasRestrictedItems, restrictedCartItems, productsMap]);
-
-  // Auto-enable scheduled mode and prefill first valid slot when pre-order items are in the cart
+    const quickSlots = scheduledServiceSlots({hours:businessHours,locationId:currentLocationId,products:schedulingProducts});
+    return {quickSlots,minScheduleLabel:quickSlots[0]?.label || 'Elige un horario de atención'};
+  },[businessHours,currentLocationId,schedulingProducts]);
   useEffect(() => {
-    if (!isPOSMode && hasRestrictedItems) {
-      if (!isScheduled) {
-        setIsScheduled(true);
-      }
-      if (!scheduledTime && preorderScheduleConfig.quickSlots.length > 0) {
-        setScheduledTime(preorderScheduleConfig.quickSlots[0].value);
-      }
-    }
-  }, [hasRestrictedItems, isPOSMode, isScheduled, scheduledTime, preorderScheduleConfig]);
-
+    if (!requiresScheduledOrder) return;
+    if (!isScheduled) setIsScheduled(true);
+    if (!scheduledTime && preorderScheduleConfig.quickSlots.length) setScheduledTime(preorderScheduleConfig.quickSlots[0].value);
+  },[requiresScheduledOrder,isScheduled,scheduledTime,preorderScheduleConfig]);
   const paymentMethodSummary = useMemo(() => {
     if (isPOSMode) {
       return isPaid ? (paymentMethod || 'Pagado en caja') : 'Pendiente en caja';
@@ -1115,12 +1055,16 @@ export default function CartModal({ open, onClose }) {
       );
       
       const { isOpen, message } = isRestaurantOpen(relevantHours, menuBrand?.config);
-      if (!isOpen) {
+      if ((!isOpen && (!isScheduled || storeStatusInfo?.isManualPause)) || (requiresScheduledOrder && !isScheduled)) {
         toast.error(message || "Lo sentimos, el restaurante está cerrado en este momento.");
         setIsSubmitting(false);
         return;
       }
 
+      if (isScheduled) {
+        const schedulingError = scheduledServiceError(scheduledTime,{hours:businessHours,locationId:currentLocationId,products:schedulingProducts});
+        if (schedulingError) { toast.error(schedulingError); setShowFulfillmentSelector(true); return; }
+      }
       // 0.05 Re-validate Coupon Security or Meal Plan Credits at Submit Time
       if (effectivePromo?.is_meal_plan && discountAmount > 0) {
         const configuredPlans = getConfiguredMealPlans(settings);
@@ -1995,7 +1939,7 @@ export default function CartModal({ open, onClose }) {
           </div>
           
           <div className="flex flex-col gap-2.5">
-            {(!isPOSMode && storeStatusInfo && !storeStatusInfo.isOpen) ? (
+            {(blockedByStore) ? (
               <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex items-start gap-3 animate-in fade-in slide-in-from-bottom-2">
                 <Icon icon="solar:clock-circle-bold" className="text-amber-600 text-2xl flex-shrink-0 mt-0.5" />
                 <div className="flex-1">
@@ -2020,7 +1964,7 @@ export default function CartModal({ open, onClose }) {
               </div>
             ) : !showFulfillmentSelector && !initialMesa && !isPOSMode ? (
               <div className="flex flex-col gap-2">
-                {hasRestrictedItems && (
+                {requiresScheduledOrder && (
                   <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-start gap-2.5 animate-in fade-in">
                     <span className="text-base shrink-0 mt-0.5">📅</span>
                     <div className="flex-1 text-xs leading-snug">
@@ -2028,7 +1972,7 @@ export default function CartModal({ open, onClose }) {
                         Pedido Programado ({preorderScheduleConfig.minScheduleLabel || 'Horario especial'})
                       </p>
                       <p className="text-sky-800 font-medium mt-0.5">
-                        Tu pedido incluye {restrictedCartItems.map(i => i.name).join(', ')}. Elige a continuación la hora en que deseas recibirlo.
+                        {hasRestrictedItems ? `Tu pedido incluye ${restrictedCartItems.map(i => i.name).join(', ')}. ` : 'Estamos fuera de horario. Puedes enviar tu pedido ahora para más tarde. '}Elige a continuación la hora en que deseas recibirlo.
                       </p>
                     </div>
                   </div>
@@ -2040,14 +1984,14 @@ export default function CartModal({ open, onClose }) {
                     e.stopPropagation();
                     setShowFulfillmentSelector(true);
                   }}
-                  disabled={!items.length || (!isPOSMode && storeStatusInfo && !storeStatusInfo.isOpen)}
+                  disabled={!items.length || (blockedByStore)}
                   className="flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl text-base font-bold shadow-lg bg-[#2f4131] active:bg-[#202c21] text-white shadow-[#2f4131]/20 sm:hover:-translate-y-0.5 sm:hover:bg-[#202c21] transition-all active:scale-[0.98] cursor-pointer touch-manipulation select-none relative z-10 disabled:opacity-50 disabled:grayscale disabled:pointer-events-none"
                 >
                   <Icon icon={hasRestrictedItems ? "heroicons:calendar" : (fulfillmentType === 'takeaway' ? "heroicons:shopping-bag" : isDarkKitchen ? "heroicons:truck" : "heroicons:sparkles")} className="text-xl pointer-events-none" />
                   <span className="pointer-events-none">
-                    {(!isPOSMode && storeStatusInfo && !storeStatusInfo.isOpen)
+                    {(blockedByStore)
                       ? "Restaurante Cerrado"
-                      : hasRestrictedItems
+                      : requiresScheduledOrder
                       ? `Programar pedido (${preorderScheduleConfig.minScheduleLabel || 'Elegir hora'})`
                       : (fulfillmentType === 'takeaway' 
                           ? "Elegir entrega y horario"
@@ -2089,7 +2033,7 @@ export default function CartModal({ open, onClose }) {
                   onScheduled={setIsScheduled}
                   time={scheduledTime}
                   onTime={setScheduledTime}
-                  requiresScheduling={!isPOSMode && hasRestrictedItems}
+                  requiresScheduling={requiresScheduledOrder}
                   minScheduleLabel={preorderScheduleConfig.minScheduleLabel}
                   quickSlots={preorderScheduleConfig.quickSlots}
                 />
