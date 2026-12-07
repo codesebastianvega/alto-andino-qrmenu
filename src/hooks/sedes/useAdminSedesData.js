@@ -31,14 +31,15 @@ export function useAdminSedesData() {
     is_main: false,
     is_active: true,
     operational_modes: ['dine_in', 'takeaway', 'delivery'],
-    delivery_radius_km: 5,
-    delivery_fee: 0,
+    delivery_radius_km: 6,
+    delivery_fee: 5000,
     independent_payments: false,
     latitude: null,
     longitude: null,
-    base_delivery_distance_km: 3,
-    extra_km_fee: 1000,
-    free_delivery_threshold: 0
+    base_delivery_distance_km: 2,
+    extra_km_fee: 2000,
+    free_delivery_threshold: 0,
+    free_delivery_distance_m: 0
   });
 
   const fetchHours = async (locationId = null) => {
@@ -90,6 +91,12 @@ export function useAdminSedesData() {
     const mainLocation = locations.find(l => l.is_main);
     
     if (loc) {
+      const rules = loc.delivery_pricing_rules?.version === 2 ? loc.delivery_pricing_rules : null;
+      const baseFeeVal = rules?.enabled ? Number(rules.baseFee ?? loc.delivery_fee ?? 5000) : (loc.delivery_fee != null ? Number(loc.delivery_fee) : 5000);
+      const baseDistKmVal = rules?.enabled ? Number(((rules.baseDistanceM ?? 2000) / 1000).toFixed(2)) : (loc.base_delivery_distance_km != null ? Number(loc.base_delivery_distance_km) : 2);
+      const extraKmFeeVal = rules?.enabled ? Number(rules.extraKmFee ?? loc.extra_km_fee ?? 2000) : (loc.extra_km_fee != null ? Number(loc.extra_km_fee) : 2000);
+      const freeDistMVal = rules ? Number(rules.freeDistanceM ?? 0) : 0;
+
       setEditingLocation(loc);
       setForm({
         name: loc.name || '',
@@ -100,14 +107,15 @@ export function useAdminSedesData() {
         is_main: loc.is_main || false,
         is_active: loc.is_active ?? true,
         operational_modes: loc.operational_modes || ['dine_in', 'takeaway'],
-        delivery_radius_km: loc.delivery_radius_km != null ? Number(loc.delivery_radius_km) : 5,
-        delivery_fee: loc.delivery_fee != null ? Number(loc.delivery_fee) : 0,
+        delivery_radius_km: loc.delivery_radius_km != null ? Number(loc.delivery_radius_km) : 6,
+        delivery_fee: baseFeeVal,
         independent_payments: loc.independent_payments || false,
         latitude: loc.latitude != null ? Number(loc.latitude) : null,
         longitude: loc.longitude != null ? Number(loc.longitude) : null,
-        base_delivery_distance_km: loc.base_delivery_distance_km != null ? Number(loc.base_delivery_distance_km) : 3,
-        extra_km_fee: loc.extra_km_fee != null ? Number(loc.extra_km_fee) : 1000,
-        free_delivery_threshold: loc.free_delivery_threshold != null ? Number(loc.free_delivery_threshold) : 0
+        base_delivery_distance_km: baseDistKmVal,
+        extra_km_fee: extraKmFeeVal,
+        free_delivery_threshold: loc.free_delivery_threshold != null ? Number(loc.free_delivery_threshold) : 0,
+        free_delivery_distance_m: freeDistMVal
       });
     } else {
       setEditingLocation(null);
@@ -120,14 +128,15 @@ export function useAdminSedesData() {
         is_main: locations.length === 0,
         is_active: true,
         operational_modes: ['dine_in', 'takeaway', 'delivery'],
-        delivery_radius_km: 5,
-        delivery_fee: 0,
+        delivery_radius_km: 6,
+        delivery_fee: 5000,
         independent_payments: false,
         latitude: null,
         longitude: null,
-        base_delivery_distance_km: 3,
-        extra_km_fee: 1000,
-        free_delivery_threshold: 0
+        base_delivery_distance_km: 2,
+        extra_km_fee: 2000,
+        free_delivery_threshold: 0,
+        free_delivery_distance_m: 0
       });
     }
     setIsModalOpen(true);
@@ -158,15 +167,33 @@ export function useAdminSedesData() {
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const { free_delivery_distance_m, ...dbFields } = form;
+      const baseDistanceM = Math.max(500, Math.round((Number(form.base_delivery_distance_km) || 2) * 1000));
+      const freeDistanceM = Math.min(baseDistanceM, Math.max(0, Math.round(Number(free_delivery_distance_m) || 0)));
+      const maxDistanceM = Math.max(baseDistanceM, Math.round((Number(form.delivery_radius_km) || 6) * 1000));
+      const locationPayload = {
+        ...dbFields,
+        delivery_pricing_rules: {
+          version: 2,
+          enabled: true,
+          freeDistanceM,
+          baseDistanceM,
+          baseFee: Math.max(0, Math.round(Number(form.delivery_fee) || 0)),
+          extraKmFee: Math.max(0, Math.round(Number(form.extra_km_fee) || 0)),
+          extraKmMode: 'started',
+          maxDistanceM
+        }
+      };
+
       let res;
       let locationId;
       if (editingLocation) {
-        res = await updateLocation(editingLocation.id, form);
+        res = await updateLocation(editingLocation.id, locationPayload);
         if (res.error) throw res.error;
         locationId = editingLocation.id;
-        toast.success('Sede actualizada');
+        toast.success('Sede y tarifas de domicilio actualizadas');
       } else {
-        res = await createLocation(form);
+        res = await createLocation(locationPayload);
         if (res.error) throw res.error;
         locationId = res.data?.id;
         toast.success('Sede creada correctamente');

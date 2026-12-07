@@ -159,6 +159,53 @@ export default function SedeOpsDeliveryTab({
         </FormField>
       </div>
 
+      {/* Distancia gratis por cercanía + Simulador en vivo */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <FormField label="Distancia Gratis por Cercanía (metros, 0 = siempre cobrar tarifa base)">
+          <div className="flex items-center gap-3 p-3 bg-white rounded-xl border border-gray-200 focus-within:border-[#2f4131] transition-all">
+            <div className="w-9 h-9 rounded-lg bg-teal-50 flex items-center justify-center text-teal-700 shrink-0">
+              <Icon icon="solar:walking-round-bold" width="18" />
+            </div>
+            <input 
+              type="number" 
+              min="0" 
+              step="50"
+              value={form.free_delivery_distance_m ?? 0}
+              onChange={(e) => setForm({...form, free_delivery_distance_m: Math.max(0, parseInt(e.target.value) || 0)})}
+              placeholder="0"
+              className="flex-1 font-semibold text-gray-900 text-sm bg-transparent border-none outline-none focus:ring-0"
+            />
+            <span className="text-xs font-semibold text-gray-400">metros</span>
+          </div>
+        </FormField>
+
+        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200/90 flex flex-col justify-center">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 mb-2">
+            📊 Vista previa de cobro progresivo
+          </span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center">
+            {[1, 2.5, 4, Math.max(5, Math.round(Number(form.delivery_radius_km) || 6))].map((km) => {
+              const distM = km * 1000;
+              const freeM = Number(form.free_delivery_distance_m) || 0;
+              const baseM = Math.max(500, (Number(form.base_delivery_distance_km) || 2) * 1000);
+              const baseFee = Number(form.delivery_fee) || 0;
+              const extraFee = Number(form.extra_km_fee) || 0;
+              const isFree = distM <= freeM;
+              const extraKm = Math.ceil(Math.max(0, distM - baseM) / 1000);
+              const price = isFree ? 0 : baseFee + extraKm * extraFee;
+              return (
+                <div key={km} className="bg-white rounded-lg border border-slate-200 py-1.5 px-1">
+                  <div className="text-[10px] font-bold text-slate-500">{km} km</div>
+                  <div className="text-xs font-black text-emerald-700">
+                    {price === 0 ? 'Gratis' : `$${price.toLocaleString('es-CO')}`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
       <FormField label="Coordenadas GPS de la Sede (Punto de Partida)">
         <div className="p-4 bg-white rounded-xl border border-gray-200 flex flex-col gap-3">
           <div className="flex items-center justify-between flex-wrap gap-2">

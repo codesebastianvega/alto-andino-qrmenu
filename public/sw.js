@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'aluna-shell-v23';
+const CACHE_VERSION = 'aluna-shell-v24';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/favicon.png'];
 
 self.addEventListener('install', (event) => {
