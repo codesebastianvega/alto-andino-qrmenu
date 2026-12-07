@@ -43,6 +43,7 @@ export default function CustomerRouteMap({
   onExternalModalClose = null
 }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [hasMovedPin, setHasMovedPin] = useState(false);
   const coordsChangeRef = useRef(onCoordsChange);
   coordsChangeRef.current = onCoordsChange;
 
@@ -51,6 +52,13 @@ export default function CustomerRouteMap({
       setIsModalOpen(true);
     }
   }, [externalModalOpen]);
+
+  const isSameAsSede = Boolean(
+    sedeCoords?.[0] &&
+    customerCoords?.[0] &&
+    Math.abs(Number(sedeCoords[0]) - Number(customerCoords[0])) < 0.0001 &&
+    Math.abs(Number(sedeCoords[1]) - Number(customerCoords[1])) < 0.0001
+  );
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
@@ -217,12 +225,14 @@ export default function CustomerRouteMap({
       if (onCoordsChange) {
         custMarker.on('dragend', () => {
           const pos = custMarker.getLatLng();
+          setHasMovedPin(true);
           if (line && sedeCoords?.[0]) line.setLatLngs([sedeCoords, [pos.lat, pos.lng]]);
           coordsChangeRef.current?.({ lat: pos.lat, lng: pos.lng });
         });
 
         map.on('click', (e) => {
           const { lat, lng } = e.latlng;
+          setHasMovedPin(true);
           custMarker.setLatLng([lat, lng]);
           if (line && sedeCoords?.[0]) line.setLatLngs([sedeCoords, [lat, lng]]);
           coordsChangeRef.current?.({ lat, lng });
@@ -348,13 +358,15 @@ export default function CustomerRouteMap({
 
               <button
                 type="button"
+                disabled={isSameAsSede && !hasMovedPin}
                 onClick={() => {
+                  if (isSameAsSede && !hasMovedPin) return;
                   if (onConfirmPoint) onConfirmPoint({ lat: effectiveCustomer[0], lng: effectiveCustomer[1] });
                   handleCloseModal();
                 }}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition-all shadow-sm cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-neutral-300 disabled:text-neutral-500 disabled:cursor-not-allowed text-white text-xs font-black transition-all shadow-sm cursor-pointer"
               >
-                ✓ Confirmar este Punto en el Mapa
+                {isSameAsSede && !hasMovedPin ? 'Mueve el pin a tu ubicación para confirmar' : '✓ Confirmar este Punto en el Mapa'}
               </button>
             </div>
           </div>
