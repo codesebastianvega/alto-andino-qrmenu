@@ -19,6 +19,40 @@ export default async function handler(req, res) {
     const locationId = '48be7326-6355-481b-b334-b7edc4b82e6f';
     const baseUrl = 'https://aluna-qrmenu.vercel.app';
 
+    if (req.query?.action === 'update-delivery-pricing') {
+      const radiusKm = Number(req.query?.radius_km ?? 6);
+      const baseFee = Number(req.query?.base_fee ?? 5000);
+      const baseDistanceKm = Number(req.query?.base_distance_km ?? 2);
+      const extraKmFee = Number(req.query?.extra_km_fee ?? 2000);
+      const freeDistanceM = Number(req.query?.free_distance_m ?? 0);
+
+      const { data, error } = await supabase
+        .from('locations')
+        .update({
+          delivery_radius_km: radiusKm,
+          delivery_fee: baseFee,
+          base_delivery_distance_km: baseDistanceKm,
+          extra_km_fee: extraKmFee,
+          delivery_pricing_rules: {
+            version: 2,
+            enabled: true,
+            freeDistanceM,
+            baseDistanceM: Math.round(baseDistanceKm * 1000),
+            baseFee,
+            extraKmFee,
+            extraKmMode: 'started',
+            maxDistanceM: Math.round(radiusKm * 1000)
+          },
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', locationId)
+        .select('id, name, delivery_radius_km, delivery_fee, base_delivery_distance_km, extra_km_fee, delivery_pricing_rules')
+        .single();
+
+      if (error) throw error;
+      return res.status(200).json({ success: true, hasServiceKey: Boolean(SUPABASE_SERVICE_KEY), location: data });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')
