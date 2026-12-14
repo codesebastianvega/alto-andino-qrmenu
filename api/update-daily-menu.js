@@ -26,18 +26,55 @@ export default async function handler(req, res) {
 
       const results = [];
       for (const pid of ids) {
-        // Detach historical order_items (keeps product_name, price, quantity, totals 100% intact!)
+        // Detach historical order_items if nullable, otherwise hide cleanly (category_id: null, is_active: false)
         await supabase.from('order_items').update({ product_id: null }).eq('product_id', pid);
         await supabase.from('location_product_status').delete().eq('product_id', pid);
         await supabase.from('location_product_prices').delete().eq('product_id', pid);
         const { error: delErr } = await supabase.from('products').delete().eq('id', pid);
         if (delErr) {
-          results.push({ id: pid, mode: 'failed', reason: delErr.message });
+          await supabase.from('products').update({ is_active: false, stock_status: 'out', category_id: null, subcategory: null }).eq('id', pid);
+          results.push({ id: pid, mode: 'hidden_archived', reason: delErr.message });
         } else {
           results.push({ id: pid, mode: 'deleted' });
         }
       }
       return res.status(200).json({ success: true, results });
+    }
+
+    if (req.query?.action === 'finalize-pastas-to-ramen') {
+      const pastaIds = [
+        'b0000b16-0000-4000-a000-000000000006', // Pasta Alfredo
+        'b0000f01-0000-4000-a000-000000000001', // Conchiglie Rosso
+        'b0000f02-0000-4000-a000-000000000002', // Espagueti Boloñesa
+        'b0000f03-0000-4000-a000-000000000003'  // Espagueti Boloñesa Veggie
+      ];
+      const removed = [];
+      for (const pid of pastaIds) {
+        await supabase.from('location_product_status').delete().eq('product_id', pid);
+        await supabase.from('location_product_prices').delete().eq('product_id', pid);
+        const { error: delErr } = await supabase.from('products').delete().eq('id', pid);
+        if (delErr) {
+          await supabase.from('products').update({ is_active: false, stock_status: 'out', category_id: null, subcategory: null }).eq('id', pid);
+          removed.push({ id: pid, mode: 'hidden_archived' });
+        } else {
+          removed.push({ id: pid, mode: 'deleted' });
+        }
+      }
+
+      // Borrar grupo de modificadores de Pastas
+      await supabase.from('modifier_options').delete().eq('group_id', 'b0000c20-0000-4000-a000-000000000002');
+      await supabase.from('modifier_groups').delete().eq('id', 'b0000c20-0000-4000-a000-000000000002');
+
+      // Renombrar categoría BOKU Pastas & Ramen -> Ramen & Sushi (pausada por ahora)
+      await supabase.from('categories').update({
+        name: 'Ramen & Sushi',
+        slug: 'ramen-sushi',
+        banner_title: 'Ramen & Sushi',
+        banner_description: 'Próximamente · Línea oriental de ramen artesanal y sushi.',
+        is_active: false
+      }).eq('id', 'b0000c03-0000-4000-a000-000000000003');
+
+      return res.status(200).json({ success: true, removed, category: 'Ramen & Sushi (pausada)' });
     }
 
     if (req.query?.action === 'apply-pricing-and-modifiers') {
