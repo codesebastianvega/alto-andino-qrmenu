@@ -609,6 +609,73 @@ export default async function handler(req, res) {
       });
     }
 
+    if (req.query?.action === 'catalog-cleanup-phase4') {
+      const catBowlsId = '6316a6dc-8a4c-4cc1-874b-4f3d362ed635';
+      const log = { renamed: [], movedToBowls: [], updated: [], homeUpdated: false };
+
+      // 1. Renombrar Bento Mediterráneo -> Mediterráneo Fresh Bowl
+      await supabase
+        .from('products')
+        .update({ name: 'Mediterráneo Fresh Bowl' })
+        .eq('id', 'b0000b18-0000-4000-a000-000000000018');
+      log.renamed.push('Mediterráneo Fresh Bowl');
+
+      // 2. Mover Frijolada, Birria, Bogotano y Mestizo a BOKU Bowls (bowls normales, pausados hasta que se prendan)
+      const normalBowls = [
+        { id: 'b0000b26-0000-4000-a000-000000000026', name: 'Bento Frijolada de la Casa' },
+        { id: 'b0000b19-0000-4000-a000-000000000019', name: 'Birria Bowl' },
+        { id: 'b0000b13-0000-4000-a000-000000000003', name: 'Bowl Bogotano (Goulash de Res & Puré)' },
+        { id: 'b0000b14-0000-4000-a000-000000000004', name: 'Bowl Mestizo' }
+      ];
+      for (const b of normalBowls) {
+        const { error } = await supabase
+          .from('products')
+          .update({
+            category_id: catBowlsId,
+            subcategory: 'Bowls Wok & Calientes'
+          })
+          .eq('id', b.id);
+        if (error) throw error;
+        log.movedToBowls.push(b.name);
+      }
+
+      // 3. Actualizar Tokyo Crunchy -> Pollo empanizado en panko (sin atún ni salmón)
+      await supabase
+        .from('products')
+        .update({
+          description:
+            'Pechuga de pollo selecta apanada en panko dorado crocante al momento, acompañada de huevo artesanal estilo Nitamago de yema melosa curado en soya dulce, ensalada fresca de alga wakame con sésamo, jengibre encurtido de sushi (gari), tiras de pimentón asado al fuego, pepino fresco, ajonjolí mixto tostado y salsa Soy-Sesame de autor de la casa sobre arroz sushi shari o mix de verdes.',
+          modifier_groups: [
+            'f6513689-6046-43e3-aade-48239cd66bb2', // Base de tu Bowl
+            'b0000d14-0000-4000-a000-000000000002', // Adición de Proteína Extra
+            '490b9c6f-2cf4-400b-af13-311c847e8cc4', // Adiciones para tu Bowl
+            'b0000d14-0000-4000-a000-000000000008'  // Acompáñalo con Bebida
+          ]
+        })
+        .eq('id', 'b0000b02-0000-4000-a000-000000000002');
+      // Limpiar grupo muerto de Preparación del Salmón (Tokyo Crunchy)
+      await supabase.from('modifier_options').delete().eq('group_id', 'b0000b20-0000-4000-a000-000000000003');
+      await supabase.from('modifier_groups').delete().eq('id', 'b0000b20-0000-4000-a000-000000000003');
+      log.updated.push('Tokyo Crunchy -> Pollo empanizado en panko');
+
+      // 4. Limpiar home_settings para quitar el subtítulo viejo que prometía sopa en Bento Nikkei
+      const { error: hErr } = await supabase
+        .from('home_settings')
+        .update({
+          hero_h1: '🍱 Bentos Ejecutivos desde $15.000',
+          hero_subtitle: 'Almuerzos frescos y listos todos los días con bebida de la casa incluida (sopa opcional +$3.000).',
+          updated_at: new Date().toISOString()
+        })
+        .eq('brand_id', brandId);
+      if (!hErr) log.homeUpdated = true;
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        log
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')

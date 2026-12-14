@@ -283,17 +283,16 @@ export default function MenuHero({ query, setQuery, activeCategory, setActiveCat
     if (conceptConfig?.target_category_slug) return conceptConfig.target_category_slug;
     if (homeSettings?.hero_cta_target) return homeSettings.hero_cta_target;
     if (restaurantSettings?.featured_category_slug) return restaurantSettings.featured_category_slug;
-    if (effectiveBrand?.slug === 'boku-bento') return 'boku-bentos';
-    return categories?.[0]?.slug || 'todos';
-  }, [restaurantSettings?.brand_concepts, restaurantSettings?.featured_category_slug, homeSettings?.hero_cta_target, effectiveBrand?.slug, categories]);
+    return activeCategories?.[0]?.slug || categories?.[0]?.slug || 'todos';
+  }, [restaurantSettings?.brand_concepts, restaurantSettings?.featured_category_slug, homeSettings?.hero_cta_target, activeCategories, categories]);
 
   const featuredButtonLabel = useMemo(() => {
     const conceptConfig = (restaurantSettings?.brand_concepts || []).find(c => c && (c.id === 'featured_cta_config' || c.id === 'bento_del_dia_config' || c.id === 'daily_special_config'));
     if (conceptConfig?.button_label) return conceptConfig.button_label;
     if (homeSettings?.hero_cta_label) return homeSettings.hero_cta_label;
-    if (effectiveBrand?.slug === 'boku-bento') return 'Ver Pokes del Día ($22.000)';
-    return 'Ver Especial del Día';
-  }, [restaurantSettings?.brand_concepts, homeSettings?.hero_cta_label, effectiveBrand?.slug]);
+    const firstCatName = activeCategories?.[0]?.name || categories?.[0]?.name;
+    return firstCatName ? ('Ver ' + firstCatName) : 'Ver Carta';
+  }, [restaurantSettings?.brand_concepts, homeSettings?.hero_cta_label, activeCategories, categories]);
 
   const handleScrollToFeatured = useCallback(() => {
     const targetId = `section-${featuredTargetSlug}`;
@@ -605,18 +604,14 @@ export default function MenuHero({ query, setQuery, activeCategory, setActiveCat
           <StorePausedBanner onOpenCart={onOpenCart} />
 
           <h1 className="mb-1 text-lg sm:text-2xl font-extrabold tracking-tight text-[#1A1A1A] leading-snug">
-            {homeSettings?.hero_h1 && !/hawaiano|frescura|tex-mex|albóndigas|albondigas|mediterráneo|mediterraneo/i.test(homeSettings?.hero_h1 + (homeSettings?.hero_subtitle || '')) ? (
+            {homeSettings?.hero_h1 ? (
               <span dangerouslySetInnerHTML={{ __html: homeSettings.hero_h1.replace(/\n/g, '<br/>') }} />
-            ) : effectiveBrand?.slug === 'boku-bento' ? (
-              '🔥 ¡NUEVA LÍNEA POKE PREMIUM! 🔥'
             ) : (
               <>Comer <span style={{ color: primaryColor }}>sano</span> nunca fue tan fácil</>
             )}
           </h1>
           <p className="text-xs font-medium text-[#1A1A1A]/55 leading-relaxed md:text-sm">
-            {(effectiveBrand?.slug === 'boku-bento' && (!homeSettings?.hero_subtitle || /hawaiano|tex-mex|albóndigas|albondigas|mediterráneo|mediterraneo/i.test(homeSettings?.hero_subtitle)))
-              ? 'Dos opciones brutales por solo $22.000 c/u: 🍣 Poke Salmón Fresh (Fresco o Salteado) o 🍗 Poke Tori Katsu. 🥣 Incluye: Sopita del día o Fruta + 🥤 Jugo del día.'
-              : (homeSettings?.hero_subtitle || 'Ingredientes locales, directo a tu mesa.')}
+            {homeSettings?.hero_subtitle || 'Ingredientes frescos, directo a tu mesa.'}
           </p>
 
           {/* BOTÓN CTA HERO: Desplazamiento suave directo hacia el Bento del Día / Categoría destacada */}

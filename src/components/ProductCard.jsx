@@ -15,6 +15,27 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
   if (!item) return null;
 
   const productId = item.id || slugify(item.name);
+  const { modifierGroups: allModifierGroups } = useMenuData();
+
+  // Chips dinámicos basados EXCLUSIVAMENTE en los modificadores reales asignados al producto (0% texto quemado)
+  const dynamicIncludedChips = React.useMemo(() => {
+    const ids = Array.isArray(item.modifierGroups) ? item.modifierGroups : [];
+    if (ids.length === 0 || !Array.isArray(allModifierGroups)) return [];
+    const groups = ids
+      .map(gid => allModifierGroups.find(g => g.id === gid))
+      .filter(Boolean);
+    const chips = [];
+    if (groups.some(g => /entrada incluida/i.test(g.name || ''))) {
+      chips.push({ icon: '🥣', label: 'Entrada / Sopa incluida' });
+    }
+    if (groups.some(g => /bebida.*incluida/i.test(g.name || ''))) {
+      chips.push({ icon: '🥤', label: 'Bebida de la casa incluida' });
+    }
+    if (groups.some(g => /agregas sopa|sopa extra/i.test(g.name || ''))) {
+      chips.push({ icon: '🥣', label: 'Sopa opcional (+$3.000)' });
+    }
+    return chips;
+  }, [item.modifierGroups, allModifierGroups]);
   
   // Find emojis for the tags the product has
   const productAllergens = React.useMemo(() => (item.tags || []).map(tagName => {
@@ -183,36 +204,20 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
             </p>
           )}
 
-          {/* Bloque Fórmula Completa de Almuerzo */}
-          <div className="mt-3 pt-3 border-t border-amber-200/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900/80">
-                Almuerzo Completo Incluido
-              </span>
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                Listo para servir
-              </span>
+          {/* Chips dinámicos: solo muestra lo que el plato realmente tiene configurado en sus modificadores */}
+          {dynamicIncludedChips.length > 0 && (
+            <div className="mt-3 pt-3 border-t border-amber-200/60 flex flex-wrap gap-1.5">
+              {dynamicIncludedChips.map((chip, idx) => (
+                <div
+                  key={idx}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs font-bold text-amber-950"
+                >
+                  <span>{chip.icon}</span>
+                  <span>{chip.label}</span>
+                </div>
+              ))}
             </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="flex items-center gap-1.5 p-2 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs font-bold text-amber-950">
-                <span>🍲</span>
-                <span className="truncate">Sopa 16 oz (o Fruta)</span>
-              </div>
-              <div className="flex items-center gap-1.5 p-2 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs font-bold text-amber-950">
-                <span>🥤</span>
-                <span className="truncate">Bebida 5 oz</span>
-              </div>
-              <div className="flex items-center gap-1.5 p-2 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs font-bold text-amber-950">
-                <span>🫘</span>
-                <span className="truncate">Principio Casero</span>
-              </div>
-              <div className="flex items-center gap-1.5 p-2 rounded-xl bg-amber-50/80 border border-amber-200/60 text-xs font-bold text-amber-950">
-                <span>🍚</span>
-                <span className="truncate">Seco Tradicional</span>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* Badges de Dietas y Alérgenos */}
           {(productDiets.length > 0 || productAllergens.length > 0) && (
