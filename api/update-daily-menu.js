@@ -19,6 +19,26 @@ export default async function handler(req, res) {
     const locationId = '48be7326-6355-481b-b334-b7edc4b82e6f';
     const baseUrl = 'https://aluna-qrmenu.vercel.app';
 
+    if (req.query?.action === 'remove-product' && req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const { productId } = body;
+      if (!productId) return res.status(400).json({ error: 'productId required' });
+
+      await supabase.from('location_product_status').delete().eq('product_id', productId);
+      const { error: delErr } = await supabase.from('products').delete().eq('id', productId);
+      if (delErr) {
+        const { data: archived, error: archErr } = await supabase
+          .from('products')
+          .update({ is_active: false, stock_status: 'out', category_id: null, subcategory: null })
+          .eq('id', productId)
+          .select('id, name, category_id, is_active')
+          .single();
+        if (archErr) throw archErr;
+        return res.status(200).json({ success: true, mode: 'archived', reason: delErr.message, product: archived });
+      }
+      return res.status(200).json({ success: true, mode: 'deleted', productId });
+    }
+
     if (req.query?.action === 'apply-pricing-and-modifiers') {
       const sharedProteinId = '8f582795-7202-4232-8efc-cc8ac425f982';
       const nikkeiProteinId = 'b0000b38-0000-4000-a000-000000000001';
