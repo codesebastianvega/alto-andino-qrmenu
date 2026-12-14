@@ -42,7 +42,7 @@ export default function AdminProducts() {
   return (
     <div className="p-4 sm:p-8 max-w-[1700px] mx-auto space-y-6">
       <ProductsHeader
-        productsCount={p.products.length}
+        productsCount={p.products.filter(item => !item.is_addon && (item.category_id || item.is_active !== false)).length}
         maxProducts={p.maxProducts}
         isAtLimit={p.isAtLimit}
         isTrialActive={p.isTrialActive}
@@ -119,7 +119,7 @@ export default function AdminProducts() {
 
       {p.isBulkEditorOpen && (
         <BulkCostEditor 
-          products={p.products.filter(item => !item.is_addon)}
+          products={p.products.filter(item => !item.is_addon && (item.category_id || item.is_active !== false))}
           onSave={async (updates) => {
             const ok = await p.bulkUpdateCosts(updates);
             if (ok) p.setIsBulkEditorOpen(false);

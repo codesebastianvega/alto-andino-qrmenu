@@ -212,6 +212,8 @@ export function useAdminProductsPageData() {
 
   const filtered = products.filter(p => {
     if (p.is_addon) return false;
+    // Ocultar productos eliminados/archivados (sin categoría e inactivos, retenidos solo por historial de ventas)
+    if (!p.category_id && p.is_active === false) return false;
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
     const matchCat    = catFilter === 'all' || p.category_id === catFilter;
 
