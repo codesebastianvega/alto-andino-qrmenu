@@ -52,8 +52,8 @@ export const useAdminProducts = () => {
       
       if (error) throw error;
 
-      // If a product exists in the brand, it's visible in the admin list.
-      let fetchedProducts = [...(data || [])];
+      // Excluir productos eliminados/archivados (sin categoría e inactivos, retenidos en BD solo por historial de ventas)
+      let fetchedProducts = [...(data || [])].filter(item => item.category_id !== null || item.is_active !== false);
 
       setProducts(fetchedProducts);
     } catch (err) {
@@ -240,16 +240,43 @@ export const useAdminProducts = () => {
   const deleteProduct = async (id) => {
     try {
       setLoading(true);
+      await supabase.from('location_product_status').delete().eq('product_id', id);
+      await supabase.from('location_product_prices').delete().eq('product_id', id);
+
       const { error } = await supabase
         .from('products')
         .delete()
         .eq('id', id)
         .eq('brand_id', activeBrandId);
 
-      if (error) throw error;
-      
+      if (error) {
+        // Si tiene ventas históricas en order_items (FK 23503), hacer soft-delete limpio sin dañar contabilidad
+        const isFkError = error.code === '23503' || /foreign key|order_items/i.test(error.message || '');
+        if (!isFkError) throw error;
+
+        const { error: archErr } = await supabase
+          .from('products')
+          .update({
+            is_active: false,
+            stock_status: 'out',
+            category_id: null,
+            subcategory: null,
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', id)
+          .eq('brand_id', activeBrandId);
+
+        if (archErr) throw archErr;
+
+        setProducts(prev => prev.filter(p => p.id !== id));
+        toast.success('Producto eliminado de tu carta (historial contable conservado)');
+        await fetchProducts('all', { silent: true });
+        return true;
+      }
+
+      setProducts(prev => prev.filter(p => p.id !== id));
       toast.success('Producto eliminado con éxito');
-      await fetchProducts();
+      await fetchProducts('all', { silent: true });
       return true;
     } catch (err) {
       console.error('Error deleting product:', err);

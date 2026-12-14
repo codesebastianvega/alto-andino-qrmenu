@@ -77,6 +77,30 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, removed, category: 'Ramen & Sushi (pausada)' });
     }
 
+    if (req.query?.action === 'cleanup-dead-inventory' && req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const { recipeIdsToDelete = [], ingredientIdsToDelete = [] } = body;
+      const log = { deletedRecipes: 0, skippedRecipes: [], deletedIngredients: 0, skippedIngredients: [] };
+
+      for (const rid of recipeIdsToDelete) {
+        // Unlink any archived/inactive product still pointing to this dead recipe
+        await supabase.from('products').update({ recipe_id: null }).eq('recipe_id', rid).is('category_id', null);
+        await supabase.from('recipe_ingredients').delete().eq('recipe_id', rid);
+        const { error } = await supabase.from('recipes').delete().eq('id', rid);
+        if (error) log.skippedRecipes.push({ id: rid, reason: error.message });
+        else log.deletedRecipes++;
+      }
+
+      for (const iid of ingredientIdsToDelete) {
+        await supabase.from('recipe_ingredients').delete().eq('ingredient_id', iid);
+        const { error } = await supabase.from('ingredients').delete().eq('id', iid);
+        if (error) log.skippedIngredients.push({ id: iid, reason: error.message });
+        else log.deletedIngredients++;
+      }
+
+      return res.status(200).json({ success: true, log });
+    }
+
     if (req.query?.action === 'apply-pricing-and-modifiers') {
       const sharedProteinId = '8f582795-7202-4232-8efc-cc8ac425f982';
       const nikkeiProteinId = 'b0000b38-0000-4000-a000-000000000001';
