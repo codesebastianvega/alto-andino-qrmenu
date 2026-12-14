@@ -158,22 +158,30 @@ export default async function handler(req, res) {
           brand_id: brandId,
           name: 'Bentos Ejecutivos',
           slug: 'bentos-ejecutivos',
-          description: 'Almuerzos ejecutivos siempre disponibles con bebida de la casa incluida. Sopa opcional +$3.000.',
+          icon: 'fluent-emoji:bento-box',
+          banner_title: 'Bentos Ejecutivos',
+          banner_description: 'Almuerzos ejecutivos siempre disponibles con bebida de la casa incluida. Sopa opcional +$3.000.',
+          accent_color: '#bc0e0e',
+          tint_class: 'bg-white',
           sort_order: 1,
           is_active: true,
           available_from: null,
-          available_until: null
+          available_to: null
         },
         {
           id: catArrocesId,
           brand_id: brandId,
           name: 'Arroces & Mazorcadas',
           slug: 'arroces-mazorcadas',
-          description: 'Arroces criollos y mazorcadas de la casa disponibles todos los días.',
+          icon: 'fluent-emoji:curry-rice',
+          banner_title: 'Arroces & Mazorcadas',
+          banner_description: 'Arroces criollos y mazorcadas de la casa disponibles todos los días.',
+          accent_color: '#bc0e0e',
+          tint_class: 'bg-white',
           sort_order: 2,
           is_active: true,
           available_from: null,
-          available_until: null
+          available_to: null
         }
       ];
 
@@ -187,7 +195,8 @@ export default async function handler(req, res) {
       await supabase.from('categories').update({ sort_order: 3 }).eq('id', catBowlsId);
       await supabase.from('categories').update({
         name: 'Especiales del Día',
-        description: 'Platos caseros y especiales de temporada disponibles en fechas seleccionadas.',
+        banner_title: 'Especiales del Día',
+        banner_description: 'Platos caseros y especiales de temporada disponibles en fechas seleccionadas.',
         sort_order: 4
       }).eq('id', catEspecialesId);
       await supabase.from('categories').update({ sort_order: 5 }).eq('id', 'b0000c03-0000-4000-a000-000000000003');
