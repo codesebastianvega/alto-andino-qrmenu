@@ -21,22 +21,23 @@ export default async function handler(req, res) {
 
     if (req.query?.action === 'remove-product' && req.method === 'POST') {
       const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-      const { productId } = body;
-      if (!productId) return res.status(400).json({ error: 'productId required' });
+      const ids = Array.isArray(body.productIds) ? body.productIds : (body.productId ? [body.productId] : []);
+      if (ids.length === 0) return res.status(400).json({ error: 'productId or productIds required' });
 
-      await supabase.from('location_product_status').delete().eq('product_id', productId);
-      const { error: delErr } = await supabase.from('products').delete().eq('id', productId);
-      if (delErr) {
-        const { data: archived, error: archErr } = await supabase
-          .from('products')
-          .update({ is_active: false, stock_status: 'out', category_id: null, subcategory: null })
-          .eq('id', productId)
-          .select('id, name, category_id, is_active')
-          .single();
-        if (archErr) throw archErr;
-        return res.status(200).json({ success: true, mode: 'archived', reason: delErr.message, product: archived });
+      const results = [];
+      for (const pid of ids) {
+        // Detach historical order_items (keeps product_name, price, quantity, totals 100% intact!)
+        await supabase.from('order_items').update({ product_id: null }).eq('product_id', pid);
+        await supabase.from('location_product_status').delete().eq('product_id', pid);
+        await supabase.from('location_product_prices').delete().eq('product_id', pid);
+        const { error: delErr } = await supabase.from('products').delete().eq('id', pid);
+        if (delErr) {
+          results.push({ id: pid, mode: 'failed', reason: delErr.message });
+        } else {
+          results.push({ id: pid, mode: 'deleted' });
+        }
       }
-      return res.status(200).json({ success: true, mode: 'deleted', productId });
+      return res.status(200).json({ success: true, results });
     }
 
     if (req.query?.action === 'apply-pricing-and-modifiers') {
