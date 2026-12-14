@@ -64,14 +64,17 @@ export default async function handler(req, res) {
         newPrice
       } = body;
 
-      // 1. Optional ingredient cost updates or creations
+      // 1. Optional ingredient cost updates or creations (supports upsert when isNew: true)
       for (const upd of ingredientUpdates) {
-        if (upd.id) {
-          const { id, ...fields } = upd;
+        const { id, isNew, ...fields } = upd;
+        if (id && !isNew) {
           const { error } = await supabase.from('ingredients').update(fields).eq('id', id);
           if (error) throw error;
+        } else if (id && isNew) {
+          const { error } = await supabase.from('ingredients').upsert({ id, brand_id: brandId, ...fields }, { onConflict: 'id' });
+          if (error) throw error;
         } else {
-          const { error } = await supabase.from('ingredients').insert({ ...upd, brand_id: brandId });
+          const { error } = await supabase.from('ingredients').insert({ ...fields, brand_id: brandId });
           if (error) throw error;
         }
       }
