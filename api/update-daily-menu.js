@@ -475,6 +475,89 @@ export default async function handler(req, res) {
       });
     }
 
+    if (req.query?.action === 'catalog-cleanup-phase2') {
+      const catArrocesId = 'b0000c08-0000-4000-a000-000000000008';
+      const log = { moved: [], deletedProducts: [], archivedProducts: [], cleanedModifierOptions: [], deletedGroups: [] };
+
+      // 1. Mover Yakimeshi a Arroces & Mazorcadas
+      const { error: yErr } = await supabase
+        .from('products')
+        .update({
+          category_id: catArrocesId,
+          subcategory: 'Arroces & Mazorcadas',
+          sort_order: 2
+        })
+        .eq('id', '17633d36-ddd9-4334-940b-cf57b6fba825');
+      if (yErr) throw yErr;
+      log.moved.push('Bento Yakimeshi -> Arroces & Mazorcadas');
+
+      // 2. Eliminar (o archivar fuera de carta si tienen FK en order_items) bebidas y snacks descartados
+      const toRemove = [
+        // Bebidas a borrar
+        'b0000b01-0000-4000-a000-000000000006', // Soda Té Pop Frutos Azules
+        'b0000b01-0000-4000-a000-000000000004', // Choco-Milo Power
+        'b0000b01-0000-4000-a000-000000000007', // Milo Caliente Espumoso
+        'b0000009-0000-4000-a000-000000000009', // Refajo Cola y Pola
+        'b0000007-0000-4000-a000-000000000007', // Cerveza Club Colombia Dorada
+        'b0000008-0000-4000-a000-000000000008', // Cerveza Reds Rose
+        'b0000005-0000-4000-a000-000000000005', // Té Hatsu en Caja (200 ml)
+        'b0000010-0000-4000-a000-000000000010', // Té Hatsu en Lata (250 ml)
+        'b0000006-0000-4000-a000-000000000006', // Mr Tea en Lata (310 ml)
+        // Snacks a borrar (solo quedan Papas a la Francesa y Nuggets)
+        'b0000f30-0000-4000-a000-000000000001', // Empanaditas BOKU
+        'b0000f30-0000-4000-a000-000000000004'  // Hummus Casero con Pan Pita
+      ];
+
+      for (const pid of toRemove) {
+        await supabase.from('location_product_status').delete().eq('product_id', pid);
+        const { error: delErr } = await supabase.from('products').delete().eq('id', pid);
+        if (delErr) {
+          await supabase.from('products').update({ is_active: false, stock_status: 'out', category_id: null }).eq('id', pid);
+          log.archivedProducts.push({ id: pid, reason: delErr.message });
+        } else {
+          log.deletedProducts.push(pid);
+        }
+      }
+
+      // 3. Limpiar opciones muertas (Té Hatsu, Mr Tea, Cerveza) dentro de los modificadores de bebidas activas
+      const drinkGroupsToClean = [
+        'b0000b20-0000-4000-a000-000000000001', // 🥤 Bebida de la Casa Incluida
+        'b0000d14-0000-4000-a000-000000000008'  // 🥤 Acompáñalo con Bebida
+      ];
+      const { data: drinkOpts } = await supabase
+        .from('modifier_options')
+        .select('id, name, group_id')
+        .in('group_id', drinkGroupsToClean);
+
+      for (const opt of drinkOpts || []) {
+        if (/hatsu|mr\s*tea|cerveza|club\s*colombia|reds|refajo/i.test(opt.name || '')) {
+          const { error: optDelErr } = await supabase.from('modifier_options').delete().eq('id', opt.id);
+          if (optDelErr) {
+            await supabase.from('modifier_options').update({ is_active: false, stock_status: 'out' }).eq('id', opt.id);
+          }
+          log.cleanedModifierOptions.push(opt.name);
+        }
+      }
+
+      // 4. Eliminar grupos de sabores de Hatsu y Mr Tea que ya no existen
+      const deadFlavorGroups = [
+        '58725cd3-1199-4cf4-b773-36cd291d4971', // Sabor Té Hatsu
+        '58725cd3-1199-4cf4-b773-36cd291d4972', // Sabor Mr Tea
+        '58725cd3-1199-4cf4-b773-36cd291d4973'  // Sabor Té Hatsu Lata
+      ];
+      for (const gid of deadFlavorGroups) {
+        await supabase.from('modifier_options').delete().eq('group_id', gid);
+        const { error: gErr } = await supabase.from('modifier_groups').delete().eq('id', gid);
+        if (!gErr) log.deletedGroups.push(gid);
+      }
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        log
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')
