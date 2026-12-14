@@ -53,6 +53,86 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, hasServiceKey: Boolean(SUPABASE_SERVICE_KEY), location: data });
     }
 
+    if (req.query?.action === 'create-bento-nikkei') {
+      const soupExtraGroupId = 'b0000b30-0000-4000-a000-000000000001';
+      const soupExtraOptionId = 'b0000b31-0000-4000-a000-000000000001';
+      const nikkeiId = 'b0000b27-0000-4000-a000-000000000027';
+
+      const { error: gErr } = await supabase.from('modifier_groups').upsert(
+        {
+          id: soupExtraGroupId,
+          brand_id: brandId,
+          name: '🥣 ¿Agregas Sopa del Día?',
+          description: 'Opcional · Agrega la sopita casera del día (16 oz) por $3.000',
+          is_required: false,
+          min_select: 0,
+          max_select: 1,
+          allow_quantity: false
+        },
+        { onConflict: 'id' }
+      );
+      if (gErr) throw gErr;
+
+      const { error: oErr } = await supabase.from('modifier_options').upsert(
+        {
+          id: soupExtraOptionId,
+          group_id: soupExtraGroupId,
+          name: '🥣 Sopita del Día (16 oz)',
+          price: 3000,
+          sort_order: 1,
+          is_active: true,
+          stock_status: 'in'
+        },
+        { onConflict: 'id' }
+      );
+      if (oErr) throw oErr;
+
+      const nikkeiData = {
+        id: nikkeiId,
+        brand_id: brandId,
+        category_id: 'b0000c01-0000-4000-a000-000000000001',
+        name: 'Bento Nikkei',
+        price: 15000,
+        description:
+          'Cubos de pollo glaseados en miel mostaza con cilantro fresco picado, sobre arroz tipo oriental con salsa negra y fideos de arroz crocantes, acompañado de ensalada fresca de lechuga, tomate, cebolla y aguacate. 🥤 Incluye panelada de limón bien fría (bebida de la casa).',
+        image_url: null,
+        is_active: true,
+        stock_status: 'in',
+        subcategory: 'Bentos Ejecutivos',
+        sort_order: 1,
+        tags: ['bento', 'ejecutivo', 'pollo', 'nikkei'],
+        modifier_groups: [
+          'b0000b20-0000-4000-a000-000000000001', // 🥤 Bebida de la Casa Incluida
+          soupExtraGroupId                       // 🥣 ¿Agregas Sopa del Día? (+$3.000)
+        ]
+      };
+
+      const { data: product, error: pErr } = await supabase
+        .from('products')
+        .upsert(nikkeiData, { onConflict: 'id' })
+        .select('id, name, price, category_id, subcategory, is_active, stock_status, modifier_groups')
+        .single();
+      if (pErr) throw pErr;
+
+      const { error: lErr } = await supabase.from('location_product_status').upsert(
+        {
+          location_id: locationId,
+          product_id: nikkeiId,
+          is_active: true,
+          stock_status: 'in'
+        },
+        { onConflict: 'location_id,product_id' }
+      );
+      if (lErr) throw lErr;
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        soupExtraGroupId,
+        product
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')
