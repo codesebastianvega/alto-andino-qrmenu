@@ -19,6 +19,129 @@ export default async function handler(req, res) {
     const locationId = '48be7326-6355-481b-b334-b7edc4b82e6f';
     const baseUrl = 'https://aluna-qrmenu.vercel.app';
 
+    if (req.query?.action === 'audit-recipes') {
+      const [ingRes, recRes, prodRes] = await Promise.all([
+        supabase
+          .from('ingredients')
+          .select('id, name, unit_cost, usage_unit, purchase_unit, purchase_price, conversion_factor, current_stock, category')
+          .eq('brand_id', brandId)
+          .order('name', { ascending: true }),
+        supabase
+          .from('recipes')
+          .select('id, name, yield_portions, total_cost, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id, quantity)')
+          .eq('brand_id', brandId)
+          .order('name', { ascending: true }),
+        supabase
+          .from('products')
+          .select('id, name, price, cost, margin, recipe_id, is_active, category_id')
+          .eq('brand_id', brandId)
+          .not('category_id', 'is', null)
+          .order('name', { ascending: true })
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        ingredientsError: ingRes.error?.message || null,
+        recipesError: recRes.error?.message || null,
+        ingredientsCount: (ingRes.data || []).length,
+        recipesCount: (recRes.data || []).length,
+        ingredients: ingRes.data || [],
+        recipes: recRes.data || [],
+        products: prodRes.data || []
+      });
+    }
+
+    if (req.query?.action === 'save-recipe' && req.method === 'POST') {
+      const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+      const {
+        recipeId,
+        name,
+        productId,
+        yieldPortions = 1,
+        items = [], // [{ ingredient_id, quantity }]
+        ingredientUpdates = [], // [{ id, unit_cost, purchase_price, conversion_factor, name, usage_unit, purchase_unit, category }]
+        newPrice
+      } = body;
+
+      // 1. Optional ingredient cost updates or creations
+      for (const upd of ingredientUpdates) {
+        if (upd.id) {
+          const { id, ...fields } = upd;
+          const { error } = await supabase.from('ingredients').update(fields).eq('id', id);
+          if (error) throw error;
+        } else {
+          const { error } = await supabase.from('ingredients').insert({ ...upd, brand_id: brandId });
+          if (error) throw error;
+        }
+      }
+
+      // 2. Fetch fresh unit_cost for all items to compute exact total_cost
+      const ingIds = items.map(i => i.ingredient_id).filter(Boolean);
+      const { data: ingRows } = ingIds.length
+        ? await supabase.from('ingredients').select('id, unit_cost').in('id', ingIds)
+        : { data: [] };
+      const costMap = new Map((ingRows || []).map(r => [r.id, Number(r.unit_cost) || 0]));
+      const totalCost = Math.round(
+        items.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (costMap.get(it.ingredient_id) || 0), 0)
+      );
+      const portionCost = yieldPortions > 0 ? Math.round(totalCost / yieldPortions) : totalCost;
+
+      // 3. Upsert recipe
+      let savedRecipeId = recipeId;
+      if (savedRecipeId) {
+        const { error } = await supabase
+          .from('recipes')
+          .update({ name, yield_portions: yieldPortions, total_cost: totalCost })
+          .eq('id', savedRecipeId);
+        if (error) throw error;
+      } else {
+        const { data: insRec, error } = await supabase
+          .from('recipes')
+          .insert({ brand_id: brandId, name, yield_portions: yieldPortions, total_cost: totalCost })
+          .select('id')
+          .single();
+        if (error) throw error;
+        savedRecipeId = insRec.id;
+      }
+
+      // 4. Replace recipe_ingredients
+      await supabase.from('recipe_ingredients').delete().eq('recipe_id', savedRecipeId);
+      if (items.length > 0) {
+        const rows = items.map(it => ({
+          recipe_id: savedRecipeId,
+          ingredient_id: it.ingredient_id,
+          quantity: Number(it.quantity) || 0
+        }));
+        const { error } = await supabase.from('recipe_ingredients').insert(rows);
+        if (error) throw error;
+      }
+
+      // 5. Link product & recalculate cost/margin (and optional price)
+      let updatedProduct = null;
+      if (productId) {
+        const { data: curProd } = await supabase.from('products').select('price').eq('id', productId).single();
+        const priceToUse = newPrice !== undefined && newPrice !== null ? Number(newPrice) : Number(curProd?.price || 0);
+        const margin = priceToUse > 0 ? Number((((priceToUse - portionCost) / priceToUse) * 100).toFixed(2)) : 0;
+        const { data: updProd, error } = await supabase
+          .from('products')
+          .update({ recipe_id: savedRecipeId, cost: portionCost, margin, ...(newPrice !== undefined ? { price: priceToUse } : {}) })
+          .eq('id', productId)
+          .select('id, name, price, cost, margin, recipe_id')
+          .single();
+        if (error) throw error;
+        updatedProduct = updProd;
+      }
+
+      return res.status(200).json({
+        success: true,
+        recipeId: savedRecipeId,
+        totalCost,
+        portionCost,
+        product: updatedProduct
+      });
+    }
+
     if (req.query?.action === 'update-delivery-pricing') {
       const radiusKm = Number(req.query?.radius_km ?? 6);
       const baseFee = Number(req.query?.base_fee ?? 5000);
