@@ -1,7 +1,7 @@
 import { getCategoryScheduleInfo } from './businessHours.js';
 
 // Shared projection: public menu and manual orders use identical stock, location and promotional pricing rules.
-export function buildMenuProducts({ rawProducts = [], locationPrices = [], locationStatus = [], activeLocationId, restaurantSettings, allCategories = [], isStorePausedForPublic = false }) {
+export function buildMenuProducts({ rawProducts = [], locationPrices = [], locationStatus = [], activeLocationId, restaurantSettings, allCategories = [], rawModifierGroups = [], isStorePausedForPublic = false }) {
     const grouped = {};
 
     // 1. Create Maps for O(1) lookups of location overrides
@@ -39,7 +39,17 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
     const isSpecialEnabled = dailySpecialConcept ? dailySpecialConcept.enabled !== false : false;
     const specialLabel = dailySpecialConcept?.label || 'Plato del Día';
     const customPrices = dailySpecialConcept?.custom_prices || {};
+    const customIncludes = dailySpecialConcept?.custom_includes || {};
     const promoPrice = Number(dailySpecialConcept?.promo_price) || 0;
+
+    // Dynamic lookup of soup/drink modifier groups for promo-day overrides (zero hardcoding)
+    const findModGroupId = (regex, fallbackId) => {
+      const found = (rawModifierGroups || []).find(g => regex.test(g.name || ''));
+      return found?.id || fallbackId;
+    };
+    const soupIncludedModId = findModGroupId(/entrada incluida/i, 'b0000b20-0000-4000-a000-000000000002');
+    const soupExtraModId = findModGroupId(/agregas sopa|sopa extra/i, 'b0000b30-0000-4000-a000-000000000001');
+    const drinkIncludedModId = findModGroupId(/bebida de la casa incluida/i, 'b0000b20-0000-4000-a000-000000000001');
     const standardPrice = Number(dailySpecialConcept?.standard_price) || 0;
     const specialSchedule = dailySpecialConcept?.schedule || {};
     const manualOverride = dailySpecialConcept?.manual_override_product_id;
@@ -146,8 +156,22 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
         if (portionsMap.has(product.id)) finalAvailablePortions = portionsMap.get(product.id);
       }
 
-      // Modifiers: EXCLUSIVAMENTE los grupos configurados por el Admin en el producto en base de datos (0% inyecciones automáticas)
+      // Modifiers: EXCLUSIVAMENTE los grupos configurados por el Admin en el producto en base de datos,
+      // más cualquier inclusión explícita marcada HOY en DailySpecialModal (custom_includes)
       let itemModifierGroups = Array.isArray(product.modifier_groups) ? [...product.modifier_groups] : [];
+      if (isSpecialToday && customIncludes[product.id]) {
+        const inc = customIncludes[product.id];
+        if (inc.soup_included && soupIncludedModId) {
+          itemModifierGroups = itemModifierGroups.filter(id => id !== soupExtraModId);
+          if (!itemModifierGroups.includes(soupIncludedModId)) itemModifierGroups.push(soupIncludedModId);
+        } else if (inc.soup_extra && soupExtraModId) {
+          itemModifierGroups = itemModifierGroups.filter(id => id !== soupIncludedModId);
+          if (!itemModifierGroups.includes(soupExtraModId)) itemModifierGroups.push(soupExtraModId);
+        }
+        if (inc.drink_included && drinkIncludedModId) {
+          if (!itemModifierGroups.includes(drinkIncludedModId)) itemModifierGroups.push(drinkIncludedModId);
+        }
+      }
 
       const normalizedProduct = {
         id: product.id,

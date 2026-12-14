@@ -558,6 +558,57 @@ export default async function handler(req, res) {
       });
     }
 
+    if (req.query?.action === 'catalog-cleanup-phase3') {
+      const log = { renamed: [], removed: [], archived: [], categoryUpdated: [] };
+
+      // 1. Renombres confirmados
+      const renames = [
+        { id: '17633d36-ddd9-4334-940b-cf57b6fba825', name: 'Yakimeshi Wok' },
+        { id: 'b0000b12-0000-4000-a000-000000000002', name: 'Tex-Mex Bowl' },
+        { id: 'b0000b19-0000-4000-a000-000000000020', name: 'Aloha Bowl' }
+      ];
+      for (const r of renames) {
+        const { error } = await supabase.from('products').update({ name: r.name }).eq('id', r.id);
+        if (error) throw error;
+        log.renamed.push(r.name);
+      }
+
+      // 2. Sacar Bento Urodaki (borrar o archivar fuera de carta si tiene FK en order_items)
+      const urodakiId = 'b0000b15-0000-4000-a000-000000000005';
+      await supabase.from('location_product_status').delete().eq('product_id', urodakiId);
+      const { error: uDelErr } = await supabase.from('products').delete().eq('id', urodakiId);
+      if (uDelErr) {
+        await supabase.from('products').update({ is_active: false, stock_status: 'out', category_id: null }).eq('id', urodakiId);
+        log.archived.push({ id: urodakiId, reason: uDelErr.message });
+      } else {
+        log.removed.push(urodakiId);
+      }
+
+      // 3. Limpiar hero_featured_product_id viejo y dejar banner neutro en Especiales del Día
+      const { data: espCat } = await supabase
+        .from('categories')
+        .select('visibility_config')
+        .eq('id', 'b0000c01-0000-4000-a000-000000000001')
+        .single();
+      const nextVC = { ...(espCat?.visibility_config || {}) };
+      delete nextVC.hero_featured_product_id;
+      await supabase
+        .from('categories')
+        .update({
+          banner_title: 'Especiales del Día',
+          banner_description: 'Platos especiales por tiempo limitado · Revisa lo que incluye cada plato al seleccionarlo.',
+          visibility_config: nextVC
+        })
+        .eq('id', 'b0000c01-0000-4000-a000-000000000001');
+      log.categoryUpdated.push('Especiales del Día (banner neutro + spotlight dinámico)');
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        log
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')

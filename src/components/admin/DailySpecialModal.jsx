@@ -36,6 +36,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
     manual_override_product_id: null,
     secondary_product_ids: [],
     custom_prices: {},
+    custom_includes: {},
     schedule: {
       1: 'b0000b11-0000-4000-a000-000000000001',
       2: 'b0000b12-0000-4000-a000-000000000002',
@@ -105,6 +106,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
               ? existingConcept.secondary_product_ids 
               : [],
             custom_prices: existingConcept.custom_prices || {},
+            custom_includes: existingConcept.custom_includes || {},
             schedule: existingConcept.schedule || prev.schedule,
             secondary_schedule: existingConcept.secondary_schedule || {},
             soup_name: existingConcept.soup_name || 'Crema de verduras casera (16 oz)',
@@ -190,16 +192,37 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
     toast.success(`${prod?.name || 'Plato'} añadido a las opciones de almuerzo`);
   };
 
+  // Handler: Toggle per-dish daily promo inclusions (soup included / soup extra / drink included)
+  const toggleDishInclude = (productId, key) => {
+    setConfig(prev => {
+      const current = prev.custom_includes?.[productId] || {};
+      const nextVal = !current[key];
+      const updated = { ...current, [key]: nextVal };
+      if (key === 'soup_included' && nextVal) updated.soup_extra = false;
+      if (key === 'soup_extra' && nextVal) updated.soup_included = false;
+      return {
+        ...prev,
+        custom_includes: {
+          ...(prev.custom_includes || {}),
+          [productId]: updated
+        }
+      };
+    });
+  };
+
   // Handler: Remove secondary product
   const handleRemoveSecondary = (productId) => {
     setConfig(prev => {
       const nextSecondary = (prev.secondary_product_ids || []).filter(id => id !== productId);
       const nextCustom = { ...(prev.custom_prices || {}) };
       delete nextCustom[productId];
+      const nextIncludes = { ...(prev.custom_includes || {}) };
+      delete nextIncludes[productId];
       return {
         ...prev,
         secondary_product_ids: nextSecondary,
-        custom_prices: nextCustom
+        custom_prices: nextCustom,
+        custom_includes: nextIncludes
       };
     });
   };
@@ -230,6 +253,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
         manual_override_product_id: config.manual_override_product_id || null,
         secondary_product_ids: config.secondary_product_ids || [],
         custom_prices: config.custom_prices || {},
+        custom_includes: config.custom_includes || {},
         schedule: config.schedule || {},
         secondary_schedule: config.secondary_schedule || {},
         soup_name: config.soup_name?.trim() || 'Crema de verduras casera (16 oz)',
@@ -270,11 +294,16 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
         const selectedProd = selectedPrimaryId ? productMap.get(selectedPrimaryId) : null;
         if (selectedProd) {
           const starPromoPrice = config.custom_prices?.[selectedProd.id]?.promo_price ?? (Number(config.promo_price) || 19000);
+          const starInc = config.custom_includes?.[selectedProd.id] || {};
+          const incParts = [];
+          if (starInc.soup_included) incParts.push(`🥣 ${config.soup_name || 'Sopa del Día'}`);
+          if (starInc.drink_included) incParts.push(`🥤 ${config.drink_name || 'Bebida de la Casa'}`);
+          const incSuffix = incParts.length > 0 ? ` Incluye ${incParts.join(' + ')}.` : '';
           await supabase
             .from('home_settings')
             .update({
-              hero_h1: `🍱 Bento del Día: ${selectedProd.name.replace(/\s*\(Especial del Día\)/i, '')} ($${Number(starPromoPrice).toLocaleString('es-CO')})`,
-              hero_subtitle: `${selectedProd.description ? selectedProd.description.slice(0, 160) + '...' : ''} 🥣 Incluye ${config.soup_name || 'Crema'} + 🥤 ${config.drink_name || 'Jugo'}.`,
+              hero_h1: `🔥 ${config.label || 'Especial del Día'}: ${selectedProd.name.replace(/\s*\(Especial del Día\)/i, '')} ($${Number(starPromoPrice).toLocaleString('es-CO')})`,
+              hero_subtitle: `${selectedProd.description ? selectedProd.description.slice(0, 160) + '...' : ''}${incSuffix}`,
               updated_at: new Date().toISOString()
             })
             .eq('brand_id', activeBrand.id);
@@ -544,6 +573,53 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                           </div>
                         );
                       })()}
+
+                      {/* Qué incluye este plato HOY en promo (dinámico por plato) */}
+                      {(() => {
+                        const inc = config.custom_includes?.[primaryProduct.id] || {};
+                        return (
+                          <div className="pt-2 border-t border-amber-100/80 space-y-1.5">
+                            <span className="text-[9px] font-black uppercase text-neutral-500 block">
+                              ¿Qué lleva HOY en promo? (opcional · sin tocar el plato base)
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => toggleDishInclude(primaryProduct.id, 'soup_included')}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                  inc.soup_included
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                    : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                }`}
+                              >
+                                {inc.soup_included ? '✓ ' : '+ '}🥣 Sopa incluida ($0)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleDishInclude(primaryProduct.id, 'soup_extra')}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                  inc.soup_extra
+                                    ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                    : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                }`}
+                              >
+                                {inc.soup_extra ? '✓ ' : '+ '}🥣 Sopa extra (+$3k)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleDishInclude(primaryProduct.id, 'drink_included')}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer ${
+                                  inc.drink_included
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                    : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                }`}
+                              >
+                                {inc.drink_included ? '✓ ' : '+ '}🥤 Jugo incluido ($0)
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <div className="p-4 rounded-xl border border-dashed border-neutral-300 text-center text-xs text-neutral-400">
@@ -697,6 +773,48 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                               </div>
                             </div>
                           </div>
+
+                          {/* Qué incluye este plato prestado HOY en promo */}
+                          {(() => {
+                            const inc = config.custom_includes?.[p.id] || {};
+                            return (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDishInclude(p.id, 'soup_included')}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                                    inc.soup_included
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                  }`}
+                                >
+                                  {inc.soup_included ? '✓ ' : '+ '}🥣 Sopa ($0)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDishInclude(p.id, 'soup_extra')}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                                    inc.soup_extra
+                                      ? 'bg-amber-600 text-white border-amber-600'
+                                      : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                  }`}
+                                >
+                                  {inc.soup_extra ? '✓ ' : '+ '}🥣 Sopa (+$3k)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDishInclude(p.id, 'drink_included')}
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
+                                    inc.drink_included
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-white text-neutral-600 border-neutral-200 hover:border-amber-400'
+                                  }`}
+                                >
+                                  {inc.drink_included ? '✓ ' : '+ '}🥤 Jugo ($0)
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}

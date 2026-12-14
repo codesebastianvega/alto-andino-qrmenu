@@ -329,33 +329,6 @@ export default function ProductSection({
     const defaultOtherTitle = allOthersAreSpecials ? "Más Opciones del Día" : "Carta & Especialidades";
     const otherTitle = otherGroup?.title || (otherItems.length > 0 ? defaultOtherTitle : "");
 
-    const hasPromoHero = allAvailableItems.some(it => it.is_bento_del_dia || it.is_daily_special);
-    const isWeekendBento = !hasPromoHero;
-
-    // If it's a weekend bento without a promo Bento del Día, gracefully render all items in a standard grid
-    if (isWeekendBento && !heroId) {
-      return (
-        <Section id={`section-${id}`} title={title} count={displayCount} hideTitle={hideTitle}>
-          {headerNode}
-          {scheduleNoticeNode}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-stretch">
-            {allAvailableItems.map((item, idx) => (
-              <div key={item.id || idx} className="h-full flex flex-col">
-                <ProductCard
-                  item={item}
-                  variant="standard"
-                  onAdd={(payload) => addItem(payload)}
-                  onQuickView={onQuickView}
-                  allergens={allergens}
-                />
-              </div>
-            ))}
-          </div>
-          {afterNode}
-        </Section>
-      );
-    }
-
     return (
       <Section id={`section-${id}`} title={title} count={displayCount} hideTitle={hideTitle}>
         {headerNode}

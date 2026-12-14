@@ -410,7 +410,7 @@ export const MenuDataProvider = ({ children }) => {
   const isStorePausedForPublic = !isAdminContext && Boolean(storeStatusInfo && !storeStatusInfo.isOpen);
 
   // The visible menu determines the catalog, including its explicit location scope.
-  const productsByCategory = useMemo(() => buildMenuProducts({ rawProducts, locationPrices, locationStatus, activeLocationId, restaurantSettings, allCategories, isStorePausedForPublic }), [rawProducts, locationPrices, locationStatus, activeLocationId, restaurantSettings, allCategories, isStorePausedForPublic]);
+  const productsByCategory = useMemo(() => buildMenuProducts({ rawProducts, locationPrices, locationStatus, activeLocationId, restaurantSettings, allCategories, rawModifierGroups, isStorePausedForPublic }), [rawProducts, locationPrices, locationStatus, activeLocationId, restaurantSettings, allCategories, rawModifierGroups, isStorePausedForPublic]);
 
   const getManualOrderCatalog = useCallback((locationId) => {
     if (!locationId || !locations.some(location => location.id === locationId)) return { products: [], categories: [], dailySpecialData: {} };
