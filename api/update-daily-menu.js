@@ -19,6 +19,123 @@ export default async function handler(req, res) {
     const locationId = '48be7326-6355-481b-b334-b7edc4b82e6f';
     const baseUrl = 'https://aluna-qrmenu.vercel.app';
 
+    if (req.query?.action === 'apply-pricing-and-modifiers') {
+      const sharedProteinId = '8f582795-7202-4232-8efc-cc8ac425f982';
+      const nikkeiProteinId = 'b0000b38-0000-4000-a000-000000000001';
+      const nikkeiSalsaId = 'b0000b32-0000-4000-a000-000000000001';
+      const chopSalsaId = 'e7ee2ed3-466f-4818-b7b5-dd3683e275c4';
+      const drinkIncludedId = 'b0000b20-0000-4000-a000-000000000001';
+      const soupExtraId = 'b0000b30-0000-4000-a000-000000000001';
+      const juiceExtraGroupId = 'b0000b36-0000-4000-a000-000000000001';
+      const juiceExtraOptId = 'b0000b37-0000-4000-a000-000000000001';
+      const arrocesExtrasId = 'b0000b33-0000-4000-a000-000000000001';
+      const drinkUpsellId = 'b0000d14-0000-4000-a000-000000000008';
+
+      const log = { updatedProducts: [], updatedGroups: [] };
+
+      // 1. Actualizar grupo compartido de proteína: Cerdo $0 (base) / Pollo +$2.000
+      await supabase.from('modifier_groups').update({
+        name: '🥩 Elige tu Proteína',
+        description: 'Base Cerdo incluida ($0) · Cambiar a Pechuga de Pollo (+$2.000)'
+      }).eq('id', sharedProteinId);
+
+      const { data: protOpts } = await supabase.from('modifier_options').select('id, name').eq('group_id', sharedProteinId);
+      for (const opt of protOpts || []) {
+        if (/cerdo/i.test(opt.name || '')) {
+          await supabase.from('modifier_options').update({ name: 'Cerdo (Base)', price: 0, sort_order: 1 }).eq('id', opt.id);
+        } else if (/pollo/i.test(opt.name || '')) {
+          await supabase.from('modifier_options').update({ name: 'Pechuga de Pollo', price: 2000, sort_order: 2 }).eq('id', opt.id);
+        }
+      }
+      log.updatedGroups.push('Elige tu Proteína (Cerdo $0 / Pollo +$2.000)');
+
+      // 2. Crear grupo propio de proteína para Bento Nikkei (ya vale $17.000 con Pollo incluido)
+      await supabase.from('modifier_groups').upsert({
+        id: nikkeiProteinId,
+        brand_id: brandId,
+        name: '🍗 Elige tu Proteína',
+        description: 'Pechuga de Pollo incluida en Bento Nikkei (o cámbiala por Cerdo sin costo extra)',
+        is_required: true,
+        min_select: 1,
+        max_select: 1,
+        allow_quantity: false
+      }, { onConflict: 'id' });
+      await supabase.from('modifier_options').upsert([
+        { id: 'b0000b38-0001-4000-a000-000000000001', group_id: nikkeiProteinId, name: 'Pechuga de Pollo (Original)', price: 0, sort_order: 1, is_active: true, stock_status: 'in' },
+        { id: 'b0000b38-0001-4000-a000-000000000002', group_id: nikkeiProteinId, name: 'Cerdo', price: 0, sort_order: 2, is_active: true, stock_status: 'in' }
+      ], { onConflict: 'id' });
+
+      // 3. Crear grupo opcional Vaso de Jugo del Día (+$2.000)
+      await supabase.from('modifier_groups').upsert({
+        id: juiceExtraGroupId,
+        brand_id: brandId,
+        name: '🥤 ¿Agregas Vaso de Jugo del Día?',
+        description: 'Opcional · Agrega un vaso de jugo/panelada natural del día por $2.000',
+        is_required: false,
+        min_select: 0,
+        max_select: 1,
+        allow_quantity: false
+      }, { onConflict: 'id' });
+      await supabase.from('modifier_options').upsert({
+        id: juiceExtraOptId,
+        group_id: juiceExtraGroupId,
+        name: '🥤 Vaso de Jugo / Panelada del Día',
+        price: 2000,
+        sort_order: 1,
+        is_active: true,
+        stock_status: 'in'
+      }, { onConflict: 'id' });
+      log.updatedGroups.push('¿Agregas Vaso de Jugo del Día? (+$2.000)');
+
+      // 4. Actualizar salsa original de Chop Boku a Limón y Finas Hierbas (sin miel-mostaza)
+      const { data: chopOpts } = await supabase.from('modifier_options').select('id, name').eq('group_id', chopSalsaId);
+      for (const opt of chopOpts || []) {
+        if (/finas hierbas/i.test(opt.name || '')) {
+          await supabase.from('modifier_options').update({ name: 'Limón y finas hierbas (Original)', price: 0 }).eq('id', opt.id);
+        }
+      }
+      await supabase.from('products').update({
+        description: 'Cubos de cerdo (o pollo +$2.000) al limón y finas hierbas o con salsa de champiñones. Incluye cebolla roja encurtida, arroz, chop suey de verduras con brócoli y papitas en cascos doradas. 🥤 Incluye bebida de la casa (sopa opcional +$3.000).'
+      }).eq('id', '37aba4fb-1226-4d75-998a-ff09b809cc71');
+      log.updatedProducts.push('Chop Boku (Limón y finas hierbas)');
+
+      // 5. Bento Nikkei -> $17.000 + grupo propio de proteína (sin doble cobro de pollo)
+      await supabase.from('products').update({
+        price: 17000,
+        margin: 56.31,
+        modifier_groups: [nikkeiProteinId, nikkeiSalsaId, drinkIncludedId, soupExtraId]
+      }).eq('id', 'b0000b27-0000-4000-a000-000000000027');
+      log.updatedProducts.push('Bento Nikkei ($17.000)');
+
+      // 6. Yakimeshi Wok -> sin sopa/jugo fijos, con huevo en descripción, + extras, sopa +$3k, jugo +$2k
+      await supabase.from('products').update({
+        description: 'Arroz salteado al fuego del wok con huevo revuelto, salsa de soya, zanahoria y arveja verde, coronado con cubos de cerdo (o pollo +$2.000), bastones de pepino fresco, cebollín picado y ajonjolí tostado.',
+        modifier_groups: [sharedProteinId, arrocesExtrasId, soupExtraId, juiceExtraGroupId]
+      }).eq('id', '17633d36-ddd9-4334-940b-cf57b6fba825');
+      log.updatedProducts.push('Yakimeshi Wok (sin sopa/jugo fijos + upgrade jugo $2k)');
+
+      // 7. Arroz con Pollo y Mazorcada -> agregar upgrade opcional de Jugo (+$2.000)
+      await supabase.from('products').update({
+        modifier_groups: [arrocesExtrasId, soupExtraId, juiceExtraGroupId]
+      }).in('id', ['b0000b21-0000-4000-a000-000000000021', 'b0000b22-0000-4000-a000-000000000022']);
+      log.updatedProducts.push('Arroz con Pollo & Mazorcada (+upgrade jugo $2k)');
+
+      // 8. Poke Tori Katsu -> $25.000, solo poke + jugo opcional / bebida (sin sopa ni entrada incluida)
+      await supabase.from('products').update({
+        price: 25000,
+        margin: 79.07,
+        modifier_groups: [juiceExtraGroupId, drinkUpsellId]
+      }).eq('id', 'b0000b25-0000-4000-a000-000000000025');
+      log.updatedProducts.push('Poke Tori Katsu ($25.000, solo poke + bebida opcional)');
+
+      // 9. Boku Fresh -> $26.000 y Tokyo Crunchy -> $27.000 (precios aterrizados sin salmón/atún)
+      await supabase.from('products').update({ price: 26000 }).eq('id', 'd07007ec-761b-4f40-bad5-799c1154b9ab');
+      await supabase.from('products').update({ price: 27000 }).eq('id', 'b0000b02-0000-4000-a000-000000000002');
+      log.updatedProducts.push('Boku Fresh ($26.000), Tokyo Crunchy ($27.000)');
+
+      return res.status(200).json({ success: true, hasServiceKey: Boolean(SUPABASE_SERVICE_KEY), log });
+    }
+
     if (req.query?.action === 'audit-recipes') {
       const [ingRes, recRes, prodRes] = await Promise.all([
         supabase
