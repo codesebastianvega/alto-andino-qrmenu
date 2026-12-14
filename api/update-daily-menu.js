@@ -198,6 +198,7 @@ export default async function handler(req, res) {
         productId,
         productName,
         productDescription,
+        categoryId,
         deleteModifierGroupIds = [],
         yieldPortions = 1,
         items = [], // [{ ingredient_id, quantity }]
@@ -275,7 +276,8 @@ export default async function handler(req, res) {
             margin,
             ...(newPrice !== undefined ? { price: priceToUse } : {}),
             ...(productName ? { name: productName } : {}),
-            ...(productDescription ? { description: productDescription } : {})
+            ...(productDescription ? { description: productDescription } : {}),
+            ...(categoryId ? { category_id: categoryId } : {})
           })
           .eq('id', productId)
           .select('id, name, price, cost, margin, recipe_id')
