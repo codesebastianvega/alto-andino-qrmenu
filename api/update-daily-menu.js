@@ -133,6 +133,339 @@ export default async function handler(req, res) {
       });
     }
 
+    if (req.query?.action === 'reorganize-catalog') {
+      const catEjecutivosId = 'b0000c07-0000-4000-a000-000000000007';
+      const catArrocesId = 'b0000c08-0000-4000-a000-000000000008';
+      const catBowlsId = '6316a6dc-8a4c-4cc1-874b-4f3d362ed635';
+      const catEspecialesId = 'b0000c01-0000-4000-a000-000000000001';
+
+      const sharedProteinGroupId = '8f582795-7202-4232-8efc-cc8ac425f982';
+      const chopSalsaGroupId = 'e7ee2ed3-466f-4818-b7b5-dd3683e275c4';
+      const tayronaSalsaGroupId = 'cc736435-53dc-42cd-b654-adb4d0fe8dd0';
+      const nikkeiSalsaGroupId = 'b0000b32-0000-4000-a000-000000000001';
+      const drinkIncludedGroupId = 'b0000b20-0000-4000-a000-000000000001';
+      const soupExtraGroupId = 'b0000b30-0000-4000-a000-000000000001';
+      const arrocesExtrasGroupId = 'b0000b33-0000-4000-a000-000000000001';
+      const tunaProteinGroupId = 'b0000b34-0000-4000-a000-000000000001';
+      const freshProteinGroupId = 'b0000b35-0000-4000-a000-000000000001';
+
+      const log = { categories: [], productsUpdated: [], deletedProducts: [], archivedProducts: [], deletedGroups: [] };
+
+      // 1. Categorías nuevas y reordenamiento
+      const categoriesToUpsert = [
+        {
+          id: catEjecutivosId,
+          brand_id: brandId,
+          name: 'Bentos Ejecutivos',
+          slug: 'bentos-ejecutivos',
+          description: 'Almuerzos ejecutivos siempre disponibles con bebida de la casa incluida. Sopa opcional +$3.000.',
+          sort_order: 1,
+          is_active: true,
+          available_from: null,
+          available_until: null
+        },
+        {
+          id: catArrocesId,
+          brand_id: brandId,
+          name: 'Arroces & Mazorcadas',
+          slug: 'arroces-mazorcadas',
+          description: 'Arroces criollos y mazorcadas de la casa disponibles todos los días.',
+          sort_order: 2,
+          is_active: true,
+          available_from: null,
+          available_until: null
+        }
+      ];
+
+      for (const cat of categoriesToUpsert) {
+        const { error } = await supabase.from('categories').upsert(cat, { onConflict: 'id' });
+        if (error) throw error;
+        log.categories.push(cat.name);
+      }
+
+      // Actualizar orden y nombre de categorías existentes (Pastas & Ramen intacta en productos)
+      await supabase.from('categories').update({ sort_order: 3 }).eq('id', catBowlsId);
+      await supabase.from('categories').update({
+        name: 'Especiales del Día',
+        description: 'Platos caseros y especiales de temporada disponibles en fechas seleccionadas.',
+        sort_order: 4
+      }).eq('id', catEspecialesId);
+      await supabase.from('categories').update({ sort_order: 5 }).eq('id', 'b0000c03-0000-4000-a000-000000000003');
+      await supabase.from('categories').update({ sort_order: 6 }).eq('id', 'b0000c06-0000-4000-a000-000000000006');
+      await supabase.from('categories').update({ sort_order: 7 }).eq('id', 'c0000002-0000-4000-a000-000000000002');
+
+      // 2. Modificadores para Bentos Ejecutivos (Proteína $0, Salsa default $0 / otras +$1.500)
+      await supabase.from('modifier_groups').update({
+        name: '🍗 Elige tu Proteína',
+        description: 'Pollo o Cerdo sin costo adicional'
+      }).eq('id', sharedProteinGroupId);
+
+      const newGroups = [
+        {
+          id: nikkeiSalsaGroupId,
+          brand_id: brandId,
+          name: '🍶 Bento Nikkei · Elige tu Salsa',
+          description: 'Viene con Miel Mostaza y cilantro incluida; cambiar a otro estilo cuesta +$1.500',
+          is_required: true,
+          min_select: 1,
+          max_select: 1,
+          allow_quantity: false
+        },
+        {
+          id: arrocesExtrasGroupId,
+          brand_id: brandId,
+          name: '🍖 Extras para tu Arroz o Mazorcada',
+          description: 'Agrega más proteína, salchicha o queso a tu plato',
+          is_required: false,
+          min_select: 0,
+          max_select: 4,
+          allow_quantity: false
+        },
+        {
+          id: tunaProteinGroupId,
+          brand_id: brandId,
+          name: '🐟 Elige tu Proteína',
+          description: 'Atún original o cámbialo por Pollo al wok o Cerdo sin costo extra',
+          is_required: true,
+          min_select: 1,
+          max_select: 1,
+          allow_quantity: false
+        },
+        {
+          id: freshProteinGroupId,
+          brand_id: brandId,
+          name: '🍗 Elige tu Proteína',
+          description: 'Pollo al wok por defecto, o elige Cerdo o Atún rallado',
+          is_required: true,
+          min_select: 1,
+          max_select: 1,
+          allow_quantity: false
+        }
+      ];
+
+      for (const g of newGroups) {
+        const { error } = await supabase.from('modifier_groups').upsert(g, { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      const newOptions = [
+        // Nikkei Salsas
+        { id: 'b0000b32-0001-4000-a000-000000000001', group_id: nikkeiSalsaGroupId, name: 'Miel Mostaza con cilantro (Original)', price: 0, sort_order: 1, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0001-4000-a000-000000000002', group_id: nikkeiSalsaGroupId, name: 'Finas hierbas con miel-mostaza', price: 1500, sort_order: 2, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0001-4000-a000-000000000003', group_id: nikkeiSalsaGroupId, name: 'Salsa de champiñones', price: 1500, sort_order: 3, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0001-4000-a000-000000000004', group_id: nikkeiSalsaGroupId, name: 'BBQ con toque oriental', price: 1500, sort_order: 4, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0001-4000-a000-000000000005', group_id: nikkeiSalsaGroupId, name: 'Salteado al wok', price: 1500, sort_order: 5, is_active: true, stock_status: 'in' },
+
+        // Chop Boku salsas extra (+$1.500)
+        { id: 'b0000b32-0002-4000-a000-000000000001', group_id: chopSalsaGroupId, name: 'Miel Mostaza con cilantro', price: 1500, sort_order: 3, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0002-4000-a000-000000000002', group_id: chopSalsaGroupId, name: 'BBQ con toque oriental', price: 1500, sort_order: 4, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0002-4000-a000-000000000003', group_id: chopSalsaGroupId, name: 'Salteado al wok', price: 1500, sort_order: 5, is_active: true, stock_status: 'in' },
+
+        // Bento Tayrona salsas extra (+$1.500)
+        { id: 'b0000b32-0003-4000-a000-000000000001', group_id: tayronaSalsaGroupId, name: 'Miel Mostaza con cilantro', price: 1500, sort_order: 3, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0003-4000-a000-000000000002', group_id: tayronaSalsaGroupId, name: 'Finas hierbas con miel-mostaza', price: 1500, sort_order: 4, is_active: true, stock_status: 'in' },
+        { id: 'b0000b32-0003-4000-a000-000000000003', group_id: tayronaSalsaGroupId, name: 'Salsa de champiñones', price: 1500, sort_order: 5, is_active: true, stock_status: 'in' },
+
+        // Extras Arroces & Mazorcadas
+        { id: 'b0000b33-0001-4000-a000-000000000001', group_id: arrocesExtrasGroupId, name: '🍗 Extra Pollo desmechado / salteado', price: 5000, sort_order: 1, is_active: true, stock_status: 'in' },
+        { id: 'b0000b33-0001-4000-a000-000000000002', group_id: arrocesExtrasGroupId, name: '🥩 Extra Carne / Cerdo', price: 5000, sort_order: 2, is_active: true, stock_status: 'in' },
+        { id: 'b0000b33-0001-4000-a000-000000000003', group_id: arrocesExtrasGroupId, name: '🌭 Extra Salchicha', price: 3500, sort_order: 3, is_active: true, stock_status: 'in' },
+        { id: 'b0000b33-0001-4000-a000-000000000004', group_id: arrocesExtrasGroupId, name: '🧀 Extra Queso rallado', price: 3000, sort_order: 4, is_active: true, stock_status: 'in' },
+
+        // Tuna Dynamite proteínas
+        { id: 'b0000b34-0001-4000-a000-000000000001', group_id: tunaProteinGroupId, name: '🐟 Atún (Original)', price: 0, sort_order: 1, is_active: true, stock_status: 'in' },
+        { id: 'b0000b34-0001-4000-a000-000000000002', group_id: tunaProteinGroupId, name: '🍗 Pollo al wok', price: 0, sort_order: 2, is_active: true, stock_status: 'in' },
+        { id: 'b0000b34-0001-4000-a000-000000000003', group_id: tunaProteinGroupId, name: '🥩 Cerdo', price: 0, sort_order: 3, is_active: true, stock_status: 'in' },
+
+        // Boku Fresh proteínas (sin salmón, pollo al wok por defecto)
+        { id: 'b0000b35-0001-4000-a000-000000000001', group_id: freshProteinGroupId, name: '🍗 Pollo al wok (Original)', price: 0, sort_order: 1, is_active: true, stock_status: 'in' },
+        { id: 'b0000b35-0001-4000-a000-000000000002', group_id: freshProteinGroupId, name: '🥩 Cerdo', price: 0, sort_order: 2, is_active: true, stock_status: 'in' },
+        { id: 'b0000b35-0001-4000-a000-000000000003', group_id: freshProteinGroupId, name: '🐟 Atún rallado', price: 0, sort_order: 3, is_active: true, stock_status: 'in' }
+      ];
+
+      for (const opt of newOptions) {
+        const { error } = await supabase.from('modifier_options').upsert(opt, { onConflict: 'id' });
+        if (error) throw error;
+      }
+
+      // 3. Mover y actualizar los 3 Bentos Ejecutivos
+      const executiveUpdates = [
+        {
+          id: 'b0000b27-0000-4000-a000-000000000027', // Bento Nikkei
+          data: {
+            category_id: catEjecutivosId,
+            subcategory: 'Bentos Ejecutivos',
+            sort_order: 1,
+            is_active: true,
+            stock_status: 'in',
+            modifier_groups: [sharedProteinGroupId, nikkeiSalsaGroupId, drinkIncludedGroupId, soupExtraGroupId]
+          }
+        },
+        {
+          id: 'a89aeba7-d822-4e3b-af03-20edada94616', // Bento Tayrona
+          data: {
+            category_id: catEjecutivosId,
+            subcategory: 'Bentos Ejecutivos',
+            sort_order: 2,
+            is_active: true,
+            stock_status: 'in',
+            description: 'Cerdo o pollo preparado a la BBQ con toque oriental o salteado al wok, con cebollín y champiñones salteados al ajillo sobre arroz blanco. Acompañado de ensalada acevichada de mango y patacones en monedas. 🥤 Incluye bebida de la casa (sopa opcional +$3.000).',
+            modifier_groups: [sharedProteinGroupId, tayronaSalsaGroupId, drinkIncludedGroupId, soupExtraGroupId]
+          }
+        },
+        {
+          id: '37aba4fb-1226-4d75-998a-ff09b809cc71', // Chop Boku
+          data: {
+            category_id: catEjecutivosId,
+            subcategory: 'Bentos Ejecutivos',
+            sort_order: 3,
+            is_active: true,
+            stock_status: 'in',
+            description: 'Cubos de pollo o cerdo con finas hierbas y miel-mostaza o con salsa de champiñones. Incluye cebolla roja encurtida, arroz, chop suey de verduras con brócoli y papitas en cascos doradas. 🥤 Incluye bebida de la casa (sopa opcional +$3.000).',
+            modifier_groups: [sharedProteinGroupId, chopSalsaGroupId, drinkIncludedGroupId, soupExtraGroupId]
+          }
+        }
+      ];
+
+      for (const item of executiveUpdates) {
+        const { error } = await supabase.from('products').update(item.data).eq('id', item.id);
+        if (error) throw error;
+        await supabase.from('location_product_status').upsert(
+          { location_id: locationId, product_id: item.id, is_active: true, stock_status: 'in' },
+          { onConflict: 'location_id,product_id' }
+        );
+        log.productsUpdated.push(item.id);
+      }
+
+      // 4. Mover Arroz con Pollo y Mazorcada a Arroces & Mazorcadas
+      const arrocesUpdates = [
+        {
+          id: 'b0000b21-0000-4000-a000-000000000021', // Arroz con Pollo Criollo
+          data: {
+            category_id: catArrocesId,
+            subcategory: 'Arroces & Mazorcadas',
+            sort_order: 1,
+            modifier_groups: [arrocesExtrasGroupId, soupExtraGroupId]
+          }
+        },
+        {
+          id: 'b0000b22-0000-4000-a000-000000000022', // Mazorcada de la Casa
+          data: {
+            category_id: catArrocesId,
+            subcategory: 'Arroces & Mazorcadas',
+            sort_order: 2,
+            modifier_groups: [arrocesExtrasGroupId, soupExtraGroupId]
+          }
+        }
+      ];
+
+      for (const item of arrocesUpdates) {
+        const { error } = await supabase.from('products').update(item.data).eq('id', item.id);
+        if (error) throw error;
+        log.productsUpdated.push(item.id);
+      }
+
+      // 5. Migrar bowls/pokes desde Bentos Caseros hacia BOKU Bowls
+      const migrateToBowls = [
+        { id: '17633d36-ddd9-4334-940b-cf57b6fba825', sub: 'Bowls Wok & Calientes' }, // Bento Yakimeshi
+        { id: 'b0000b19-0000-4000-a000-000000000020', sub: 'Bowls Poke Fresco' },     // Bento Hawaiano
+        { id: 'b0000b12-0000-4000-a000-000000000002', sub: 'Bowls Wok & Calientes' }, // Bento Tex-Mex
+        { id: 'b0000b18-0000-4000-a000-000000000018', sub: 'Bowls Poke Fresco' },     // Bento Mediterráneo
+        { id: 'b0000b15-0000-4000-a000-000000000005', sub: 'Bowls Wok & Calientes' }  // Bento Urodaki
+      ];
+      for (const b of migrateToBowls) {
+        const { error } = await supabase
+          .from('products')
+          .update({ category_id: catBowlsId, subcategory: b.sub })
+          .eq('id', b.id);
+        if (error) throw error;
+        log.productsUpdated.push(b.id);
+      }
+
+      // 6. Actualizar Tuna Dynamite (opción de cambiar proteína) y Salmón Fresh -> Boku Fresh (sin salmón, pollo al wok por defecto)
+      await supabase.from('products').update({
+        name: 'Tuna Dynamite',
+        modifier_groups: [
+          tunaProteinGroupId,
+          'f6513689-6046-43e3-aade-48239cd66bb2',
+          'b0000d14-0000-4000-a000-000000000002',
+          '490b9c6f-2cf4-400b-af13-311c847e8cc4',
+          'b0000d14-0000-4000-a000-000000000008'
+        ]
+      }).eq('id', 'e53d40e1-d32e-41b6-a399-263036cc1ec7');
+      log.productsUpdated.push('e53d40e1-d32e-41b6-a399-263036cc1ec7');
+
+      await supabase.from('products').update({
+        name: 'Boku Fresh',
+        description: 'Pollo al wok por defecto (o cámbialo por cerdo o atún rallado) sobre arroz sushi shari avinagrado, acompañado de láminas de rábano curadas al limón y vinagre, mango dulce de temporada, pepino en rodajas finas, brotes tiernos germinados (microgreens), semillas de girasol tostadas y ajonjolí blanco con aderezo Ponzu cítrico artesanal.',
+        modifier_groups: [
+          freshProteinGroupId,
+          'f6513689-6046-43e3-aade-48239cd66bb2',
+          'b0000d14-0000-4000-a000-000000000002',
+          '490b9c6f-2cf4-400b-af13-311c847e8cc4',
+          'b0000d14-0000-4000-a000-000000000008'
+        ]
+      }).eq('id', 'd07007ec-761b-4f40-bad5-799c1154b9ab');
+      log.productsUpdated.push('d07007ec-761b-4f40-bad5-799c1154b9ab');
+
+      // 7. Eliminar platos muertos confirmados (12 huérfanos: desayunos, kids, postres + Bento Criollo Antioqueño)
+      const productsToDelete = [
+        'b0000b11-0000-4000-a000-000000000001', // Bento Criollo Antioqueño (La Paisa)
+        'b0000f10-0000-4000-a000-000000000004', // BOKU Atatakai
+        'b0000f20-0000-4000-a000-000000000001', // Kids Combo BOKU
+        'b0000f20-0000-4000-a000-000000000002', // Mini BokuCakes Kids
+        'b0000f10-0000-4000-a000-000000000001', // Wrap BOKU
+        'b0000f40-0000-4000-a000-000000000003', // Milk Mochi BOKU
+        'b0000f10-0000-4000-a000-000000000003', // Combo Tamago Toast BOKU
+        'b0000f40-0000-4000-a000-000000000004', // Dorayaki Japonés BOKU
+        'b0000f10-0000-4000-a000-000000000002', // BokuCakes
+        'b0000f40-0000-4000-a000-000000000005', // Gota de Rocío de Páramo
+        'b0000f40-0000-4000-a000-000000000001', // Mousse de Chocolate & Aguacate
+        'b0000f40-0000-4000-a000-000000000006', // Gelatina Mosaico Frutal BOKU
+        'b0000f40-0000-4000-a000-000000000002'  // Trufas Fit de Cocoa & Semillas
+      ];
+
+      for (const pid of productsToDelete) {
+        await supabase.from('location_product_status').delete().eq('product_id', pid);
+        const { error: delErr } = await supabase.from('products').delete().eq('id', pid);
+        if (delErr) {
+          // Si tiene historial de pedidos (FK), desactivarlo y quitarle categoría para que no estorbe
+          await supabase.from('products').update({ is_active: false, stock_status: 'out', category_id: null }).eq('id', pid);
+          log.archivedProducts.push({ id: pid, reason: delErr.message });
+        } else {
+          log.deletedProducts.push(pid);
+        }
+      }
+
+      // 8. Limpiar grupos de modificadores huérfanos que ya no usa ningún producto
+      const groupsToDelete = [
+        'd4ad42a5-aeea-4a9f-9aa6-6cfd7b5a71c3', // Viejo Chop Boku · Elige tu almuerzo (+$2.000)
+        '9a7a2ae0-4cdf-4219-9202-e24e5dcad85c', // Estilo de Preparación del Salmón
+        'b0000c20-0000-4000-a000-000000000005', // Bebida Kids
+        'b0000c30-0000-4000-a000-000000000001', // Wrap bebida
+        'b0000c20-0000-4000-a000-000000000003', // Desayuno bebida
+        'b0000c30-0000-4000-a000-000000000002', // Adiciones Wrap
+        'b0000c30-0000-4000-a000-000000000003', // Antojos
+        'b0000c30-0000-4000-a000-000000000005', // Toppings BokuCakes
+        'b0000c30-0000-4000-a000-000000000006', // Antojos Salados & Dulces
+        'b0000c20-0000-4000-a000-000000000004', // Adiciones Desayuno
+        'b0000c30-0000-4000-a000-000000000007', // Adiciones Atatakai
+        'b0000c40-0000-4000-a000-000000000001'  // Adiciones Criollas Paisas
+      ];
+
+      for (const gid of groupsToDelete) {
+        await supabase.from('modifier_options').delete().eq('group_id', gid);
+        const { error: gDelErr } = await supabase.from('modifier_groups').delete().eq('id', gid);
+        if (!gDelErr) log.deletedGroups.push(gid);
+      }
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        log
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')
