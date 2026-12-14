@@ -676,6 +676,104 @@ export default async function handler(req, res) {
       });
     }
 
+    if (req.query?.action === 'catalog-cleanup-phase5') {
+      const sharedProteinId = '8f582795-7202-4232-8efc-cc8ac425f982';
+      const extraProteinUpsellId = 'b0000d14-0000-4000-a000-000000000002';
+      const drinkUpsellId = 'b0000d14-0000-4000-a000-000000000008';
+      const mestizoProteinId = 'b0000a01-0000-4000-a000-000000000001';
+      const log = { renamed: [], cleanedProducts: [], deletedGroups: [] };
+
+      // 1. Renombrar los 4 bowls con apellido + limpiar sus modificadores (sin extras redundantes ni referencias rotas)
+      const bowlUpdates = [
+        {
+          id: 'b0000b26-0000-4000-a000-000000000026',
+          name: 'Paisa Crunch',
+          modifier_groups: [sharedProteinId, extraProteinUpsellId, drinkUpsellId]
+        },
+        {
+          id: 'b0000b13-0000-4000-a000-000000000003',
+          name: 'Rolo Goulash',
+          modifier_groups: [extraProteinUpsellId, drinkUpsellId]
+        },
+        {
+          id: 'b0000b19-0000-4000-a000-000000000019',
+          name: 'Birria Jalisco',
+          modifier_groups: [extraProteinUpsellId, drinkUpsellId]
+        },
+        {
+          id: 'b0000b14-0000-4000-a000-000000000004',
+          name: 'Mestizo Wok',
+          modifier_groups: [mestizoProteinId, extraProteinUpsellId, drinkUpsellId]
+        }
+      ];
+
+      for (const b of bowlUpdates) {
+        const { error } = await supabase
+          .from('products')
+          .update({ name: b.name, modifier_groups: b.modifier_groups })
+          .eq('id', b.id);
+        if (error) throw error;
+        log.renamed.push(b.name);
+      }
+
+      // 2. Merge Yakimeshi Wok al grupo compartido de proteína (reemplaza el duplicado Proteína del Bento Yakimeshi)
+      const { data: yaki } = await supabase
+        .from('products')
+        .select('modifier_groups')
+        .eq('id', '17633d36-ddd9-4334-940b-cf57b6fba825')
+        .single();
+      const yakiMods = (yaki?.modifier_groups || [])
+        .map(id => (id === 'dfa73774-57c7-4a2b-8797-c11d416aa5e4' ? sharedProteinId : id));
+      await supabase
+        .from('products')
+        .update({ modifier_groups: Array.from(new Set(yakiMods)) })
+        .eq('id', '17633d36-ddd9-4334-940b-cf57b6fba825');
+      log.cleanedProducts.push('Yakimeshi Wok (merge proteína compartida)');
+
+      // 3. Quitar Adiciones Tex-Mex de Aloha Bowl (no correspondía)
+      const { data: aloha } = await supabase
+        .from('products')
+        .select('modifier_groups')
+        .eq('id', 'b0000b19-0000-4000-a000-000000000020')
+        .single();
+      const alohaMods = (aloha?.modifier_groups || []).filter(id => id !== 'b0000c40-0000-4000-a000-000000000002');
+      await supabase
+        .from('products')
+        .update({ modifier_groups: alohaMods })
+        .eq('id', 'b0000b19-0000-4000-a000-000000000020');
+      log.cleanedProducts.push('Aloha Bowl (removido Adiciones Tex-Mex)');
+
+      // 4. Eliminar los 11 grupos 100% huérfanos + los 3 redundantes/duplicados (14 grupos en total)
+      const groupsToDelete = [
+        '34168125-b6e1-472d-aa2d-4ca75ab1917b', // Salsa de Acompañamiento
+        'b0000c10-0000-4000-a000-000000000003', // Término del Atún
+        'b0000c10-0000-4000-a000-000000000001', // Estilo de Preparación del Pollo
+        'b0000c10-0000-4000-a000-000000000002', // Estilo de Preparación del Cerdo
+        'b0000c10-0000-4000-a000-000000000004', // Estilo de Preparación de Tilapia / Merluza
+        'b0000c30-0000-4000-a000-000000000004', // Sabor del Smoothie
+        'b0000d14-0000-4000-a000-000000000007', // ¿Doble Base o Extra de Base?
+        'b0000c40-0000-4000-a000-000000000003', // Adiciones Bogotanas
+        'b0000c40-0000-4000-a000-000000000005', // Adiciones Urodaki
+        'b0000c10-0000-4000-a000-000000000011', // Estilo del Pollo Crazy
+        'b0000c10-0000-4000-a000-000000000012', // Estilo del Porky BOKU
+        'dfa73774-57c7-4a2b-8797-c11d416aa5e4', // Duplicado: Proteína del Bento Yakimeshi
+        'b0000c40-0000-4000-a000-000000000004', // Redundante: Adiciones Mestizas
+        'b0000a02-0000-4000-a000-000000000002'  // Redundante: Tu Principio
+      ];
+
+      for (const gid of groupsToDelete) {
+        await supabase.from('modifier_options').delete().eq('group_id', gid);
+        const { error: gDelErr } = await supabase.from('modifier_groups').delete().eq('id', gid);
+        if (!gDelErr) log.deletedGroups.push(gid);
+      }
+
+      return res.status(200).json({
+        success: true,
+        hasServiceKey: Boolean(SUPABASE_SERVICE_KEY),
+        log
+      });
+    }
+
     // 1. RESTAURAR AL 100% EL BENTO TEX-MEX ORIGINAL (SIN TOCARLO NI MODIFICARLO)
     await supabase
       .from('products')
