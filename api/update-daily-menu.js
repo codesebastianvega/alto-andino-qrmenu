@@ -23,12 +23,12 @@ export default async function handler(req, res) {
       const [ingRes, recRes, prodRes] = await Promise.all([
         supabase
           .from('ingredients')
-          .select('id, name, unit_cost, usage_unit, purchase_unit, purchase_price, conversion_factor, current_stock, category')
+          .select('*')
           .eq('brand_id', brandId)
           .order('name', { ascending: true }),
         supabase
           .from('recipes')
-          .select('id, name, yield_portions, total_cost, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id, quantity)')
+          .select('*, recipe_ingredients!recipe_ingredients_recipe_id_fkey(ingredient_id, quantity)')
           .eq('brand_id', brandId)
           .order('name', { ascending: true }),
         supabase
@@ -92,13 +92,13 @@ export default async function handler(req, res) {
       if (savedRecipeId) {
         const { error } = await supabase
           .from('recipes')
-          .update({ name, yield_portions: yieldPortions, total_cost: totalCost })
+          .update({ name, total_cost: totalCost })
           .eq('id', savedRecipeId);
         if (error) throw error;
       } else {
         const { data: insRec, error } = await supabase
           .from('recipes')
-          .insert({ brand_id: brandId, name, yield_portions: yieldPortions, total_cost: totalCost })
+          .insert({ brand_id: brandId, name, total_cost: totalCost })
           .select('id')
           .single();
         if (error) throw error;
