@@ -195,6 +195,9 @@ export default async function handler(req, res) {
         recipeId,
         name,
         productId,
+        productName,
+        productDescription,
+        deleteModifierGroupIds = [],
         yieldPortions = 1,
         items = [], // [{ ingredient_id, quantity }]
         ingredientUpdates = [], // [{ id, unit_cost, purchase_price, conversion_factor, name, usage_unit, purchase_unit, category }]
@@ -265,12 +268,24 @@ export default async function handler(req, res) {
         const margin = priceToUse > 0 ? Number((((priceToUse - portionCost) / priceToUse) * 100).toFixed(2)) : 0;
         const { data: updProd, error } = await supabase
           .from('products')
-          .update({ recipe_id: savedRecipeId, cost: portionCost, margin, ...(newPrice !== undefined ? { price: priceToUse } : {}) })
+          .update({
+            recipe_id: savedRecipeId,
+            cost: portionCost,
+            margin,
+            ...(newPrice !== undefined ? { price: priceToUse } : {}),
+            ...(productName ? { name: productName } : {}),
+            ...(productDescription ? { description: productDescription } : {})
+          })
           .eq('id', productId)
           .select('id, name, price, cost, margin, recipe_id')
           .single();
         if (error) throw error;
         updatedProduct = updProd;
+      }
+
+      for (const gid of deleteModifierGroupIds) {
+        await supabase.from('modifier_options').delete().eq('group_id', gid);
+        await supabase.from('modifier_groups').delete().eq('id', gid);
       }
 
       return res.status(200).json({
