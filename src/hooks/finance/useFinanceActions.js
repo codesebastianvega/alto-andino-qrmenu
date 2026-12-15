@@ -333,9 +333,103 @@ export function useFinanceActions({
     amountToPay,
     accountId,
     notes = '',
-    isHistorical = false
+    isHistorical = false,
+    groupItems = null,
+    customerName = ''
   }) => {
     if (!financialConfig) return;
+    const targetAccount = accounts.find(a => a.id === accountId) || accounts[0];
+
+    // ─── MODO AGRUPADO POR CLIENTE (FIFO: del pedido más antiguo al más reciente) ───
+    if (Array.isArray(groupItems) && groupItems.length > 0) {
+      const sortedItems = [...groupItems].sort(
+        (a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+      );
+      const totalGroupDue = sortedItems.reduce((s, r) => s + Number(r.balanceDue || 0), 0);
+      const requestedPay = Number(amountToPay || totalGroupDue);
+      if (requestedPay <= 0) return;
+
+      let remaining = requestedPay;
+      let totalApplied = 0;
+      let appliedCount = 0;
+      let updatedCustomRecs = financialConfig?.custom_receivables || [];
+
+      for (const item of sortedItems) {
+        if (remaining <= 0) break;
+        const itemDue = Number(item.balanceDue || 0);
+        if (itemDue <= 0) continue;
+
+        const slice = Math.min(remaining, itemDue);
+        remaining -= slice;
+        totalApplied += slice;
+        appliedCount += 1;
+
+        if (item.orderId) {
+          const newPaid = Number(item.paidAmount || 0) + slice;
+          const isFullyPaid = newPaid >= Number(item.totalAmount || 0);
+          await supabase
+            .from('orders')
+            .update({
+              paid_amount: newPaid,
+              payment_status: isFullyPaid ? 'paid' : 'pending',
+              payment_method: isHistorical ? `${targetAccount.name} (Ajuste Histórico)` : targetAccount.name,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', item.orderId);
+        }
+
+        if (item.type === 'opening_receivable') {
+          updatedCustomRecs = updatedCustomRecs.map(cr => {
+            if (cr.id === item.id) {
+              const newBal = Math.max(0, Number(cr.balanceDue) - slice);
+              return {
+                ...cr,
+                paidAmount: Number(cr.paidAmount || 0) + slice,
+                balanceDue: newBal,
+                status: newBal === 0 ? 'paid' : 'partial'
+              };
+            }
+            return cr;
+          });
+        }
+      }
+
+      if (totalApplied <= 0) return;
+
+      let updatedAccounts = accounts;
+      let newLedgerEntries = financialConfig?.ledger || [];
+      const displayClient = customerName || sortedItems[0]?.customerName || 'Cliente';
+
+      if (!isHistorical) {
+        const newBalance = Number(targetAccount.balance || 0) + totalApplied;
+        updatedAccounts = accounts.map(a => (a.id === targetAccount.id ? { ...a, balance: newBalance } : a));
+        newLedgerEntries = [{
+          id: `leg_rec_grp_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          type: 'credit',
+          amount: totalApplied,
+          accountId: targetAccount.id,
+          accountName: targetAccount.name,
+          category: 'Cobro de Cartera',
+          concept: `Recaudo fiado de ${displayClient} (${appliedCount} pedido${appliedCount === 1 ? '' : 's'} FIFO) ${notes ? `(${notes})` : ''}`.trim(),
+          balanceAfter: newBalance
+        }, ...newLedgerEntries];
+      }
+
+      await persistConfig({
+        ...financialConfig,
+        accounts: updatedAccounts,
+        custom_receivables: updatedCustomRecs,
+        ledger: newLedgerEntries
+      });
+      await fetchFinancialOrders();
+      toast.success(
+        `Abono de $${totalApplied.toLocaleString('es-CO')} aplicado a ${appliedCount} pedido${appliedCount === 1 ? '' : 's'} de ${displayClient}`
+      );
+      return;
+    }
+
+    // ─── MODO INDIVIDUAL ───
     const targetReceivable = allReceivables.find(r => r.id === receivableId);
     if (!targetReceivable) {
       toast.error('Fiado / Cartera no encontrado');
@@ -343,7 +437,6 @@ export function useFinanceActions({
     }
 
     const payAmount = Number(amountToPay || targetReceivable.balanceDue);
-    const targetAccount = accounts.find(a => a.id === accountId) || accounts[0];
 
     if (targetReceivable.orderId) {
       const newPaid = Number(targetReceivable.paidAmount || 0) + payAmount;

@@ -9,6 +9,7 @@ import {
   groupPlatformOrdersIntoBatches,
   computePlatformStats,
 } from '../utils/deliveryPlatforms';
+import { getConfiguredMealPlans } from '../utils/mealPlans';
 import { useFinance } from '../hooks/useFinance';
 import OpeningBalanceModal from '../components/admin/finance/OpeningBalanceModal';
 import RecordExpenseModal from '../components/admin/finance/RecordExpenseModal';
@@ -81,6 +82,7 @@ export default function AdminFinance() {
   const [selectedEditReceivable, setSelectedEditReceivable] = useState(null);
   const [selectedEditExpense, setSelectedEditExpense] = useState(null);
   const [deliveryPlatforms, setDeliveryPlatforms] = useState([]);
+  const [vipPlans, setVipPlans] = useState([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -90,6 +92,19 @@ export default function AdminFinance() {
         if (!cancelled) setDeliveryPlatforms(list.filter(p => p && p.is_active !== false));
       })
       .catch(() => {});
+
+    supabase
+      .from('restaurant_settings')
+      .select('brand_concepts')
+      .eq('brand_id', brandId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data) {
+          setVipPlans(getConfiguredMealPlans(data));
+        }
+      })
+      .catch(() => {});
+
     return () => { cancelled = true; };
   }, [brandId, orders?.length]);
 
@@ -868,6 +883,14 @@ export default function AdminFinance() {
           activeReceivables={activeReceivables}
           discardedReceivables={discardedReceivables}
           agingBreakdown={metrics.agingBreakdown}
+          vipPlans={vipPlans}
+          totalPlatformsGross={totalPlatformsGross}
+          totalPlatformsEstNet={totalPlatformsEstNet}
+          onOpenPlatforms={() => {
+            window.dispatchEvent(
+              new CustomEvent('aluna:navigate', { detail: { page: 'platforms', tab: 'batches' } })
+            );
+          }}
           onSelectReceivable={setSelectedReceivable}
           onDiscardReceivable={discardReceivable}
           onRestoreReceivable={restoreReceivable}

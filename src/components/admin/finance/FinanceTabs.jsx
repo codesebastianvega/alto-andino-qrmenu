@@ -1,5 +1,50 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, RefreshCw, Trash2, Pencil, Search } from 'lucide-react';
+import {
+  Plus, RefreshCw, Trash2, Pencil, Search,
+  ChevronDown, ChevronUp, MessageCircle, ArrowRight, Users, List
+} from 'lucide-react';
+import {
+  normalizePhoneDigits,
+  getNextBillingDueDate,
+  getPlanMode,
+  PLAN_MODES,
+} from '../../../utils/mealPlans';
+
+function getVipModeBadge(plan) {
+  if (!plan) return null;
+  const mode = getPlanMode(plan);
+  if (mode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
+    return {
+      label: '💚 Fiado VIP Margen',
+      cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    };
+  }
+  if (mode === PLAN_MODES.FIADO_TOPE) {
+    return {
+      label: '🤝 Fiado con Tope',
+      cls: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  if (mode === PLAN_MODES.PREPAID_WALLET) {
+    return {
+      label: '💳 Billetera Prepago',
+      cls: 'bg-blue-50 text-blue-800 border-blue-200',
+    };
+  }
+  return {
+    label: '🎟️ Tiquetera VIP',
+    cls: 'bg-stone-100 text-stone-700 border-stone-200',
+  };
+}
+
+function buildWhatsAppReminderUrl(group) {
+  const digits = normalizePhoneDigits(group.customerPhone);
+  if (digits.length < 7) return null;
+  const fullPhone = digits.length === 10 ? `57${digits}` : digits;
+  const countLabel = group.items.length === 1 ? '1 pedido pendiente' : `${group.items.length} pedidos pendientes`;
+  const msg = `Hola ${group.customerName}! 😊 Te comparto tu resumen de cuenta al día de hoy: tienes ${countLabel} por un total de $${Number(group.totalBalanceDue || 0).toLocaleString('es-CO')}. ¡Cualquier duda me cuentas, gracias!`;
+  return `https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`;
+}
 
 export function FinanceReceivablesTab({
   receivableView,
@@ -7,163 +52,653 @@ export function FinanceReceivablesTab({
   activeReceivables = [],
   discardedReceivables = [],
   agingBreakdown = { current: 0, warning: 0, danger: 0 },
+  vipPlans = [],
+  totalPlatformsGross = 0,
+  totalPlatformsEstNet = 0,
+  onOpenPlatforms,
   onSelectReceivable,
   onDiscardReceivable,
   onRestoreReceivable,
   onEditReceivable,
 }) {
-  const currentReceivablesList = receivableView === 'active' ? activeReceivables : discardedReceivables;
+  const [displayMode, setDisplayMode] = useState('grouped'); // 'grouped' | 'orders'
+  const [agingFilter, setAgingFilter] = useState('all'); // 'all' | 'current' | 'warning' | 'danger'
+  const [search, setSearch] = useState('');
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set());
+
+  const toggleGroup = (key) => {
+    setExpandedGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  // Match rápido de cliente a plan VIP configurado
+  const findMatchingVipPlan = useMemo(() => {
+    const activeVip = (vipPlans || []).filter(p => p && p.status !== 'cancelled');
+    return (customerPhone, customerName) => {
+      const p10 = normalizePhoneDigits(customerPhone);
+      const cleanName = String(customerName || '').trim().toLowerCase();
+      return (
+        activeVip.find(p => {
+          const vp10 = normalizePhoneDigits(p.customer_phone);
+          if (p10.length >= 7 && vp10.length >= 7 && p10 === vp10) return true;
+          const vName = String(p.customer_name || '').trim().toLowerCase();
+          if (cleanName && vName && (vName === cleanName || cleanName.includes(vName) || vName.includes(cleanName))) {
+            return true;
+          }
+          return false;
+        }) || null
+      );
+    };
+  }, [vipPlans]);
+
+  // Totales globales de cartera activa
+  const totalActiveBalance = useMemo(
+    () => (activeReceivables || []).reduce((s, r) => s + Number(r.balanceDue || 0), 0),
+    [activeReceivables]
+  );
+
+  // Agrupación de TODOS los activos (para conteo de clientes reales en el KPI)
+  const allCustomerGroups = useMemo(() => {
+    const map = new Map();
+    (activeReceivables || []).forEach(rec => {
+      const p10 = normalizePhoneDigits(rec.customerPhone);
+      const nameKey = String(rec.customerName || 'Sin nombre').trim().toLowerCase();
+      const key = p10.length >= 7 ? `phone:${p10}` : `name:${nameKey}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          customerName: rec.customerName || 'Cliente sin nombre',
+          customerPhone: rec.customerPhone || '',
+          items: [],
+          totalAmount: 0,
+          totalBalanceDue: 0,
+          maxAgeDays: 0,
+          worstAging: 'current',
+        });
+      }
+      const g = map.get(key);
+      g.items.push(rec);
+      g.totalAmount += Number(rec.totalAmount || 0);
+      g.totalBalanceDue += Number(rec.balanceDue || 0);
+      const age = Number(rec.ageDays || 0);
+      if (age >= g.maxAgeDays) {
+        g.maxAgeDays = age;
+        g.worstAging = rec.agingCategory || (age >= 15 ? 'danger' : age >= 8 ? 'warning' : 'current');
+      }
+      if (!g.customerPhone && rec.customerPhone) g.customerPhone = rec.customerPhone;
+    });
+
+    return Array.from(map.values())
+      .map(g => {
+        const vipPlan = findMatchingVipPlan(g.customerPhone, g.customerName);
+        const billing = vipPlan ? getNextBillingDueDate(vipPlan) : null;
+        return {
+          ...g,
+          items: [...g.items].sort(
+            (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+          ),
+          vipPlan,
+          billing,
+        };
+      })
+      .sort((a, b) => b.totalBalanceDue - a.totalBalanceDue);
+  }, [activeReceivables, findMatchingVipPlan]);
+
+  // Filtrado por antigüedad y búsqueda
+  const filteredActiveOrders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (activeReceivables || []).filter(rec => {
+      if (agingFilter !== 'all' && rec.agingCategory !== agingFilter) return false;
+      if (!q) return true;
+      return `${rec.customerName || ''} ${rec.customerPhone || ''} ${rec.notes || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [activeReceivables, agingFilter, search]);
+
+  const filteredCustomerGroups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allCustomerGroups.filter(g => {
+      if (agingFilter !== 'all') {
+        const hasMatch = g.items.some(i => i.agingCategory === agingFilter);
+        if (!hasMatch) return false;
+      }
+      if (!q) return true;
+      return `${g.customerName || ''} ${g.customerPhone || ''} ${g.vipPlan?.code || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [allCustomerGroups, agingFilter, search]);
+
+  const filteredDiscarded = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (discardedReceivables || []).filter(rec => {
+      if (!q) return true;
+      return `${rec.customerName || ''} ${rec.customerPhone || ''} ${rec.notes || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [discardedReceivables, search]);
+
+  // Conteos por semáforo
+  const agingCounts = useMemo(() => {
+    const counts = { current: 0, warning: 0, danger: 0 };
+    (activeReceivables || []).forEach(r => {
+      if (r.agingCategory === 'danger') counts.danger += 1;
+      else if (r.agingCategory === 'warning') counts.warning += 1;
+      else counts.current += 1;
+    });
+    return counts;
+  }, [activeReceivables]);
+
+  const agingBadgeCls = (cat) =>
+    cat === 'danger'
+      ? 'bg-rose-50 text-rose-800 border-rose-200'
+      : cat === 'warning'
+      ? 'bg-amber-50 text-amber-800 border-amber-200'
+      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-gray-200 shadow-xs">
-        <div className="flex items-center gap-1.5 bg-gray-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setReceivableView('active')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
-              receivableView === 'active'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-500 hover:text-gray-900'
-            }`}
-          >
-            Cartera Activa ({activeReceivables.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setReceivableView('discarded')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
-              receivableView === 'discarded'
-                ? 'bg-white text-gray-900 shadow-xs'
-                : 'text-gray-500 hover:text-gray-900'
-            }`}
-          >
-            Pruebas Descartadas ({discardedReceivables.length})
-          </button>
-        </div>
-
-        <span className="text-[11px] text-gray-500">
-          {receivableView === 'active'
-            ? 'Deudas activas que suman a tu cartera real.'
-            : 'Pedidos de prueba excluidos de la cartera y de los totales.'}
-        </span>
-      </div>
-
+      {/* ─── 4 KPI CARDS CLICKEABLES (FILTRO POR ANTIGÜEDAD) ─── */}
       {receivableView === 'active' && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
-            <span className="text-[10px] font-black text-emerald-800 uppercase block">🟢 Al Día (0 a 7 días)</span>
-            <span className="text-lg font-black text-emerald-900">$ {agingBreakdown.current.toLocaleString('es-CO')}</span>
-          </div>
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200">
-            <span className="text-[10px] font-black text-amber-800 uppercase block">🟡 Advertencia (8 a 14 días)</span>
-            <span className="text-lg font-black text-amber-900">$ {agingBreakdown.warning.toLocaleString('es-CO')}</span>
-          </div>
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
-            <span className="text-[10px] font-black text-rose-800 uppercase block">🔴 En Riesgo (+15 días)</span>
-            <span className="text-lg font-black text-rose-900">$ {agingBreakdown.danger.toLocaleString('es-CO')}</span>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {[
+            {
+              id: 'all',
+              emoji: '💰',
+              label: 'Total Cartera Fiado',
+              value: totalActiveBalance,
+              sub: `${allCustomerGroups.length} cliente${allCustomerGroups.length === 1 ? '' : 's'} · ${activeReceivables.length} pedido${activeReceivables.length === 1 ? '' : 's'}`,
+              activeRing: 'border-stone-900 bg-white ring-2 ring-stone-900/10',
+              idleCls: 'border-stone-200/90 bg-white hover:border-stone-300',
+              valCls: 'text-stone-900',
+            },
+            {
+              id: 'current',
+              emoji: '🟢',
+              label: 'Al Día (0–7 días)',
+              value: agingBreakdown.current,
+              sub: `${agingCounts.current} pedido${agingCounts.current === 1 ? '' : 's'} recientes`,
+              activeRing: 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/15',
+              idleCls: 'border-stone-200/90 bg-white hover:border-emerald-300',
+              valCls: 'text-emerald-700',
+            },
+            {
+              id: 'warning',
+              emoji: '🟡',
+              label: 'Por Vencer (8–14 días)',
+              value: agingBreakdown.warning,
+              sub: `${agingCounts.warning} pedido${agingCounts.warning === 1 ? '' : 's'} para recordar`,
+              activeRing: 'border-amber-500 bg-amber-50/50 ring-2 ring-amber-500/15',
+              idleCls: 'border-stone-200/90 bg-white hover:border-amber-300',
+              valCls: 'text-amber-700',
+            },
+            {
+              id: 'danger',
+              emoji: '🔴',
+              label: 'En Riesgo (+15 días)',
+              value: agingBreakdown.danger,
+              sub: `${agingCounts.danger} pedido${agingCounts.danger === 1 ? '' : 's'} vencidos`,
+              activeRing: 'border-rose-500 bg-rose-50/50 ring-2 ring-rose-500/15',
+              idleCls: 'border-stone-200/90 bg-white hover:border-rose-300',
+              valCls: 'text-rose-700',
+            },
+          ].map(card => {
+            const active = agingFilter === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => setAgingFilter(card.id)}
+                className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                  active ? card.activeRing : card.idleCls
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-stone-500">
+                    {card.emoji} {card.label}
+                  </span>
+                  {active && (
+                    <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-stone-900 text-white">
+                      Activo
+                    </span>
+                  )}
+                </div>
+                <div className={`text-xl font-black mt-1.5 tabular-nums ${card.valCls}`}>
+                  $ {Number(card.value || 0).toLocaleString('es-CO')}
+                </div>
+                <div className="text-[11px] text-stone-500 mt-1">{card.sub}</div>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 text-[10px] font-black uppercase tracking-wider">
-                <th className="px-5 py-3.5">Cliente</th>
-                <th className="px-5 py-3.5">Teléfono / WhatsApp</th>
-                <th className="px-5 py-3.5">Antigüedad</th>
-                <th className="px-5 py-3.5">Total Deuda</th>
-                <th className="px-5 py-3.5">Saldo Pendiente</th>
-                <th className="px-5 py-3.5 text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {currentReceivablesList.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="px-5 py-12 text-center text-gray-400 text-xs">
-                    {receivableView === 'active'
-                      ? 'No hay cartera activa pendiente 🎉'
-                      : 'No tienes pedidos de prueba descartados.'}
-                  </td>
-                </tr>
-              ) : (
-                currentReceivablesList.map(rec => (
-                  <tr key={rec.id} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="px-5 py-3.5">
-                      <span className="font-bold text-gray-900 text-xs block">{rec.customerName}</span>
-                      {rec.notes && <span className="text-[10px] text-gray-400 truncate block">{rec.notes}</span>}
-                    </td>
-                    <td className="px-5 py-3.5 font-mono text-xs text-gray-600">
-                      {rec.customerPhone || '—'}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${
-                        rec.agingCategory === 'danger'
-                          ? 'bg-rose-100 text-rose-800 border-rose-300'
-                          : rec.agingCategory === 'warning'
-                          ? 'bg-amber-100 text-amber-800 border-amber-300'
-                          : 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                      }`}>
-                        {rec.ageDays} días
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-xs text-gray-500">
-                      $ {Number(rec.totalAmount).toLocaleString('es-CO')}
-                    </td>
-                    <td className="px-5 py-3.5">
-                      <span className="font-black text-xs text-rose-600">
-                        $ {Number(rec.balanceDue).toLocaleString('es-CO')}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {receivableView === 'active' ? (
-                          <>
-                            <button
-                              onClick={() => onSelectReceivable(rec)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-colors"
-                            >
-                              Cobrar
-                            </button>
-                            {onEditReceivable && (
-                              <button
-                                onClick={() => onEditReceivable(rec)}
-                                title="Editar cliente, teléfono, dirección o monto"
-                                className="p-1.5 rounded-xl text-gray-400 hover:text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 transition-colors"
-                              >
-                                <Pencil size={15} />
-                              </button>
+      {/* ─── BANNER PUENTE DE PLATAFORMAS (SOLO SI HAY SALDO EN TRÁNSITO) ─── */}
+      {receivableView === 'active' && totalPlatformsGross > 0 && (
+        <div className="rounded-2xl bg-orange-50/80 border border-orange-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-orange-950">
+            <span className="font-black">🛵 Plataformas en tránsito:</span> Además de estos fiados, las apps de domicilio tienen{' '}
+            <strong>$ {totalPlatformsGross.toLocaleString('es-CO')}</strong> facturados{' '}
+            <span className="text-orange-700">(~$ {totalPlatformsEstNet.toLocaleString('es-CO')} neto estimado)</span> pendientes por consignar.
+          </div>
+          {onOpenPlatforms && (
+            <button
+              type="button"
+              onClick={onOpenPlatforms}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black transition-colors cursor-pointer"
+            >
+              Ir a Conciliar <ArrowRight size={13} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ─── HELPER + CONTROLES DE VISTA Y BÚSQUEDA ─── */}
+      <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+        <span>
+          💡 <strong>Cartera por Cobrar:</strong> Agrupamos todos los pedidos fiados de cada persona en una sola cuenta para que puedas hacer un abono único (se aplica automáticamente a los pedidos más antiguos primero) o enviarle su resumen por WhatsApp.
+        </span>
+      </div>
+
+      <div className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden">
+        <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-3">
+          {/* Switch de modo */}
+          <div className="inline-flex flex-wrap items-center gap-1 bg-stone-100 p-1 rounded-xl border border-stone-200/80">
+            <button
+              type="button"
+              onClick={() => { setReceivableView('active'); setDisplayMode('grouped'); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                receivableView === 'active' && displayMode === 'grouped'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-900'
+              }`}
+            >
+              <Users size={13} /> Por Cliente ({allCustomerGroups.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => { setReceivableView('active'); setDisplayMode('orders'); }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                receivableView === 'active' && displayMode === 'orders'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-900'
+              }`}
+            >
+              <List size={13} /> Por Pedido ({activeReceivables.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setReceivableView('discarded')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                receivableView === 'discarded'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-900'
+              }`}
+            >
+              Pruebas Descartadas ({discardedReceivables.length})
+            </button>
+          </div>
+
+          {/* Buscador */}
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar cliente o teléfono..."
+              className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* ─── VISTA 1: POR CLIENTE (AGRUPADO) ─── */}
+        {receivableView === 'active' && displayMode === 'grouped' && (
+          <div className="divide-y divide-stone-100">
+            {filteredCustomerGroups.length === 0 ? (
+              <div className="px-6 py-12 text-center text-stone-400 text-xs">
+                {activeReceivables.length === 0
+                  ? 'No tienes cartera pendiente por cobrar 🎉'
+                  : 'Ningún cliente coincide con este filtro.'}
+              </div>
+            ) : (
+              filteredCustomerGroups.map(group => {
+                const isExpanded = expandedGroups.has(group.key);
+                const vipBadge = getVipModeBadge(group.vipPlan);
+                const waUrl = buildWhatsAppReminderUrl(group);
+                const creditLimit = Number(group.vipPlan?.credit_limit || 0);
+                const usagePct = creditLimit > 0 ? Math.min(100, Math.round((group.totalBalanceDue / creditLimit) * 100)) : 0;
+                const initials = String(group.customerName || '?')
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map(w => w[0])
+                  .join('')
+                  .toUpperCase();
+
+                return (
+                  <div key={group.key} className="transition-colors">
+                    <div className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-stone-50/70">
+                      {/* Izquierda: Identidad + VIP + Corte */}
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-stone-900 text-white font-black text-xs flex items-center justify-center shrink-0">
+                          {initials || 'CL'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-stone-900 text-sm truncate">
+                              {group.customerName}
+                            </span>
+                            {vipBadge && (
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${vipBadge.cls}`}>
+                                {vipBadge.label}
+                              </span>
                             )}
-                            <button
-                              onClick={() => {
-                                if (window.confirm(`¿Descartar el pedido de "${rec.customerName}" como prueba?\n\nDejará de sumar a las cuentas por cobrar y no afectará tus métricas de caja.`)) {
-                                  onDiscardReceivable(rec.id);
-                                }
-                              }}
-                              title="Descartar pedido de prueba"
-                              className="p-1.5 rounded-xl text-gray-400 hover:text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors"
-                            >
-                              <Trash2 size={15} />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            onClick={() => onRestoreReceivable(rec.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs border border-gray-200 transition-colors"
-                          >
-                            <RefreshCw size={13} /> Restaurar
-                          </button>
-                        )}
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${agingBadgeCls(group.worstAging)}`}>
+                              Máx {group.maxAgeDays}d
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1 text-[11px] text-stone-500">
+                            <span className="font-mono">{group.customerPhone || 'Sin teléfono'}</span>
+                            <span>·</span>
+                            <span>
+                              {group.items.length} pedido{group.items.length === 1 ? '' : 's'} pendiente{group.items.length === 1 ? '' : 's'}
+                            </span>
+                            {group.billing && (
+                              <>
+                                <span>·</span>
+                                <span className="font-bold text-stone-700">
+                                  📅 Corte: {group.billing.formattedDate}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Barra de cupo si tiene límite configurado */}
+                          {creditLimit > 0 && (
+                            <div className="mt-2 max-w-xs">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-stone-500 mb-0.5">
+                                <span>Cupo usado: {usagePct}%</span>
+                                <span>Tope $ {creditLimit.toLocaleString('es-CO')}</span>
+                              </div>
+                              <div className="h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    usagePct >= 90 ? 'bg-rose-500' : usagePct >= 70 ? 'bg-amber-500' : 'bg-emerald-500'
+                                  }`}
+                                  style={{ width: `${usagePct}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Derecha: Deuda Total + Acciones */}
+                      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3 shrink-0">
+                        <div className="text-left lg:text-right mr-1">
+                          <span className="text-[10px] font-bold text-stone-400 uppercase block">
+                            Debe en total
+                          </span>
+                          <span className="text-lg font-black text-rose-600 tabular-nums">
+                            $ {group.totalBalanceDue.toLocaleString('es-CO')}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectReceivable({
+                                id: group.key,
+                                isCustomerGroup: true,
+                                customerName: group.customerName,
+                                customerPhone: group.customerPhone,
+                                balanceDue: group.totalBalanceDue,
+                                totalAmount: group.totalAmount,
+                                ageDays: group.maxAgeDays,
+                                items: group.items,
+                              })
+                            }
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-2xs transition-colors cursor-pointer"
+                          >
+                            💵 Cobrar / Abonar
+                          </button>
+
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Enviar recordatorio de saldo por WhatsApp"
+                              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs transition-colors"
+                            >
+                              <MessageCircle size={14} /> WhatsApp
+                            </a>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => toggleGroup(group.key)}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs transition-colors cursor-pointer"
+                          >
+                            Pedidos ({group.items.length})
+                            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Detalle expandible de pedidos individuales del cliente */}
+                    {isExpanded && (
+                      <div className="bg-stone-50/70 border-t border-stone-100 px-4 sm:px-6 py-3">
+                        <div className="overflow-x-auto rounded-2xl border border-stone-200/80 bg-white">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 text-[10px] font-black uppercase tracking-wider">
+                                <th className="px-4 py-2.5">Fecha</th>
+                                <th className="px-4 py-2.5">Detalle / Nota</th>
+                                <th className="px-4 py-2.5">Antigüedad</th>
+                                <th className="px-4 py-2.5 text-right">Total</th>
+                                <th className="px-4 py-2.5 text-right">Saldo</th>
+                                <th className="px-4 py-2.5 text-right">Acciones</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100">
+                              {group.items.map(rec => (
+                                <tr key={rec.id} className="hover:bg-stone-50/60">
+                                  <td className="px-4 py-2.5 font-mono text-[11px] text-stone-500 whitespace-nowrap">
+                                    {rec.createdAt
+                                      ? new Date(rec.createdAt).toLocaleDateString('es-CO', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                        })
+                                      : '—'}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-stone-700 max-w-xs truncate">
+                                    {rec.notes || 'Pedido fiado'}
+                                  </td>
+                                  <td className="px-4 py-2.5 whitespace-nowrap">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${agingBadgeCls(rec.agingCategory)}`}>
+                                      {rec.ageDays}d
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right text-stone-500 tabular-nums whitespace-nowrap">
+                                    $ {Number(rec.totalAmount || 0).toLocaleString('es-CO')}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
+                                    $ {Number(rec.balanceDue || 0).toLocaleString('es-CO')}
+                                  </td>
+                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => onSelectReceivable(rec)}
+                                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                                      >
+                                        Cobrar
+                                      </button>
+                                      {onEditReceivable && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onEditReceivable(rec)}
+                                          title="Editar pedido"
+                                          className="p-1.5 rounded-lg text-stone-400 hover:text-blue-600 hover:bg-blue-50 cursor-pointer"
+                                        >
+                                          <Pencil size={13} />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (
+                                            window.confirm(
+                                              `¿Descartar este pedido de "${rec.customerName}" como prueba?\n\nDejará de sumar a las cuentas por cobrar.`
+                                            )
+                                          ) {
+                                            onDiscardReceivable(rec.id);
+                                          }
+                                        }}
+                                        title="Descartar prueba"
+                                        className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* ─── VISTA 2: POR PEDIDO (INDIVIDUAL) O PRUEBAS DESCARTADAS ─── */}
+        {(receivableView === 'discarded' || displayMode === 'orders') && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 text-[10px] font-black uppercase tracking-wider">
+                  <th className="px-5 py-3">Fecha</th>
+                  <th className="px-4 py-3">Cliente</th>
+                  <th className="px-4 py-3">Teléfono</th>
+                  <th className="px-4 py-3">Antigüedad</th>
+                  <th className="px-4 py-3 text-right">Total</th>
+                  <th className="px-4 py-3 text-right">Saldo Pendiente</th>
+                  <th className="px-5 py-3 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {(receivableView === 'active' ? filteredActiveOrders : filteredDiscarded).length === 0 ? (
+                  <tr>
+                    <td colSpan="7" className="px-5 py-12 text-center text-stone-400 text-xs">
+                      {receivableView === 'active'
+                        ? 'No hay pedidos fiados con este filtro 🎉'
+                        : 'No tienes pedidos de prueba descartados.'}
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  (receivableView === 'active' ? filteredActiveOrders : filteredDiscarded).map(rec => (
+                    <tr key={rec.id} className="hover:bg-stone-50/70 transition-colors">
+                      <td className="px-5 py-3 font-mono text-[11px] text-stone-500 whitespace-nowrap">
+                        {rec.createdAt
+                          ? new Date(rec.createdAt).toLocaleDateString('es-CO', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="font-bold text-stone-900 block">{rec.customerName}</span>
+                        {rec.notes && <span className="text-[10px] text-stone-400 truncate block max-w-xs">{rec.notes}</span>}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-stone-600 whitespace-nowrap">
+                        {rec.customerPhone || '—'}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${agingBadgeCls(rec.agingCategory)}`}>
+                          {rec.ageDays} días
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right text-stone-500 tabular-nums whitespace-nowrap">
+                        $ {Number(rec.totalAmount || 0).toLocaleString('es-CO')}
+                      </td>
+                      <td className="px-4 py-3 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
+                        $ {Number(rec.balanceDue || 0).toLocaleString('es-CO')}
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {receivableView === 'active' ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onSelectReceivable(rec)}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-colors cursor-pointer"
+                              >
+                                Cobrar
+                              </button>
+                              {onEditReceivable && (
+                                <button
+                                  type="button"
+                                  onClick={() => onEditReceivable(rec)}
+                                  title="Editar cliente, teléfono, dirección o monto"
+                                  className="p-1.5 rounded-xl text-stone-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                >
+                                  <Pencil size={14} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (
+                                    window.confirm(
+                                      `¿Descartar el pedido de "${rec.customerName}" como prueba?\n\nDejará de sumar a las cuentas por cobrar y no afectará tus métricas de caja.`
+                                    )
+                                  ) {
+                                    onDiscardReceivable(rec.id);
+                                  }
+                                }}
+                                title="Descartar pedido de prueba"
+                                className="p-1.5 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onRestoreReceivable(rec.id)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs border border-stone-200 transition-colors cursor-pointer"
+                            >
+                              <RefreshCw size={13} /> Restaurar
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

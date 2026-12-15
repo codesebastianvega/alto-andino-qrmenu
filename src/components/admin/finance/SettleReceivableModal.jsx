@@ -23,7 +23,9 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
         amountToPay: cleanAmount,
         accountId: accountId || accounts[0]?.id,
         notes,
-        isHistorical: settleMode === 'historical'
+        isHistorical: settleMode === 'historical',
+        groupItems: receivable.isCustomerGroup ? receivable.items : null,
+        customerName: receivable.customerName,
       });
       onClose();
     } catch (err) {
@@ -32,6 +34,10 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
       setSaving(false);
     }
   };
+
+  const isGroup = Boolean(receivable.isCustomerGroup && Array.isArray(receivable.items));
+  const cleanTypedAmount = Number(amount.replace(/\D/g, '') || 0);
+  const isPartial = cleanTypedAmount > 0 && cleanTypedAmount < Number(receivable.balanceDue || 0);
 
   return (
     <AnimatePresence>
@@ -55,9 +61,16 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
                 <HandCoins size={22} />
               </div>
               <div>
-                <span className="text-[10px] font-black tracking-widest uppercase text-emerald-400">Recaudo de Cartera</span>
-                <h3 className="text-lg font-black text-white">Cobrar Fiado</h3>
-                <p className="text-xs text-emerald-200 mt-0.5">{receivable.customerName}</p>
+                <span className="text-[10px] font-black tracking-widest uppercase text-emerald-400">
+                  {isGroup ? 'Abono Consolidado (FIFO)' : 'Recaudo de Cartera'}
+                </span>
+                <h3 className="text-lg font-black text-white">
+                  {isGroup ? 'Cobrar / Abonar Cuenta' : 'Cobrar Fiado'}
+                </h3>
+                <p className="text-xs text-emerald-200 mt-0.5">
+                  {receivable.customerName}
+                  {isGroup ? ` · ${receivable.items.length} pedido${receivable.items.length === 1 ? '' : 's'} pendientes` : ''}
+                </p>
               </div>
             </div>
           </div>
@@ -65,14 +78,20 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
           {/* Form */}
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
             {/* Info Deuda */}
-            <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 flex items-center justify-between">
+            <div className="p-4 bg-stone-50 rounded-2xl border border-stone-200 flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Saldo Pendiente</span>
-                <span className="text-xl font-black text-rose-600">$ {Number(receivable.balanceDue).toLocaleString('es-CO')}</span>
+                <span className="text-[10px] font-bold text-stone-400 uppercase block">
+                  {isGroup ? 'Deuda Total Acumulada' : 'Saldo Pendiente'}
+                </span>
+                <span className="text-xl font-black text-rose-600 tabular-nums">
+                  $ {Number(receivable.balanceDue).toLocaleString('es-CO')}
+                </span>
               </div>
               <div className="text-right">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Antigüedad</span>
-                <span className="text-xs font-black text-gray-700">{receivable.ageDays || 0} días</span>
+                <span className="text-[10px] font-bold text-stone-400 uppercase block">
+                  {isGroup ? 'Pedido más antiguo' : 'Antigüedad'}
+                </span>
+                <span className="text-xs font-black text-stone-700">{receivable.ageDays || 0} días</span>
               </div>
             </div>
 
@@ -109,7 +128,18 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
 
             {/* Monto a cobrar */}
             <div>
-              <label className="block text-xs font-black text-gray-700 uppercase mb-1">Monto a Cobrar ($)</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-black text-gray-700 uppercase">Monto a Cobrar / Abonar ($)</label>
+                {isGroup && isPartial && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(String(receivable.balanceDue))}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Pagar todo ($ {Number(receivable.balanceDue).toLocaleString('es-CO')})
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 font-black text-base">$</span>
                 <input
@@ -121,6 +151,13 @@ export default function SettleReceivableModal({ isOpen, onClose, receivable, acc
                   className="w-full pl-8 pr-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl font-black text-base text-gray-900 focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+              {isGroup && (
+                <p className="text-[11px] text-stone-500 mt-1.5">
+                  {isPartial
+                    ? `Abono parcial: se descontará primero de los pedidos más antiguos (FIFO) y quedará debiendo $ ${(Number(receivable.balanceDue) - cleanTypedAmount).toLocaleString('es-CO')}.`
+                    : `Saldará los ${receivable.items.length} pedidos pendientes en un solo movimiento de caja.`}
+                </p>
+              )}
             </div>
 
             {/* Cuenta Destino (Solo si cobro real) */}
