@@ -240,6 +240,12 @@ export function selectManualOrderCatalog({ grouped = {}, categories = [], locati
   for (const product of Object.values(grouped).flat()) {
     const nativeId = product._supabase?.category_id || product.category_id || product.categoryId;
     if (!product.id || !categoryIds.has(nativeId) || product.is_active === false || product.stock_status === 'out' || product.is_addon) continue;
+    const existing = byId.get(product.id);
+    // Si ya tenemos la proyección del Especial del Día (con precio promo y modificadores de combo),
+    // no permitir que la copia regular de su categoría nativa la sobrescriba con el precio sin descuento.
+    if (existing && (existing.is_daily_special || existing.is_bento_del_dia) && !(product.is_daily_special || product.is_bento_del_dia)) {
+      continue;
+    }
     const nativeCategory = visibleCategories.find(category => category.id === nativeId);
     // A promoted dish may have a display alias in another category. Preserve its real category and configured options.
     byId.set(product.id, { ...product, categoryId: nativeId, categorySlug: nativeCategory.slug, categoryName: nativeCategory.name });
