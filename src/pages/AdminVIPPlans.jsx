@@ -110,155 +110,152 @@ export default function AdminVIPPlans() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
-      {/* Cabecera dedicada */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-5 animate-in fade-in duration-200">
+      {/* Cabecera limpia y compacta */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-stone-200/80">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black uppercase tracking-wider">
-              <Crown className="w-3.5 h-3.5" />
-              Módulo Dedicado
-            </span>
-            <span className="text-xs font-semibold text-stone-400">
-              Tiqueteras · Fiados Inteligentes · CRM Integrado
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight mt-1">
+          <h1 className="text-2xl font-black text-stone-900 tracking-tight">
             Planes VIP & Fiados
           </h1>
-          <p className="text-sm text-stone-500 mt-0.5">
-            Administra tiqueteras por créditos, cuentas fiadas con tope y clientes VIP con margen mínimo protegido.
+          <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
+            Tiqueteras por créditos, cuentas fiadas y directorio CRM en un solo lugar.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-1 rounded-2xl bg-stone-100 border border-stone-200">
+          <div className="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200/80">
             <button
               type="button"
               onClick={() => setSectionTab('plans')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 sectionTab === 'plans'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-500 hover:text-stone-900'
               }`}
             >
               <Ticket className="w-3.5 h-3.5" />
-              Suscriptores ({kpis.totalPlans})
+              Suscriptores
+              <span className="ml-0.5 text-[11px] font-black text-stone-400">{kpis.totalPlans}</span>
             </button>
             <button
               type="button"
               onClick={() => setSectionTab('crm')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 sectionTab === 'crm'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-500 hover:text-stone-900'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
-              CRM & Cartera ({kpis.debtorsCount})
+              CRM & Cartera
+              {kpis.debtorsCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
+                  {kpis.debtorsCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
               onClick={() => setSectionTab('config')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
                 sectionTab === 'config'
-                  ? 'bg-stone-900 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  ? 'bg-white text-stone-900 shadow-xs'
+                  : 'text-stone-500 hover:text-stone-900'
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
               Configurar
             </button>
           </div>
+
           <button
             type="button"
             onClick={() => {
               setSectionTab('plans');
               setCreateTrigger(c => c + 1);
             }}
-            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Nuevo Miembro VIP
+            Nuevo Miembro
           </button>
+
           <button
             type="button"
             onClick={refreshCRM}
             disabled={crmLoading}
-            title="Actualizar CRM y saldos"
-            className="p-2.5 rounded-xl bg-white border border-stone-200 text-stone-600 hover:text-stone-900 hover:bg-stone-50 transition-all cursor-pointer"
+            title="Actualizar datos"
+            className="p-2 rounded-xl bg-white border border-stone-200 text-stone-500 hover:text-stone-900 hover:bg-stone-50 transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${crmLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* KPIs integrados (Planes + CRM/Cartera) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white border border-stone-200/90 p-4 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-            Miembros VIP Activos
-          </span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-stone-900">{kpis.totalPlans}</span>
-            <span className="text-xs font-semibold text-emerald-700">
-              {kpis.creditsCount} créditos · {kpis.fiadoTopeCount + kpis.fiadoMarginCount} fiado
+      {/* 3 Métricas limpias (sin texto de relleno) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="rounded-2xl bg-white border border-stone-200/80 px-4 py-3.5 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+              Miembros VIP
             </span>
+            <span className="text-2xl font-black text-stone-900 mt-0.5 block">{kpis.totalPlans}</span>
+          </div>
+          <div className="text-right text-[11px] font-semibold text-stone-500 space-y-0.5">
+            <div>{kpis.creditsCount} en créditos</div>
+            <div>{kpis.fiadoTopeCount + kpis.fiadoMarginCount} en fiado</div>
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white border border-stone-200/90 p-4 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-            Cartera Fiada en CRM
-          </span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className={`text-2xl font-black ${kpis.totalOwed > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+        <div className="rounded-2xl bg-white border border-stone-200/80 px-4 py-3.5 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+              Cartera Fiada Pendiente
+            </span>
+            <span className={`text-2xl font-black mt-0.5 block ${kpis.totalOwed > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
               {formatCOP(kpis.totalOwed)}
             </span>
-            <span className="text-xs font-semibold text-stone-500">
-              {kpis.debtorsCount} cuenta(s)
+          </div>
+          <span className="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-600 text-xs font-bold">
+            {kpis.debtorsCount} cuenta(s)
+          </span>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-stone-200/80 px-4 py-3.5 flex items-center justify-between">
+          <div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
+              Clientes en CRM
             </span>
+            <span className="text-2xl font-black text-stone-900 mt-0.5 block">{kpis.totalCustomers}</span>
           </div>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-stone-200/90 p-4 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-            Clientes en Directorio CRM
-          </span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-stone-900">{kpis.totalCustomers}</span>
-            <span className="text-xs font-semibold text-stone-500">vinculables a VIP</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-50 border border-emerald-200/80 p-4 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
-            Integración CRM Activa
-          </span>
-          <p className="text-xs font-semibold text-emerald-900 mt-1 leading-snug">
-            Cada miembro VIP muestra en vivo sus pedidos totales, LTV y saldo fiado actual.
-          </p>
+          <button
+            type="button"
+            onClick={() => setSectionTab('crm')}
+            className="text-xs font-bold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+          >
+            Ver directorio →
+          </button>
         </div>
       </div>
 
       {sectionTab === 'plans' || sectionTab === 'config' ? (
         <div className="space-y-4">
           {sectionTab === 'plans' && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'all', label: `Todos (${kpis.totalPlans})` },
-                { id: PLAN_MODES.CREDITS, label: `🎟️ Tiqueteras (${kpis.creditsCount})` },
-                { id: PLAN_MODES.FIADO_TOPE, label: `🤝 Fiado con Tope (${kpis.fiadoTopeCount})` },
-                { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `💚 Fiado VIP Margen (${kpis.fiadoMarginCount})` }
+                { id: PLAN_MODES.CREDITS, label: `Tiqueteras (${kpis.creditsCount})` },
+                { id: PLAN_MODES.FIADO_TOPE, label: `Fiado con Tope (${kpis.fiadoTopeCount})` },
+                { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `Fiado VIP Margen (${kpis.fiadoMarginCount})` }
               ].map(pill => (
                 <button
                   key={pill.id}
                   type="button"
                   onClick={() => setModeFilter(pill.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer border ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
                     modeFilter === pill.id
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
-                      : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                      ? 'bg-stone-900 text-white border-stone-900'
+                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
                   }`}
                 >
                   {pill.label}
@@ -282,34 +279,34 @@ export default function AdminVIPPlans() {
           />
         </div>
       ) : (
-        /* TAB 2: DIRECTORIO CRM & CARTERA FIADA INTEGRADO */
-        <div className="rounded-3xl bg-white border border-stone-200/90 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-stone-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-stone-50/70">
-            <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        /* TAB 2: TABLA LIMPIA DE CRM & CARTERA FIADA */
+        <div className="rounded-2xl bg-white border border-stone-200/80 shadow-2xs overflow-hidden">
+          <div className="p-4 border-b border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={crmSearch}
                 onChange={e => setCrmSearch(e.target.value)}
-                placeholder="Buscar cliente por nombre o teléfono..."
-                className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-stone-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                placeholder="Buscar por nombre o teléfono..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-stone-900/10"
               />
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
                 { id: 'all', label: 'Todos' },
-                { id: 'debt', label: `Con Deuda Fiada (${kpis.debtorsCount})` },
+                { id: 'debt', label: `Con Deuda (${kpis.debtorsCount})` },
                 { id: 'vip', label: 'Frecuentes / VIP' }
               ].map(f => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => setCrmFilter(f.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
                     crmFilter === f.id
-                      ? 'bg-emerald-700 text-white border-emerald-700'
-                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
+                      ? 'bg-stone-900 text-white border-stone-900'
+                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
                   }`}
                 >
                   {f.label}
@@ -318,89 +315,96 @@ export default function AdminVIPPlans() {
             </div>
           </div>
 
-          <div className="divide-y divide-stone-100">
-            {crmLoading ? (
-              <div className="p-10 text-center text-sm text-stone-400">Cargando clientes del CRM...</div>
-            ) : filteredCrmCustomers.length === 0 ? (
-              <div className="p-10 text-center text-sm text-stone-500">
-                No se encontraron clientes con ese filtro.
-              </div>
-            ) : (
-              filteredCrmCustomers.slice(0, 60).map(customer => {
-                const p10 = normalizePhoneDigits(customer.phone || customer.key);
-                const linkedPlan = p10 ? planByPhone[p10] : null;
-                const owed = Number(customer.totalOwed) || 0;
+          {crmLoading ? (
+            <div className="p-10 text-center text-sm text-stone-400">Cargando clientes del CRM...</div>
+          ) : filteredCrmCustomers.length === 0 ? (
+            <div className="p-10 text-center text-sm text-stone-500">
+              No se encontraron clientes con ese filtro.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200/80 bg-stone-50/80 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                    <th className="py-3 px-4">Cliente</th>
+                    <th className="py-3 px-4">Actividad</th>
+                    <th className="py-3 px-4 text-right">LTV</th>
+                    <th className="py-3 px-4 text-right">Saldo Fiado</th>
+                    <th className="py-3 px-4">Plan VIP</th>
+                    <th className="py-3 px-4 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-sm">
+                  {filteredCrmCustomers.slice(0, 60).map(customer => {
+                    const p10 = normalizePhoneDigits(customer.phone || customer.key);
+                    const linkedPlan = p10 ? planByPhone[p10] : null;
+                    const owed = Number(customer.totalOwed) || 0;
 
-                return (
-                  <div
-                    key={customer.key || customer.phone || customer.name}
-                    className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-stone-50/70 transition-colors"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-black text-stone-900 text-sm truncate">
-                          {customer.name || 'Cliente'}
-                        </span>
-                        {linkedPlan ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Plan VIP: {linkedPlan.code}
-                          </span>
-                        ) : null}
-                        {owed > 0 ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-black">
-                            <AlertCircle className="w-3 h-3" />
-                            Fiado pendiente: {formatCOP(owed)}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-stone-500">
-                        {customer.phone && (
-                          <span className="inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-stone-400" />
-                            {customer.phone}
-                          </span>
-                        )}
-                        <span className="font-semibold text-stone-700">
-                          {customer.ordersCount || 0} pedido(s)
-                        </span>
-                        <span>LTV: {formatCOP(customer.ltv || 0)}</span>
-                        {customer.daysSinceLastVisit !== undefined && (
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-stone-400" />
-                            Hace {customer.daysSinceLastVisit} día(s)
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {!linkedPlan ? (
-                        <button
-                          type="button"
-                          onClick={() => handleAssignVipFromCRM(customer)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black transition-all cursor-pointer"
-                        >
-                          <UserPlus className="w-3.5 h-3.5" />
-                          Crear Plan VIP
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSectionTab('plans')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-black transition-all cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          Ver Plan
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                    return (
+                      <tr key={customer.key || customer.phone || customer.name} className="hover:bg-stone-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-stone-900 truncate max-w-[200px]">
+                            {customer.name || 'Cliente'}
+                          </div>
+                          <div className="text-xs text-stone-400 font-mono">
+                            {customer.phone || 'Sin teléfono'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-stone-600">
+                          <div className="font-bold text-stone-800">{customer.ordersCount || 0} pedido(s)</div>
+                          {customer.daysSinceLastVisit !== undefined && (
+                            <div className="text-stone-400">Hace {customer.daysSinceLastVisit} día(s)</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right text-xs font-bold text-stone-700 tabular-nums">
+                          {formatCOP(customer.ltv || 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          {owed > 0 ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 text-xs font-black">
+                              {formatCOP(owed)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-stone-300">—</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {linkedPlan ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[11px] font-bold">
+                              <CheckCircle2 className="w-3 h-3" />
+                              {linkedPlan.code}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-stone-400">Sin plan</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {!linkedPlan ? (
+                            <button
+                              type="button"
+                              onClick={() => handleAssignVipFromCRM(customer)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-900 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              Crear VIP
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setSectionTab('plans')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              Ver plan
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

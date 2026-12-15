@@ -716,281 +716,172 @@ export default function MealPlansAdminSection({
                 return (
                   <div
                     key={plan.id || plan.code}
-                    className="rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300/80 p-4 sm:p-5 shadow-xs transition-all grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"
+                    className="rounded-2xl bg-white border border-stone-200/80 hover:border-stone-300 p-4 transition-colors grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"
                   >
-                    {/* ZONA 1 (Izquierda - 4 cols): Identidad del Cliente + Plan Activo + Estado de Pago */}
-                    <div className="lg:col-span-4 flex items-start gap-3.5 min-w-0">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-800 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-xs">
+                    {/* ZONA 1 (5 cols): Identidad limpia + Plan + CRM en 1 línea */}
+                    <div className="lg:col-span-5 flex items-start gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-stone-900 text-white font-black text-xs flex items-center justify-center shrink-0">
                         {initials}
                       </div>
-                      <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <h3 className="text-base font-black text-stone-900 truncate">
+                          <h3 className="text-sm font-black text-stone-900 truncate">
                             {plan.customer_name}
                           </h3>
-                          <span className="px-2 py-0.5 rounded-md bg-stone-900 text-emerald-300 font-mono text-[11px] font-black tracking-wide">
+                          <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 font-mono text-[11px] font-bold">
                             {plan.code}
                           </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${modeBadge.cls}`}>
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${modeBadge.cls}`}>
                             {modeBadge.label}
                           </span>
-                          {crmMatch && (
-                            <div className="w-full flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 text-[10px] font-bold">
-                                CRM: {crmMatch.ordersCount || 0} pedidos
-                              </span>
-                              {Number(crmMatch.totalOwed) > 0 && (
-                                <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black">
-                                  Debe: {formatCOP(crmMatch.totalOwed)}
-                                </span>
-                              )}
-                              {Number(crmMatch.ltv) > 0 && (
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                                  LTV: {formatCOP(crmMatch.ltv)}
-                                </span>
-                              )}
-                            </div>
-                          )}
                           <button
                             type="button"
                             onClick={() => handleTogglePaymentStatus(plan)}
-                            title="Clic para cambiar estado de pago del plan"
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase cursor-pointer transition-all ${
+                            title="Clic para cambiar estado de pago"
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md cursor-pointer transition-colors ${
                               isPaid
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
                             }`}
                           >
-                            {isPaid ? (
-                              <>
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                Pagado
-                              </>
-                            ) : (
-                              <>
-                                <AlertCircle className="w-3 h-3 text-amber-600" />
-                                Pendiente Pago
-                              </>
-                            )}
+                            {isPaid ? '✓ Pagado' : '⏳ Pendiente'}
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-3 text-xs text-stone-500 font-semibold">
-                          <span className="inline-flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-stone-400" />
-                            {plan.customer_phone}
-                          </span>
-                          {plan.customer_email && (
-                            <span className="inline-flex items-center gap-1 truncate">
-                              <Mail className="w-3 h-3 text-stone-400" />
-                              {plan.customer_email}
-                            </span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                          <span className="font-mono">{plan.customer_phone}</span>
+                          {plan.default_address && (
+                            <span className="truncate max-w-[200px]">• {plan.default_address}</span>
+                          )}
+                          {plan.default_time && (
+                            <span className="text-stone-400">({plan.default_time})</span>
                           )}
                         </div>
 
-                        {/* Selector Limpio de Modalidad y Sopa (Reemplaza los 6 chips grises) */}
-                        <div className="pt-0.5 flex flex-wrap items-center gap-1.5">
-                          <div className="inline-flex items-center gap-1.5 bg-emerald-50/90 border border-emerald-200/90 rounded-xl px-2.5 py-1">
-                            <span className="text-[10px] font-black uppercase text-emerald-800">
-                              Plan:
-                            </span>
-                            <select
-                              value={plan.template_id || ''}
-                              disabled={saving}
-                              onChange={e => handleQuickTemplateChange(plan, e.target.value)}
-                              className="bg-transparent text-xs font-black text-emerald-950 focus:outline-none cursor-pointer pr-1"
-                            >
-                              {activeTiers.map(tpl => (
-                                <option key={tpl.id} value={tpl.id}>
-                                  {tpl.short_label || tpl.label} — {formatCOP(tpl.plan_price)}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-stone-500">
+                          <span className="font-semibold text-stone-700">
+                            {currentTier?.short_label || plan.plan_label || 'Plan VIP'}
+                          </span>
+                          <span>•</span>
+                          <span>
+                            {plan.includes_delivery ? 'Envío $0' : `Envío ${formatCOP(plan.delivery_fee || 0)}`}
+                          </span>
+                          {crmMatch && (
+                            <>
+                              <span>•</span>
+                              <span>{crmMatch.ordersCount || 0} pedidos</span>
+                              {Number(crmMatch.totalOwed) > 0 && (
+                                <span className="font-black text-rose-600">
+                                  · Debe {formatCOP(crmMatch.totalOwed)}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
 
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() =>
-                              handleQuickSoupChange(
-                                plan,
-                                getPlanSoupMode(plan, programConfig) === 'sin_sopa'
-                                  ? 'flexible'
-                                  : 'sin_sopa'
-                              )
-                            }
-                            title="Clic para alternar entre Con Sopa/Fruta y Sin Sopa"
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
-                              getPlanSoupMode(plan, programConfig) === 'sin_sopa'
-                                ? 'bg-stone-100 text-stone-700 border-stone-200 hover:bg-stone-200'
-                                : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                    {/* ZONA 2 (4 cols): Barra limpia de Créditos / Saldo */}
+                    <div className="lg:col-span-4 flex items-center gap-3 bg-stone-50 rounded-xl px-3.5 py-2.5 border border-stone-200/70">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline justify-between text-xs">
+                          <span className="font-bold text-stone-500">Créditos</span>
+                          <span className="font-black text-stone-900 tabular-nums">
+                            {u.remainingCredits} <span className="font-medium text-stone-400">/ {u.totalCredits}</span>
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-stone-200 mt-1.5 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              pctRemaining > 30 ? 'bg-emerald-600' : pctRemaining > 0 ? 'bg-amber-500' : 'bg-rose-500'
                             }`}
-                          >
-                            {getPlanSoupMode(plan, programConfig) === 'sin_sopa'
-                              ? '🥗 Sin Sopa (Fit)'
-                              : '🥣 Con Sopa / Fruta'}
-                          </button>
+                            style={{ width: `${pctRemaining}%` }}
+                          />
                         </div>
                       </div>
-                    </div>
 
-                    {/* ZONA 2 (Centro - 4 cols): Logística de Entrega + Mapa GPS Exacto para el Domiciliario */}
-                    <div className="lg:col-span-4 bg-stone-50/90 rounded-2xl p-3.5 border border-stone-200/70 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 text-xs font-extrabold text-stone-800 truncate">
-                          <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          {plan.default_address || 'Sin dirección asignada'}
-                        </span>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-100/80 text-amber-900 text-[11px] font-black shrink-0">
-                          <Clock className="w-3 h-3 text-amber-700" />
-                          {plan.default_time || '2:30 PM'}
-                        </span>
-                      </div>
-
-                      {plan.default_delivery_notes && (
-                        <p className="text-[11px] text-stone-500 font-medium truncate">
-                          📝 {plan.default_delivery_notes}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-200/70">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                            plan.includes_delivery
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-stone-200 text-stone-700'
-                          }`}
+                      <div className="flex items-center gap-0.5 pl-2 border-l border-stone-200 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustUsedCredit(plan, 1)}
+                          title="Descontar 1 crédito"
+                          className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
                         >
-                          {plan.includes_delivery
-                            ? '🛵 Domicilio Incluido ($0)'
-                            : `🛵 Envío: ${formatCOP(plan.delivery_fee || 5000)}`}
-                        </span>
-
-                        {hasGpsPin ? (
-                          <div className="flex items-center gap-1.5">
-                            <a
-                              href={`https://www.google.com/maps?q=${plan.default_coords.lat},${plan.default_coords.lng}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-black shadow-2xs transition-all"
-                              title="Abrir ubicación exacta para el domiciliario en Google Maps"
-                            >
-                              <Navigation className="w-3 h-3" />
-                              <span>Mapa Domiciliario ↗</span>
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(plan)}
-                              className="text-[10px] font-bold text-stone-500 hover:text-stone-900 underline cursor-pointer"
-                            >
-                              Mover Pin
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(plan)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[10px] font-black transition-all cursor-pointer"
-                          >
-                            <MapPin className="w-3 h-3" />
-                            <span>⚠️ Fijar Pin en Mapa</span>
-                          </button>
-                        )}
+                          <MinusCircle className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAdjustUsedCredit(plan, -1)}
+                          title="Sumar 1 crédito"
+                          className="p-1.5 rounded-lg hover:bg-emerald-100 text-emerald-700 transition-colors cursor-pointer"
+                        >
+                          <PlusCircle className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRenewPlan(plan)}
+                          title="Renovar ciclo"
+                          className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
-                    {/* ZONA 3 (Derecha - 4 cols): Progreso Visual de Créditos + Acciones Rápidas */}
-                    <div className="lg:col-span-4 flex flex-col justify-between gap-3">
-                      <div className="bg-stone-900 text-white rounded-2xl p-3 flex items-center justify-between gap-3">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-baseline justify-between">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                              Créditos Disponibles
-                            </span>
-                            <span className="text-base font-black text-white">
-                              {u.remainingCredits} <span className="text-xs text-white/50">/ {u.totalCredits}</span>
-                            </span>
-                          </div>
-                          <div className="w-full h-2 rounded-full bg-white/15 mt-1.5 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-500 ${
-                                pctRemaining > 30 ? 'bg-emerald-400' : pctRemaining > 0 ? 'bg-amber-400' : 'bg-rose-500'
-                              }`}
-                              style={{ width: `${pctRemaining}%` }}
-                            />
-                          </div>
-                        </div>
+                    {/* ZONA 3 (3 cols): Acciones limpias */}
+                    <div className="lg:col-span-3 flex items-center justify-end gap-1.5">
+                      <a
+                        href={`https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Link VIP</span>
+                      </a>
 
-                        <div className="flex items-center gap-1 pl-2 border-l border-white/15 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustUsedCredit(plan, 1)}
-                            title="Descontar 1 crédito usado"
-                            className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition-colors cursor-pointer"
-                          >
-                            <MinusCircle className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleAdjustUsedCredit(plan, -1)}
-                            title="Sumar 1 crédito disponible"
-                            className="p-1.5 rounded-lg hover:bg-white/10 text-emerald-400 transition-colors cursor-pointer"
-                          >
-                            <PlusCircle className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRenewPlan(plan)}
-                            title="Renovar ciclo (Reiniciar créditos)"
-                            className="p-1.5 rounded-lg hover:bg-emerald-500/20 text-emerald-300 transition-colors cursor-pointer"
-                          >
-                            <RotateCcw className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyVipLink(plan)}
+                        className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
+                        title="Copiar Link VIP"
+                      >
+                        {copiedCode === plan.code ? (
+                          <Check className="w-4 h-4 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-4 h-4" />
+                        )}
+                      </button>
 
-                      <div className="flex items-center gap-2">
+                      {hasGpsPin && (
                         <a
-                          href={`https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`}
+                          href={`https://www.google.com/maps?q=${plan.default_coords.lat},${plan.default_coords.lng}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all"
+                          className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors"
+                          title="Ver ubicación en Google Maps"
                         >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Enviar Link VIP</span>
+                          <Navigation className="w-4 h-4" />
                         </a>
+                      )}
 
-                        <button
-                          type="button"
-                          onClick={() => handleCopyVipLink(plan)}
-                          className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition-all cursor-pointer"
-                          title="Copiar Link VIP"
-                        >
-                          {copiedCode === plan.code ? (
-                            <Check className="w-4 h-4 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-4 h-4" />
-                          )}
-                        </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(plan)}
+                        className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
+                        title="Editar plan y logística"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
 
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(plan)}
-                          className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors cursor-pointer"
-                          title="Editar suscriptor y ubicación en mapa"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePlan(plan)}
-                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors cursor-pointer"
-                          title="Eliminar tiquetera"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePlan(plan)}
+                        className="p-2 rounded-xl hover:bg-rose-50 text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
+                        title="Eliminar plan"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
                 );
