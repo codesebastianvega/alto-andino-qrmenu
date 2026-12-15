@@ -509,19 +509,18 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                         </div>
                       </div>
 
-                      {/* Configuración de Precio para el Plato Estrella */}
+                      {/* Configuración de Precio para el Plato Estrella (1 sola fuente de verdad: products.price) */}
                       {(() => {
-                        // El precio tachado hereda fielmente el precio del menú público de este plato
                         const regularMenuPrice = Number(primaryProduct.price) || 0;
                         const customVal = config.custom_prices?.[primaryProduct.id] || {};
-                        const currentPromo = customVal.promo_price ?? (Number(config.promo_price) || 19000);
-                        const currentStandard = customVal.standard_price ?? regularMenuPrice;
+                        const currentPromo = customVal.promo_price ?? regularMenuPrice;
+                        const discount = Math.max(0, regularMenuPrice - currentPromo);
 
                         return (
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-amber-100 bg-amber-50/50 p-2 rounded-lg">
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-amber-100 bg-amber-50/50 p-2 rounded-lg items-center">
                             <div>
                               <label className="text-[9px] font-black uppercase text-amber-950 block mb-0.5">
-                                Precio Almuerzo (COP)
+                                Precio Promo Hoy (COP)
                               </label>
                               <div className="relative">
                                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-xs">$</span>
@@ -535,11 +534,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                       promo_price: val,
                                       custom_prices: {
                                         ...(prev.custom_prices || {}),
-                                        [primaryProduct.id]: {
-                                          ...(prev.custom_prices?.[primaryProduct.id] || {}),
-                                          promo_price: val,
-                                          standard_price: currentStandard
-                                        }
+                                        [primaryProduct.id]: { promo_price: val }
                                       }
                                     }));
                                   }}
@@ -547,32 +542,19 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                 />
                               </div>
                             </div>
-                            <div>
-                              <label className="text-[9px] font-black uppercase text-neutral-500 block mb-0.5">
-                                Tachado Regular (COP)
-                              </label>
-                              <div className="relative">
-                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-xs">$</span>
-                                <input
-                                  type="number"
-                                  value={currentStandard}
-                                  onChange={e => {
-                                    const val = Number(e.target.value) || 0;
-                                    setConfig(prev => ({
-                                      ...prev,
-                                      standard_price: val,
-                                      custom_prices: {
-                                        ...(prev.custom_prices || {}),
-                                        [primaryProduct.id]: {
-                                          ...(prev.custom_prices?.[primaryProduct.id] || {}),
-                                          promo_price: currentPromo,
-                                          standard_price: val
-                                        }
-                                      }
-                                    }));
-                                  }}
-                                  className="w-full pl-6 pr-2 py-1.5 bg-white border border-neutral-300 rounded-lg text-xs font-bold text-neutral-500 line-through focus:outline-none focus:border-amber-500"
-                                />
+                            <div className="bg-white/80 border border-amber-100 rounded-lg px-2.5 py-1.5">
+                              <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                Tachado (Carta real)
+                              </span>
+                              <div className="flex items-baseline gap-1.5 mt-0.5">
+                                <span className={`text-xs font-bold ${discount > 0 ? 'text-neutral-500 line-through' : 'text-neutral-600'}`}>
+                                  {formatCOP(regularMenuPrice)}
+                                </span>
+                                {discount > 0 && (
+                                  <span className="text-[10px] font-extrabold text-emerald-700">
+                                    -{formatCOP(discount)}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -721,11 +703,11 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                             </button>
                           </div>
 
-                          {/* Inputs de Precio Individual para este plato */}
-                          <div className="grid grid-cols-2 gap-2 bg-neutral-50 p-2 rounded-lg border border-neutral-200/70">
+                          {/* Input de Precio Promo Individual (Tachado siempre viene en vivo de products.price) */}
+                          <div className="grid grid-cols-2 gap-2 bg-neutral-50 p-2 rounded-lg border border-neutral-200/70 items-center">
                             <div>
                               <label className="text-[9px] font-black uppercase text-amber-900 block mb-0.5">
-                                Precio Almuerzo (COP)
+                                Precio Promo Hoy (COP)
                               </label>
                               <div className="relative">
                                 <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
@@ -738,11 +720,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                       ...prev,
                                       custom_prices: {
                                         ...(prev.custom_prices || {}),
-                                        [p.id]: {
-                                          ...(prev.custom_prices?.[p.id] || {}),
-                                          promo_price: val,
-                                          standard_price: currentStandard
-                                        }
+                                        [p.id]: { promo_price: val }
                                       }
                                     }));
                                   }}
@@ -750,32 +728,13 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                 />
                               </div>
                             </div>
-                            <div>
-                              <label className="text-[9px] font-black uppercase text-neutral-500 block mb-0.5">
-                                Tachado Regular (COP)
-                              </label>
-                              <div className="relative">
-                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
-                                <input
-                                  type="number"
-                                  value={currentStandard}
-                                  onChange={e => {
-                                    const val = Number(e.target.value) || 0;
-                                    setConfig(prev => ({
-                                      ...prev,
-                                      custom_prices: {
-                                        ...(prev.custom_prices || {}),
-                                        [p.id]: {
-                                          ...(prev.custom_prices?.[p.id] || {}),
-                                          promo_price: currentPromo,
-                                          standard_price: val
-                                        }
-                                      }
-                                    }));
-                                  }}
-                                  className="w-full pl-5 pr-1.5 py-1 bg-white border border-neutral-300 rounded text-xs font-bold text-neutral-500 line-through focus:outline-none focus:border-amber-500"
-                                />
-                              </div>
+                            <div className="bg-white/80 border border-neutral-200/70 rounded px-2 py-1">
+                              <span className="text-[9px] font-black uppercase text-neutral-400 block">
+                                Carta real
+                              </span>
+                              <span className={`text-xs font-bold ${regularMenuPrice > currentPromo ? 'text-neutral-500 line-through' : 'text-neutral-600'}`}>
+                                {formatCOP(regularMenuPrice)}
+                              </span>
                             </div>
                           </div>
 
@@ -1011,7 +970,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                TAB 3: COMBO, PRECIOS & ACOMPAÑAMIENTOS
                ═══════════════════════════════════════ */
             <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {/* Commercial Label */}
                 <div className="bg-neutral-50 p-4 rounded-2xl border border-neutral-200 space-y-1.5">
                   <label className="text-[11px] font-bold text-neutral-700 uppercase tracking-wider block">
@@ -1022,44 +981,10 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                     value={config.label || ''}
                     onChange={e => setConfig(prev => ({ ...prev, label: e.target.value }))}
                     className="w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-neutral-300 bg-white focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                    placeholder="Ej: El Bento del Día, Menú del Día"
+                    placeholder="Ej: Especiales del Día, Menú del Día"
                   />
                   <p className="text-[10px] text-neutral-500">
-                    Aparece en el badge de la carta y en la ventana de detalle del plato.
-                  </p>
-                </div>
-
-                {/* Promo Price */}
-                <div className="bg-neutral-50 p-4 rounded-2xl border border-neutral-200 space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-700 uppercase tracking-wider block">
-                    🔥 Precio Promo "Bento del Día" (COP)
-                  </label>
-                  <input
-                    type="number"
-                    value={config.promo_price || 0}
-                    onChange={e => setConfig(prev => ({ ...prev, promo_price: Number(e.target.value) || 0 }))}
-                    className="w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-neutral-300 bg-white focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                    placeholder="19000"
-                  />
-                  <p className="text-[10px] text-neutral-500">
-                    Precio exclusivo con descuento aplicado únicamente al plato estrella como Bento del Día.
-                  </p>
-                </div>
-
-                {/* Standard Price */}
-                <div className="bg-neutral-50 p-4 rounded-2xl border border-neutral-200 space-y-1.5">
-                  <label className="text-[11px] font-bold text-neutral-700 uppercase tracking-wider block">
-                    🏷️ Precio Tachado de Referencia General (COP)
-                  </label>
-                  <input
-                    type="number"
-                    value={config.standard_price || 0}
-                    onChange={e => setConfig(prev => ({ ...prev, standard_price: Number(e.target.value) || 0 }))}
-                    className="w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-neutral-300 bg-white focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                    placeholder="22000"
-                  />
-                  <p className="text-[10px] text-neutral-500">
-                    Por defecto, cada plato hereda automáticamente su precio real del menú público.
+                    Aparece en el título de la sección destacada y en el badge del plato.
                   </p>
                 </div>
 
@@ -1076,7 +1001,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                     placeholder="Ej: Crema de verduras casera (16 oz)"
                   />
                   <p className="text-[10px] text-neutral-500">
-                    Opción predeterminada en el grupo de Entrada Incluida.
+                    Referencia para el grupo de Entrada/Sopa Incluida.
                   </p>
                 </div>
 
@@ -1090,10 +1015,10 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                     value={config.drink_name || ''}
                     onChange={e => setConfig(prev => ({ ...prev, drink_name: e.target.value }))}
                     className="w-full px-3.5 py-2.5 text-xs font-semibold rounded-xl border border-neutral-300 bg-white focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
-                    placeholder="Ej: Bebida natural de la Casa (5 oz)"
+                    placeholder="Ej: Panelada de limón (bebida de la casa)"
                   />
                   <p className="text-[10px] text-neutral-500">
-                    Opción predeterminada en el grupo de Bebida Incluida.
+                    Referencia para el grupo de Bebida de la Casa Incluida.
                   </p>
                 </div>
               </div>
@@ -1134,9 +1059,9 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-3 shrink-0">
                           <div>
-                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Precio Combo:</span>
+                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Precio Promo Hoy:</span>
                             <div className="relative">
                               <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
                               <input
@@ -1149,11 +1074,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                     promo_price: val,
                                     custom_prices: {
                                       ...(prev.custom_prices || {}),
-                                      [primaryProduct.id]: {
-                                        ...(prev.custom_prices?.[primaryProduct.id] || {}),
-                                        promo_price: val,
-                                        standard_price: currentStandard
-                                      }
+                                      [primaryProduct.id]: { promo_price: val }
                                     }
                                   }));
                                 }}
@@ -1161,31 +1082,11 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                               />
                             </div>
                           </div>
-                          <div>
-                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Tachado:</span>
-                            <div className="relative">
-                              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
-                              <input
-                                type="number"
-                                value={currentStandard}
-                                onChange={e => {
-                                  const val = Number(e.target.value) || 0;
-                                  setConfig(prev => ({
-                                    ...prev,
-                                    standard_price: val,
-                                    custom_prices: {
-                                      ...(prev.custom_prices || {}),
-                                      [primaryProduct.id]: {
-                                        ...(prev.custom_prices?.[primaryProduct.id] || {}),
-                                        promo_price: currentPromo,
-                                        standard_price: val
-                                      }
-                                    }
-                                  }));
-                                }}
-                                className="w-28 pl-5 pr-1.5 py-1 bg-white border border-neutral-300 rounded text-xs font-bold text-neutral-500 line-through focus:outline-none focus:border-amber-500"
-                              />
-                            </div>
+                          <div className="text-right min-w-[76px]">
+                            <span className="text-[9px] font-bold text-neutral-400 uppercase block">Carta real:</span>
+                            <span className={`text-xs font-bold ${regularMenuPrice > currentPromo ? 'text-neutral-500 line-through' : 'text-neutral-600'}`}>
+                              {formatCOP(regularMenuPrice)}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1213,9 +1114,9 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-3 shrink-0">
                           <div>
-                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Precio Combo:</span>
+                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Precio Promo Hoy:</span>
                             <div className="relative">
                               <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
                               <input
@@ -1227,11 +1128,7 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                                     ...prev,
                                     custom_prices: {
                                       ...(prev.custom_prices || {}),
-                                      [p.id]: {
-                                        ...(prev.custom_prices?.[p.id] || {}),
-                                        promo_price: val,
-                                        standard_price: currentStandard
-                                      }
+                                      [p.id]: { promo_price: val }
                                     }
                                   }));
                                 }}
@@ -1239,30 +1136,11 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                               />
                             </div>
                           </div>
-                          <div>
-                            <span className="text-[9px] font-bold text-neutral-500 uppercase block">Tachado:</span>
-                            <div className="relative">
-                              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-neutral-400 font-bold text-[10px]">$</span>
-                              <input
-                                type="number"
-                                value={currentStandard}
-                                onChange={e => {
-                                  const val = Number(e.target.value) || 0;
-                                  setConfig(prev => ({
-                                    ...prev,
-                                    custom_prices: {
-                                      ...(prev.custom_prices || {}),
-                                      [p.id]: {
-                                        ...(prev.custom_prices?.[p.id] || {}),
-                                        promo_price: currentPromo,
-                                        standard_price: val
-                                      }
-                                    }
-                                  }));
-                                }}
-                                className="w-28 pl-5 pr-1.5 py-1 bg-white border border-neutral-300 rounded text-xs font-bold text-neutral-500 line-through focus:outline-none focus:border-amber-500"
-                              />
-                            </div>
+                          <div className="text-right min-w-[76px]">
+                            <span className="text-[9px] font-bold text-neutral-400 uppercase block">Carta real:</span>
+                            <span className={`text-xs font-bold ${regularMenuPrice > currentPromo ? 'text-neutral-500 line-through' : 'text-neutral-600'}`}>
+                              {formatCOP(regularMenuPrice)}
+                            </span>
                           </div>
                         </div>
                       </div>
