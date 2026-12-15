@@ -19,6 +19,13 @@ import {
   evaluateFiadoTopePricing,
   evaluateFiadoMarginFloorCart
 } from '../../utils/mealPlans';
+import {
+  getConfiguredPlatforms,
+  computePlatformEffectiveRate,
+  getProductPlatformPrice,
+  getCurrentPlatformBatchWindow,
+  buildPlatformOrderTag
+} from '../../utils/deliveryPlatforms';
 
 const isValidUUID = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
@@ -105,8 +112,44 @@ export default function ManualOrderModal({
   const [selectedDigitalAccountId, setSelectedDigitalAccountId] = useState('');
   const [matchedFiadoUsage, setMatchedFiadoUsage] = useState(null);
   const [vipCostMap, setVipCostMap] = useState({});
+  const [selectedPlatformId, setSelectedPlatformId] = useState('');
+  const [platformExternalId, setPlatformExternalId] = useState('');
+  const [platformDiscountPct, setPlatformDiscountPct] = useState(0);
+  const [platformProductsMap, setPlatformProductsMap] = useState({});
 
   const effectiveRestaurantSettings = propRestaurantSettings || menuData?.restaurantSettings;
+  const configuredPlatforms = useMemo(
+    () => getConfiguredPlatforms(effectiveRestaurantSettings).filter(p => p && p.is_active !== false),
+    [effectiveRestaurantSettings]
+  );
+  const selectedPlatform = useMemo(
+    () => configuredPlatforms.find(p => p.id === selectedPlatformId) || configuredPlatforms[0] || null,
+    [configuredPlatforms, selectedPlatformId]
+  );
+  const isPlatformOrderMode = !isPaid && pendingType === 'plataforma' && Boolean(selectedPlatform);
+
+  useEffect(() => {
+    if (configuredPlatforms.length > 0 && !selectedPlatformId) {
+      setSelectedPlatformId(configuredPlatforms[0].id);
+    }
+  }, [configuredPlatforms, selectedPlatformId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isOpen || !brandId || !isPlatformOrderMode) return;
+    supabase
+      .from('products')
+      .select('id, price, cost, config_options')
+      .eq('brand_id', brandId)
+      .then(({ data, error }) => {
+        if (!cancelled && !error && Array.isArray(data)) {
+          const map = {};
+          data.forEach(p => { map[p.id] = p; });
+          setPlatformProductsMap(map);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [isOpen, brandId, isPlatformOrderMode]);
   const matchedVipPlan = useMemo(() => {
     if (!customerPhone || String(customerPhone).replace(/\D/g, '').length < 10) return null;
     const plans = getConfiguredMealPlans(effectiveRestaurantSettings);
@@ -255,6 +298,9 @@ export default function ManualOrderModal({
     setTimingMode('immediate');
     setScheduledTime('');
     setIsPaid(false);
+    setPendingType('contra_entrega');
+    setPlatformExternalId('');
+    setPlatformDiscountPct(0);
     setPaymentMethod('nequi');
 
     return () => { isMounted = false; };
@@ -445,6 +491,10 @@ export default function ManualOrderModal({
   };
 
   const addSimpleProductToCart = (product) => {
+    const prodWithCfg = platformProductsMap[product.id] || product;
+    const initialPrice = isPlatformOrderMode && selectedPlatform
+      ? getProductPlatformPrice(prodWithCfg, selectedPlatform).publishedPrice
+      : (Number(product.price) || 0);
     setOrderItems(prev => {
       const existing = prev.find(item => item.product.id === product.id && Object.keys(item.options || {}).length === 0);
       if (existing) {
@@ -453,12 +503,29 @@ export default function ManualOrderModal({
       return [...prev, {
         product,
         qty: 1,
-        unitPrice: Number(product.price) || 0,
+        unitPrice: initialPrice,
+        originalUnitPrice: Number(product.price) || 0,
         options: {},
         notes: ''
       }];
     });
     toast.success(`${product.name} agregado`);
+  };
+
+  const handleApplyPlatformPricesToCart = (platformObj = selectedPlatform) => {
+    if (!platformObj) return;
+    setOrderItems(prev =>
+      prev.map(it => {
+        const prodWithCfg = platformProductsMap[it.product?.id] || it.product;
+        const pInfo = getProductPlatformPrice(prodWithCfg, platformObj);
+        return {
+          ...it,
+          originalUnitPrice: it.originalUnitPrice ?? it.unitPrice,
+          unitPrice: pInfo.publishedPrice > 0 ? pInfo.publishedPrice : it.unitPrice,
+        };
+      })
+    );
+    toast.success(`🛵 Precios de ${platformObj.name} aplicados al carrito`);
   };
 
   const handleConfirmConfiguredProduct = () => {
@@ -654,7 +721,39 @@ export default function ManualOrderModal({
       }
 
       const finalPaymentStatus = isPaid ? 'paid' : 'pending';
-      const finalPaymentMethodResolved = isPaid ? finalPaymentMethod : (pendingType === 'fiado' ? 'fiado' : 'contra_entrega');
+      let finalPaymentMethodResolved = isPaid
+        ? finalPaymentMethod
+        : (pendingType === 'fiado' ? 'fiado' : 'contra_entrega');
+      let finalTotalAmount = grandTotal;
+      let finalDiscountAmount = 0;
+      let finalDiscountReason = null;
+
+      if (isPlatformOrderMode && selectedPlatform) {
+        const ratePct = computePlatformEffectiveRate(selectedPlatform).effectiveRatePct;
+        const grossOrder = itemsSubtotal;
+        const discPct = Math.max(0, Math.min(90, Number(platformDiscountPct) || 0));
+        const discAmt = Math.round(grossOrder * (discPct / 100));
+        const clientPays = Math.max(0, grossOrder - discAmt);
+        const commAmt = Math.round(clientPays * (ratePct / 100));
+        const netPayout = Math.max(0, clientPays - commAmt);
+        const platTag = buildPlatformOrderTag({
+          platformSlug: selectedPlatform.slug,
+          platformId: selectedPlatform.id,
+          gross: clientPays,
+          discount: discAmt,
+          ratePct,
+          commission: commAmt,
+          netPayout,
+          externalOrderId: platformExternalId,
+        });
+
+        finalPaymentMethodResolved = `plataforma:${selectedPlatform.slug}`;
+        finalTotalAmount = clientPays;
+        finalDiscountAmount = discAmt;
+        finalDiscountReason = platTag;
+        const readableNote = `🛵 ${selectedPlatform.name}${platformExternalId.trim() ? ` #${platformExternalId.trim()}` : ''} · Neto est: ${formatCOP(netPayout)} (${ratePct}% com.)`;
+        finalDeliveryNotes = finalDeliveryNotes ? `${finalDeliveryNotes}\n${readableNote}` : readableNote;
+      }
 
       // Vincular o crear el cliente en public.customers para integridad relacional estricta
       const resolvedCustomerId = await resolveOrCreateCustomer({
@@ -674,15 +773,17 @@ export default function ManualOrderModal({
         bar_status: isAlreadyDelivered ? 'ready' : 'pending',
         delivered_at: isAlreadyDelivered ? new Date().toISOString() : null,
         origin: 'whatsapp',
-        fulfillment_type: fulfillmentType,
-        customer_name: customerName.trim() || 'Cliente Mostrador / WhatsApp',
+        fulfillment_type: isPlatformOrderMode ? 'pickup' : fulfillmentType,
+        customer_name: customerName.trim() || (isPlatformOrderMode && selectedPlatform ? selectedPlatform.name : 'Cliente Mostrador / WhatsApp'),
         customer_phone: customerPhone.trim() || null,
-        delivery_address: fulfillmentType === 'delivery' ? (deliveryAddress.trim() || null) : null,
+        delivery_address: !isPlatformOrderMode && fulfillmentType === 'delivery' ? (deliveryAddress.trim() || null) : null,
         delivery_notes: finalDeliveryNotes || null,
-        delivery_fee: activeDeliveryFee,
+        delivery_fee: isPlatformOrderMode ? 0 : activeDeliveryFee,
         scheduled_time: parsedScheduledTime,
-        total_amount: grandTotal,
-        paid_amount: isPaid ? grandTotal : 0,
+        total_amount: finalTotalAmount,
+        discount_amount: finalDiscountAmount,
+        discount_reason: finalDiscountReason,
+        paid_amount: isPaid ? finalTotalAmount : 0,
         payment_status: finalPaymentStatus,
         payment_method: finalPaymentMethodResolved
       };
@@ -1559,43 +1660,187 @@ export default function ManualOrderModal({
                   </div>
                 ) : (
                   <div className="space-y-2 pt-1 border-t border-neutral-100 animate-in fade-in">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
                         type="button"
                         onClick={() => setPendingType('contra_entrega')}
-                        className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-all ${
+                        className={`p-2 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer ${
                           pendingType === 'contra_entrega'
                             ? 'bg-neutral-900 text-white border-neutral-900 shadow-xs'
                             : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5">
-                          <Icon icon="heroicons:truck" className="text-sm" />
-                          <span>Contra Entrega</span>
+                        <div className="flex items-center gap-1">
+                          <Icon icon="heroicons:truck" className="text-sm shrink-0" />
+                          <span className="truncate">Contra Entrega</span>
                         </div>
-                        <p className={`text-[10px] font-normal mt-0.5 ${pendingType === 'contra_entrega' ? 'text-neutral-300' : 'text-neutral-400'}`}>
-                          Paga al recibir su pedido
+                        <p className={`text-[9px] font-normal mt-0.5 truncate ${pendingType === 'contra_entrega' ? 'text-neutral-300' : 'text-neutral-400'}`}>
+                          Paga al recibir
                         </p>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setPendingType('fiado')}
-                        className={`p-2.5 rounded-xl border text-left text-xs font-bold transition-all ${
+                        className={`p-2 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer ${
                           pendingType === 'fiado'
                             ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
                             : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5">
-                          <Icon icon="heroicons:user-group" className="text-sm" />
-                          <span>🤝 Fiado / Crédito</span>
+                        <div className="flex items-center gap-1">
+                          <Icon icon="heroicons:user-group" className="text-sm shrink-0" />
+                          <span className="truncate">🤝 Fiado</span>
                         </div>
-                        <p className={`text-[10px] font-normal mt-0.5 ${pendingType === 'fiado' ? 'text-amber-100' : 'text-neutral-400'}`}>
-                          Hermana, empleado o cliente
+                        <p className={`text-[9px] font-normal mt-0.5 truncate ${pendingType === 'fiado' ? 'text-amber-100' : 'text-neutral-400'}`}>
+                          Cliente o VIP
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPendingType('plataforma');
+                          setFulfillmentType('pickup');
+                          if (selectedPlatform && (!customerName || customerName === 'Cliente WhatsApp')) {
+                            setCustomerName(selectedPlatform.name);
+                          }
+                        }}
+                        className={`p-2 rounded-xl border text-left text-xs font-bold transition-all cursor-pointer ${
+                          pendingType === 'plataforma'
+                            ? 'bg-orange-600 text-white border-orange-600 shadow-xs'
+                            : 'bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1">
+                          <span>🛵</span>
+                          <span className="truncate">Plataforma</span>
+                        </div>
+                        <p className={`text-[9px] font-normal mt-0.5 truncate ${pendingType === 'plataforma' ? 'text-orange-100' : 'text-neutral-400'}`}>
+                          Rappi / Apps
                         </p>
                       </button>
                     </div>
+
+                    {pendingType === 'plataforma' && (
+                      <div className="p-3 bg-orange-50/80 border border-orange-200 rounded-xl text-xs space-y-2.5">
+                        {configuredPlatforms.length === 0 ? (
+                          <p className="text-[11px] font-semibold text-orange-900">
+                            Aún no tienes plataformas configuradas. Ve a <strong>Plataformas (Rappi / Apps)</strong> para activar Rappi, Uber Eats o DiDi.
+                          </p>
+                        ) : selectedPlatform && (() => {
+                          const ratePct = computePlatformEffectiveRate(selectedPlatform).effectiveRatePct;
+                          const discPct = Math.max(0, Math.min(90, Number(platformDiscountPct) || 0));
+                          const discAmt = Math.round(itemsSubtotal * (discPct / 100));
+                          const clientPays = Math.max(0, itemsSubtotal - discAmt);
+                          const commAmt = Math.round(clientPays * (ratePct / 100));
+                          const netPayout = Math.max(0, clientPays - commAmt);
+                          const batchWin = getCurrentPlatformBatchWindow(selectedPlatform);
+
+                          return (
+                            <>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[9px] font-black uppercase text-orange-900 mb-0.5">
+                                    App / Plataforma
+                                  </label>
+                                  <select
+                                    value={selectedPlatform.id}
+                                    onChange={e => {
+                                      const nextPlat = configuredPlatforms.find(p => p.id === e.target.value);
+                                      setSelectedPlatformId(e.target.value);
+                                      if (nextPlat) setCustomerName(nextPlat.name);
+                                    }}
+                                    className="w-full px-2 py-1.5 rounded-lg border border-orange-300 bg-white text-xs font-black text-neutral-900"
+                                  >
+                                    {configuredPlatforms.map(p => (
+                                      <option key={p.id} value={p.id}>
+                                        {p.emoji} {p.name} ({computePlatformEffectiveRate(p).effectiveRatePct}%)
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="block text-[9px] font-black uppercase text-orange-900 mb-0.5">
+                                    # Pedido App (Opcional)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={platformExternalId}
+                                    onChange={e => setPlatformExternalId(e.target.value)}
+                                    placeholder="Ej: RP-4821"
+                                    className="w-full px-2 py-1.5 rounded-lg border border-orange-300 bg-white text-xs font-mono font-bold text-neutral-900"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] font-black text-orange-900">Promo %:</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="80"
+                                    value={platformDiscountPct === 0 ? '' : platformDiscountPct}
+                                    onChange={e => setPlatformDiscountPct(Math.max(0, Math.min(80, Number(e.target.value) || 0)))}
+                                    placeholder="0"
+                                    className="w-14 px-1.5 py-1 rounded-lg border border-orange-300 bg-white text-xs font-black text-center"
+                                  />
+                                  {[0, 20, 35].map(pct => (
+                                    <button
+                                      key={pct}
+                                      type="button"
+                                      onClick={() => setPlatformDiscountPct(pct)}
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-black cursor-pointer ${
+                                        platformDiscountPct === pct
+                                          ? 'bg-orange-600 text-white'
+                                          : 'bg-white border border-orange-200 text-orange-800'
+                                      }`}
+                                    >
+                                      {pct}%
+                                    </button>
+                                  ))}
+                                </div>
+
+                                {orderItems.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleApplyPlatformPricesToCart(selectedPlatform)}
+                                    className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-black cursor-pointer"
+                                  >
+                                    🔄 Cargar precios {selectedPlatform.name}
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="rounded-lg bg-white border border-orange-200 p-2.5 space-y-1 text-[11px] tabular-nums">
+                                <div className="flex justify-between text-neutral-600">
+                                  <span>Venta Bruta en {selectedPlatform.name}:</span>
+                                  <span className="font-bold text-neutral-900">{formatCOP(itemsSubtotal)}</span>
+                                </div>
+                                {discAmt > 0 && (
+                                  <div className="flex justify-between text-amber-700">
+                                    <span>Descuento campaña (-{discPct}%):</span>
+                                    <span className="font-bold">-{formatCOP(discAmt)}</span>
+                                  </div>
+                                )}
+                                <div className="flex justify-between text-rose-700">
+                                  <span>Comisión est. ({ratePct}%):</span>
+                                  <span className="font-bold">-{formatCOP(commAmt)}</span>
+                                </div>
+                                <div className="flex justify-between pt-1 border-t border-orange-100 font-black text-emerald-800">
+                                  <span>Neto estimado que te debe {selectedPlatform.name}:</span>
+                                  <span>{formatCOP(netPayout)}</span>
+                                </div>
+                                <p className="text-[10px] text-neutral-500 pt-0.5">
+                                  📅 Se asigna al lote <strong>{batchWin.rangeLabel}</strong> (Pago est: {batchWin.payoutLabel})
+                                </p>
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    )}
 
                     {pendingType === 'fiado' && (
                       <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1.5">

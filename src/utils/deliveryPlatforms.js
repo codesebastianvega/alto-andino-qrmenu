@@ -275,13 +275,165 @@ export function getCurrentPlatformBatchWindow(platform = {}, refDate = new Date(
       month: 'short',
     });
 
+  const isoKey = `${batchStart.getFullYear()}-${String(batchStart.getMonth() + 1).padStart(2, '0')}-${String(batchStart.getDate()).padStart(2, '0')}`;
+
   return {
+    batchKey: isoKey,
     batchStart,
     batchEnd,
     payoutDate,
     rangeLabel: `${fmt(batchStart)} – ${fmt(batchEnd)}`,
     payoutLabel: fmt(payoutDate),
   };
+}
+
+export function buildPlatformOrderTag({
+  platformSlug = 'rappi',
+  platformId = '',
+  gross = 0,
+  discount = 0,
+  ratePct = 0,
+  commission = 0,
+  netPayout = 0,
+  externalOrderId = '',
+}) {
+  const cleanSlug = String(platformSlug || 'rappi').replace(/[^a-z0-9_-]/gi, '').toLowerCase();
+  const cleanExt = String(externalOrderId || '').replace(/[\[\]|]/g, '').trim();
+  const parts = [
+    `slug:${cleanSlug}`,
+    platformId ? `pid:${String(platformId).replace(/[\[\]|]/g, '')}` : '',
+    `gross:${Math.round(Number(gross) || 0)}`,
+    `disc:${Math.round(Number(discount) || 0)}`,
+    `rate:${Number(ratePct || 0).toFixed(2)}`,
+    `comm:${Math.round(Number(commission) || 0)}`,
+    `net:${Math.round(Number(netPayout) || 0)}`,
+    cleanExt ? `ext:${cleanExt}` : '',
+  ].filter(Boolean);
+  return `[PLAT|${parts.join('|')}]`;
+}
+
+export function parsePlatformOrderTag(order = {}) {
+  const sources = [
+    String(order?.discount_reason || ''),
+    String(order?.delivery_notes || ''),
+  ].join(' ');
+  const match = sources.match(/\[PLAT\|([^\]]+)\]/i);
+  if (match) {
+    const kv = {};
+    match[1].split('|').forEach(pair => {
+      const idx = pair.indexOf(':');
+      if (idx > 0) {
+        kv[pair.slice(0, idx).trim()] = pair.slice(idx + 1).trim();
+      }
+    });
+    return {
+      isTaggedPlatformOrder: true,
+      platformSlug: kv.slug || 'rappi',
+      platformId: kv.pid || '',
+      gross: Number(kv.gross) || Number(order.total_amount) || 0,
+      discount: Number(kv.disc) || Number(order.discount_amount) || 0,
+      ratePct: Number(kv.rate) || 0,
+      commission: Number(kv.comm) || 0,
+      netPayout: Number(kv.net) || 0,
+      externalOrderId: kv.ext || '',
+    };
+  }
+
+  const pm = String(order?.payment_method || '').toLowerCase();
+  if (pm.startsWith('plataforma:')) {
+    const slug = pm.split(':')[1] || 'rappi';
+    const gross = Number(order.total_amount) || 0;
+    return {
+      isTaggedPlatformOrder: true,
+      platformSlug: slug,
+      platformId: '',
+      gross,
+      discount: Number(order.discount_amount) || 0,
+      ratePct: 0,
+      commission: 0,
+      netPayout: gross,
+      externalOrderId: '',
+    };
+  }
+
+  return null;
+}
+
+export function groupPlatformOrdersIntoBatches(orders = [], platforms = [], now = new Date()) {
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const batchesMap = new Map();
+
+  (orders || []).forEach(ord => {
+    const parsed = parsePlatformOrderTag(ord);
+    if (!parsed) return;
+
+    const platform =
+      platforms.find(p => p.id === parsed.platformId) ||
+      platforms.find(p => p.slug === parsed.platformSlug) ||
+      platforms[0] ||
+      {
+        id: parsed.platformId || parsed.platformSlug,
+        slug: parsed.platformSlug,
+        name: parsed.platformSlug.toUpperCase(),
+        emoji: '🛵',
+        cutoff_start_day: 1,
+        cutoff_end_day: 0,
+        payout_day: 3,
+        payout_lag_days: 3,
+      };
+
+    const rateInfo = computePlatformEffectiveRate(platform);
+    const effectiveRate = parsed.ratePct > 0 ? parsed.ratePct : rateInfo.effectiveRatePct;
+    const gross = parsed.gross || Number(ord.total_amount) || 0;
+    const commission = parsed.commission > 0 ? parsed.commission : Math.round(gross * (effectiveRate / 100));
+    const netPayout = parsed.netPayout > 0 ? parsed.netPayout : Math.max(0, gross - commission);
+
+    const win = getCurrentPlatformBatchWindow(platform, new Date(ord.created_at));
+    const mapKey = `${platform.slug}__${win.batchKey}`;
+
+    if (!batchesMap.has(mapKey)) {
+      const endMs = win.batchEnd.getTime() + 24 * 60 * 60 * 1000 - 1;
+      batchesMap.set(mapKey, {
+        id: mapKey,
+        batchKey: win.batchKey,
+        platform,
+        window: win,
+        orders: [],
+        grossTotal: 0,
+        discountTotal: 0,
+        commissionTotal: 0,
+        estimatedNetTotal: 0,
+        paidOrdersCount: 0,
+        pendingOrdersCount: 0,
+        isCurrentWeek: todayStart >= win.batchStart.getTime() && todayStart <= endMs,
+      });
+    }
+
+    const batch = batchesMap.get(mapKey);
+    const isPaid = ord.payment_status === 'paid';
+    batch.orders.push({
+      ...ord,
+      platformMeta: { ...parsed, effectiveRate, gross, commission, netPayout },
+    });
+    batch.grossTotal += gross;
+    batch.discountTotal += parsed.discount || 0;
+    batch.commissionTotal += commission;
+    batch.estimatedNetTotal += netPayout;
+    if (isPaid) batch.paidOrdersCount += 1;
+    else batch.pendingOrdersCount += 1;
+  });
+
+  return Array.from(batchesMap.values())
+    .map(b => ({
+      ...b,
+      status:
+        b.pendingOrdersCount === 0 && b.orders.length > 0
+          ? 'reconciled'
+          : b.isCurrentWeek
+            ? 'in_progress'
+            : 'pending_payout',
+    }))
+    .sort((a, b) => b.window.batchStart.getTime() - a.window.batchStart.getTime());
 }
 
 export function getConfiguredPlatforms(restaurantSettings) {

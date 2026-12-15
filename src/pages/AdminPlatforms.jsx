@@ -12,6 +12,9 @@ import {
   simulatePlatformCampaignDish,
   getPlatformScheduleSummary,
   getCurrentPlatformBatchWindow,
+  buildPlatformOrderTag,
+  parsePlatformOrderTag,
+  groupPlatformOrdersIntoBatches,
   loadDeliveryPlatforms,
   saveDeliveryPlatforms,
 } from '../utils/deliveryPlatforms';
@@ -32,6 +35,9 @@ import {
   Target,
   Settings,
   AlertTriangle,
+  Package,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 const DEFAULT_ACCOUNTS = [
@@ -69,11 +75,15 @@ export default function AdminPlatforms() {
   const effectiveBrand = activeBrand || brandFromContext;
   const brandId = effectiveBrand?.id || profile?.brand_id || localStorage.getItem('aa_active_brand_id');
 
-  const [activeTab, setActiveTab] = useState('platforms'); // 'platforms' | 'simulator'
+  const [activeTab, setActiveTab] = useState('platforms'); // 'platforms' | 'simulator' | 'batches'
   const [platforms, setPlatforms] = useState([]);
   const [financialAccounts, setFinancialAccounts] = useState(DEFAULT_ACCOUNTS);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [platformOrders, setPlatformOrders] = useState([]);
+  const [legacyRappiOrders, setLegacyRappiOrders] = useState([]);
+  const [expandedBatchId, setExpandedBatchId] = useState(null);
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -91,7 +101,7 @@ export default function AdminPlatforms() {
     if (!brandId) return;
     setLoading(true);
     try {
-      const [loadedPlatforms, rsRes, prodRes, catRes] = await Promise.all([
+      const [loadedPlatforms, rsRes, prodRes, catRes, platOrdRes, legacyRes] = await Promise.all([
         loadDeliveryPlatforms(supabase, brandId),
         supabase
           .from('restaurant_settings')
@@ -108,6 +118,23 @@ export default function AdminPlatforms() {
           .select('id, name')
           .eq('brand_id', brandId)
           .order('sort_order', { ascending: true }),
+        supabase
+          .from('orders')
+          .select('id, created_at, status, customer_name, total_amount, paid_amount, discount_amount, discount_reason, payment_status, payment_method, delivery_notes, order_items ( id, quantity, unit_price, products ( name ) )')
+          .eq('brand_id', brandId)
+          .neq('status', 'cancelled')
+          .or('payment_method.ilike.plataforma:%,discount_reason.ilike.%[PLAT|%')
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase
+          .from('orders')
+          .select('id, created_at, status, customer_name, total_amount, paid_amount, discount_amount, discount_reason, payment_status, payment_method, delivery_notes')
+          .eq('brand_id', brandId)
+          .neq('status', 'cancelled')
+          .eq('payment_status', 'pending')
+          .ilike('customer_name', '%rappi%')
+          .order('created_at', { ascending: false })
+          .limit(100),
       ]);
 
       setPlatforms(loadedPlatforms);
@@ -119,6 +146,12 @@ export default function AdminPlatforms() {
       }
       if (!catRes.error && Array.isArray(catRes.data)) {
         setCategories(catRes.data);
+      }
+      if (!platOrdRes.error && Array.isArray(platOrdRes.data)) {
+        setPlatformOrders(platOrdRes.data);
+      }
+      if (!legacyRes.error && Array.isArray(legacyRes.data)) {
+        setLegacyRappiOrders(legacyRes.data.filter(o => !parsePlatformOrderTag(o)));
       }
 
       const concepts = rsRes?.data?.[0]?.brand_concepts;
@@ -325,6 +358,77 @@ export default function AdminPlatforms() {
     return { profitable, acquisition, loss, noCost };
   }, [simRows]);
 
+  const weeklyBatches = useMemo(
+    () => groupPlatformOrdersIntoBatches(platformOrders, platforms),
+    [platformOrders, platforms]
+  );
+
+  const legacyRappiDebtTotal = useMemo(
+    () => legacyRappiOrders.reduce((s, o) => s + Math.max(0, (Number(o.total_amount) || 0) - (Number(o.paid_amount) || 0)), 0),
+    [legacyRappiOrders]
+  );
+
+  const handleMigrateLegacyRappi = async (action = 'migrate') => {
+    if (legacyRappiOrders.length === 0) return;
+    const msg =
+      action === 'migrate'
+        ? `¿Migrar ${legacyRappiOrders.length} pedido(s) históricos de "Rappi" (${formatCOP(legacyRappiDebtTotal)}) a Lotes Semanales de Plataformas?`
+        : `¿Marcar ${legacyRappiOrders.length} pedido(s) antiguos de "Rappi" (${formatCOP(legacyRappiDebtTotal)}) como ya cerrados/pagados históricamente (sin afectar tus bolsillos actuales)?`;
+    if (!window.confirm(msg)) return;
+
+    setMigratingLegacy(true);
+    try {
+      const rappiPlat = platforms.find(p => p.slug === 'rappi') || platforms[0] || PLATFORM_PRESETS[0];
+      const ratePct = computePlatformEffectiveRate(rappiPlat).effectiveRatePct;
+
+      await Promise.all(
+        legacyRappiOrders.map(ord => {
+          const total = Number(ord.total_amount) || 0;
+          if (action === 'close_historical') {
+            return supabase
+              .from('orders')
+              .update({
+                payment_status: 'paid',
+                paid_amount: total,
+              })
+              .eq('id', ord.id);
+          }
+
+          const commAmt = Math.round(total * (ratePct / 100));
+          const netPayout = Math.max(0, total - commAmt);
+          const tag = buildPlatformOrderTag({
+            platformSlug: rappiPlat.slug || 'rappi',
+            platformId: rappiPlat.id || '',
+            gross: total,
+            discount: Number(ord.discount_amount) || 0,
+            ratePct,
+            commission: commAmt,
+            netPayout,
+          });
+          return supabase
+            .from('orders')
+            .update({
+              payment_method: `plataforma:${rappiPlat.slug || 'rappi'}`,
+              discount_reason: tag,
+            })
+            .eq('id', ord.id);
+        })
+      );
+
+      toast.success(
+        action === 'migrate'
+          ? `✅ ${legacyRappiOrders.length} pedido(s) de Rappi migrados a Lotes Semanales.`
+          : `✅ Saldo histórico de Rappi marcado como cerrado.`
+      );
+      await fetchAll();
+    } catch (err) {
+      console.error('Error migrando saldo histórico de Rappi:', err);
+      toast.error('No se pudo completar la migración.');
+    } finally {
+      setMigratingLegacy(false);
+    }
+  };
+
   const formRatePreview = useMemo(() => computePlatformEffectiveRate(form), [form]);
   const formPriceExample = useMemo(
     () => computeSuggestedPlatformPrice(26000, formRatePreview.effectiveRatePct, form.round_step),
@@ -368,7 +472,24 @@ export default function AdminPlatforms() {
               }`}
             >
               <Target className="w-3.5 h-3.5 text-orange-600" />
-              <span>Simulador de Campañas</span>
+              <span>Simulador</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('batches')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'batches'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Lotes ({weeklyBatches.length})</span>
+              {legacyRappiOrders.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[9px] font-black">
+                  {legacyRappiOrders.length}
+                </span>
+              )}
             </button>
           </div>
 
@@ -444,6 +565,176 @@ export default function AdminPlatforms() {
       {loading ? (
         <div className="rounded-3xl bg-white border border-stone-200 p-12 text-center text-xs text-stone-400">
           Cargando configuración de plataformas...
+        </div>
+      ) : activeTab === 'batches' ? (
+        <div className="space-y-4">
+          {/* Alerta de migración de saldo histórico de "Rappi" en fiado manual */}
+          {legacyRappiOrders.length > 0 && (
+            <div className="rounded-3xl bg-amber-50 border border-amber-300 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-200/80 text-amber-950 text-[10px] font-black uppercase">
+                  <AlertTriangle className="w-3 h-3" />
+                  Migración de Fiado Histórico
+                </span>
+                <h3 className="text-sm font-black text-amber-950">
+                  Encontramos {legacyRappiOrders.length} pedido(s) antiguos de &quot;Rappi&quot; en Fiado manual por {formatCOP(legacyRappiDebtTotal)}
+                </h3>
+                <p className="text-xs text-amber-900/85">
+                  Puedes migrarlos a Lotes Semanales (aplicando tu tasa configurada de Rappi) o marcarlos como ya cerrados históricamente sin tocar tus saldos actuales.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={migratingLegacy}
+                  onClick={() => handleMigrateLegacyRappi('migrate')}
+                  className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  🔄 Migrar a Lotes
+                </button>
+                <button
+                  type="button"
+                  disabled={migratingLegacy}
+                  onClick={() => handleMigrateLegacyRappi('close_historical')}
+                  className="px-3.5 py-2 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-black text-xs cursor-pointer transition-colors disabled:opacity-50"
+                >
+                  ✓ Cerrar Histórico
+                </button>
+              </div>
+            </div>
+          )}
+
+          {weeklyBatches.length === 0 ? (
+            <div className="rounded-3xl bg-white border border-stone-200 p-10 text-center space-y-2">
+              <Package className="w-8 h-8 text-stone-300 mx-auto" />
+              <p className="text-sm font-black text-stone-800">
+                Aún no hay pedidos registrados en Lotes Semanales
+              </p>
+              <p className="text-xs text-stone-500 max-w-md mx-auto">
+                Cuando registres un pedido desde <strong>Toma de Pedidos / Pedidos → Nuevo Pedido → 🛵 Plataforma</strong>, aparecerá aquí agrupado automáticamente por su semana de corte (Lun–Dom).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {weeklyBatches.map(batch => {
+                const isExpanded = expandedBatchId === batch.id;
+                const statusMeta =
+                  batch.status === 'reconciled'
+                    ? { label: '🟢 Conciliado', cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' }
+                    : batch.status === 'in_progress'
+                      ? { label: '🟡 En curso (Semana actual)', cls: 'bg-amber-50 border-amber-200 text-amber-900' }
+                      : { label: '🟠 Pendiente de pago (Desfase)', cls: 'bg-orange-50 border-orange-200 text-orange-900' };
+
+                return (
+                  <div
+                    key={batch.id}
+                    className="rounded-3xl bg-white border border-stone-200 overflow-hidden shadow-2xs"
+                  >
+                    <div
+                      onClick={() => setExpandedBatchId(isExpanded ? null : batch.id)}
+                      className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer hover:bg-stone-50/70 transition-colors"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-stone-100 flex items-center justify-center text-lg shrink-0">
+                          {batch.platform.emoji || '🛵'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="text-sm font-black text-stone-900">
+                              {batch.platform.name} · {batch.window.rangeLabel}
+                            </h3>
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-black ${statusMeta.cls}`}>
+                              {statusMeta.label}
+                            </span>
+                          </div>
+                          <p className="text-xs text-stone-500 mt-0.5">
+                            {batch.orders.length} pedido(s) · Pago esperado:{' '}
+                            <strong className="text-stone-700">{batch.window.payoutLabel}</strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-4 sm:gap-6 tabular-nums">
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Venta Bruta</span>
+                          <span className="text-sm font-black text-stone-800">{formatCOP(batch.grossTotal)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Comisión Est.</span>
+                          <span className="text-sm font-black text-rose-600">-{formatCOP(batch.commissionTotal)}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Neto Esperado</span>
+                          <span className="text-base font-black text-emerald-700">{formatCOP(batch.estimatedNetTotal)}</span>
+                        </div>
+                        <div className="p-1.5 rounded-lg bg-stone-100 text-stone-500">
+                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </div>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="border-t border-stone-100 bg-stone-50/50 overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="border-b border-stone-200 text-[10px] font-black uppercase text-stone-500">
+                              <th className="py-2.5 px-4">Fecha</th>
+                              <th className="py-2.5 px-3"># App / Platos</th>
+                              <th className="py-2.5 px-3 text-right">Bruto</th>
+                              <th className="py-2.5 px-3 text-right">Comisión</th>
+                              <th className="py-2.5 px-3 text-right">Neto Est.</th>
+                              <th className="py-2.5 px-4 text-right">Estado</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {batch.orders.map(ord => {
+                              const d = new Date(ord.created_at);
+                              const items = Array.isArray(ord.order_items) ? ord.order_items : [];
+                              const itemsStr = items.map(it => `${it.quantity || 1}× ${it.products?.name || 'Plato'}`).join(', ');
+                              return (
+                                <tr key={ord.id} className="bg-white/70">
+                                  <td className="py-2 px-4 whitespace-nowrap text-stone-600 font-semibold">
+                                    {d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })} ·{' '}
+                                    {d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                                  </td>
+                                  <td className="py-2 px-3">
+                                    {ord.platformMeta?.externalOrderId && (
+                                      <span className="px-1.5 py-0.5 rounded bg-orange-100 text-orange-900 font-mono text-[10px] font-bold mr-1.5">
+                                        #{ord.platformMeta.externalOrderId}
+                                      </span>
+                                    )}
+                                    <span className="text-stone-800 font-medium">{itemsStr || ord.customer_name}</span>
+                                  </td>
+                                  <td className="py-2 px-3 text-right tabular-nums text-stone-700 font-bold">
+                                    {formatCOP(ord.platformMeta?.gross || ord.total_amount)}
+                                  </td>
+                                  <td className="py-2 px-3 text-right tabular-nums text-rose-600">
+                                    -{formatCOP(ord.platformMeta?.commission || 0)}
+                                  </td>
+                                  <td className="py-2 px-3 text-right tabular-nums font-black text-emerald-700">
+                                    {formatCOP(ord.platformMeta?.netPayout || 0)}
+                                  </td>
+                                  <td className="py-2 px-4 text-right whitespace-nowrap">
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      ord.payment_status === 'paid'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-amber-50 text-amber-800'
+                                    }`}>
+                                      {ord.payment_status === 'paid' ? '✓ Conciliado' : 'Pendiente'}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : activeTab === 'simulator' ? (
         !simPlatform ? (
