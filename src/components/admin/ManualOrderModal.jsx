@@ -16,7 +16,8 @@ import {
   fetchPlanUsage,
   PLAN_MODES,
   getPlanMode,
-  evaluateFiadoTopePricing
+  evaluateFiadoTopePricing,
+  evaluateFiadoMarginFloorCart
 } from '../../utils/mealPlans';
 
 const isValidUUID = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -103,6 +104,7 @@ export default function ManualOrderModal({
   const [digitalAccountsList, setDigitalAccountsList] = useState([]);
   const [selectedDigitalAccountId, setSelectedDigitalAccountId] = useState('');
   const [matchedFiadoUsage, setMatchedFiadoUsage] = useState(null);
+  const [vipCostMap, setVipCostMap] = useState({});
 
   const effectiveRestaurantSettings = propRestaurantSettings || menuData?.restaurantSettings;
   const matchedVipPlan = useMemo(() => {
@@ -113,13 +115,27 @@ export default function ManualOrderModal({
 
   useEffect(() => {
     let cancelled = false;
-    if (!isOpen || !brandId || !matchedVipPlan || getPlanMode(matchedVipPlan) !== PLAN_MODES.FIADO_TOPE) {
+    const mode = matchedVipPlan ? getPlanMode(matchedVipPlan) : null;
+    if (!isOpen || !brandId || !matchedVipPlan || (mode !== PLAN_MODES.FIADO_TOPE && mode !== PLAN_MODES.FIADO_MARGIN_FLOOR)) {
       setMatchedFiadoUsage(null);
       return;
     }
     fetchPlanUsage(supabase, brandId, matchedVipPlan).then(res => {
       if (!cancelled) setMatchedFiadoUsage(res);
     });
+    if (mode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
+      supabase
+        .from('products')
+        .select('id, name, price, cost')
+        .eq('brand_id', brandId)
+        .then(({ data, error }) => {
+          if (!cancelled && !error && Array.isArray(data)) {
+            const map = {};
+            data.forEach(p => { map[p.id] = p; });
+            setVipCostMap(map);
+          }
+        });
+    }
     return () => { cancelled = true; };
   }, [isOpen, brandId, matchedVipPlan]);
 
@@ -1587,6 +1603,51 @@ export default function ManualOrderModal({
                           <Icon icon="heroicons:information-circle" className="text-base text-amber-700" />
                           <span>Cuenta por cobrar a: {customerName.trim() || 'Cliente'}</span>
                         </div>
+                        {matchedVipPlan && getPlanMode(matchedVipPlan) === PLAN_MODES.FIADO_MARGIN_FLOOR && orderItems.length > 0 && (() => {
+                          const normalizedCart = orderItems.map(it => ({
+                            productId: it.product?.id,
+                            name: it.product?.name,
+                            qty: it.qty,
+                            unitPrice: Number(it.originalUnitPrice ?? it.unitPrice ?? it.product?.price ?? 0)
+                          }));
+                          const mEval = evaluateFiadoMarginFloorCart(matchedVipPlan, normalizedCart, vipCostMap, {
+                            currentDebt: matchedFiadoUsage?.fiadoCurrentDebt ?? 0
+                          });
+                          return (
+                            <div className="p-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-950 text-[11px] space-y-1.5">
+                              <div className="flex items-center justify-between font-black">
+                                <span>💚 Fiado VIP Margen (#{matchedVipPlan.code})</span>
+                                <span className="text-emerald-700">
+                                  Ganancia neta: +{formatCOP(mEval.totalNetProfit)}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-neutral-600 tabular-nums">
+                                <span>Carta: {formatCOP(mEval.regularTotal)} → VIP: <strong className="text-neutral-900">{formatCOP(mEval.vipTotal)}</strong></span>
+                                <span>Costo recetas: <strong>{formatCOP(mEval.totalRealCost)}</strong></span>
+                              </div>
+                              {mEval.totalDiscount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOrderItems(prev => prev.map((it, idx) => {
+                                      const det = mEval.itemDetails[idx];
+                                      if (!det) return it;
+                                      return {
+                                        ...it,
+                                        originalUnitPrice: it.originalUnitPrice ?? it.unitPrice,
+                                        unitPrice: det.vipUnit
+                                      };
+                                    }));
+                                    toast.success(`💚 Tarifa VIP aplicada (${formatCOP(mEval.vipTotal)} · Ganancia +${formatCOP(mEval.totalNetProfit)})`);
+                                  }}
+                                  className="w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11px] cursor-pointer transition-colors"
+                                >
+                                  Aplicar precios VIP al pedido ({formatCOP(mEval.vipTotal)})
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                         {matchedVipPlan && getPlanMode(matchedVipPlan) === PLAN_MODES.FIADO_TOPE && (() => {
                           const fEval = evaluateFiadoTopePricing(matchedVipPlan, itemsSubtotal, {
                             currentDebt: matchedFiadoUsage?.fiadoCurrentDebt ?? 0,

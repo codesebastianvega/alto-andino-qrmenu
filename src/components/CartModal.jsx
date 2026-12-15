@@ -42,6 +42,7 @@ import {
   getMealPlanProgramConfig,
   evaluateMealPlanCartDiscount,
   evaluateFiadoTopePricing,
+  evaluateFiadoMarginFloorCart,
   PLAN_MODES
 } from "@/utils/mealPlans";
 import { safeStorage as localStorage, safeSessionStorage as sessionStorage } from "@/utils/safeStorage";
@@ -367,6 +368,7 @@ export default function CartModal({ open, onClose }) {
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const [isCouponAccordionOpen, setIsCouponAccordionOpen] = useState(false);
   const [skipPlanCreditForOrder, setSkipPlanCreditForOrder] = useState(false);
+  const [vipMarginCostMap, setVipMarginCostMap] = useState({});
 
   // Listen to external coupon application (e.g. from banner)
   useEffect(() => {
@@ -398,6 +400,9 @@ export default function CartModal({ open, onClose }) {
       }
       if (promo.plan_mode === PLAN_MODES.FIADO_TOPE) {
         return evaluateFiadoTopePricing(promo, cartTotal).loyaltyDiscountAmount;
+      }
+      if (promo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
+        return evaluateFiadoMarginFloorCart(promo, cartItems, vipMarginCostMap).totalDiscount;
       }
       return evaluateMealPlanCartDiscount(promo, cartItems, cartTotal).discountAmount;
     }
@@ -439,7 +444,7 @@ export default function CartModal({ open, onClose }) {
       return Math.min(applicableBase, promoValue);
     }
     return 0;
-  }, [authUser?.email]);
+  }, [authUser?.email, vipMarginCostMap]);
 
   // 2. Identify automatic discount campaign (if any, where code is empty)
   const automaticDiscountPromo = useMemo(() => {
@@ -473,6 +478,40 @@ export default function CartModal({ open, onClose }) {
     if (effectivePromo.plan_mode !== PLAN_MODES.FIADO_TOPE) return null;
     return evaluateFiadoTopePricing(effectivePromo, total);
   }, [effectivePromo, total, mealPlanGoogleLocked]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (
+      !open ||
+      !activeBrandId ||
+      mealPlanGoogleLocked ||
+      effectivePromo?.plan_mode !== PLAN_MODES.FIADO_MARGIN_FLOOR ||
+      !items?.length
+    ) {
+      return;
+    }
+    const ids = Array.from(new Set(items.map(it => it.productId || it.id).filter(Boolean)));
+    if (ids.length === 0) return;
+    supabase
+      .from('products')
+      .select('id, price, cost, name')
+      .eq('brand_id', activeBrandId)
+      .in('id', ids)
+      .then(({ data, error }) => {
+        if (!cancelled && !error && Array.isArray(data)) {
+          const map = {};
+          data.forEach(p => { map[p.id] = p; });
+          setVipMarginCostMap(map);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [open, activeBrandId, mealPlanGoogleLocked, effectivePromo?.plan_mode, items]);
+
+  const fiadoMarginEval = useMemo(() => {
+    if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (effectivePromo.plan_mode !== PLAN_MODES.FIADO_MARGIN_FLOOR) return null;
+    return evaluateFiadoMarginFloorCart(effectivePromo, items, vipMarginCostMap);
+  }, [effectivePromo, items, vipMarginCostMap, mealPlanGoogleLocked]);
 
   // 4. Discount amount
   const discountAmount = useMemo(() => {
@@ -1901,6 +1940,31 @@ export default function CartModal({ open, onClose }) {
               >
                 Google
               </button>
+            </div>
+          )}
+
+          {fiadoMarginEval && (
+            <div className={`mb-2 p-2.5 rounded-xl border text-[11px] space-y-1 ${
+              fiadoMarginEval.isOverLimit
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+            }`}>
+              <div className="flex items-center justify-between font-black">
+                <span>💚 Tarifa Preferencial VIP (#{effectivePromo.code})</span>
+                <span className="text-emerald-700">
+                  Ahorras {formatCOP(fiadoMarginEval.totalDiscount)}
+                </span>
+              </div>
+              {fiadoMarginEval.fiadoLimit > 0 && (
+                <div className="flex items-center justify-between text-[10px] text-stone-600">
+                  <span>Cupo disponible: <strong>{formatCOP(fiadoMarginEval.remainingCredit)}</strong> / {formatCOP(fiadoMarginEval.fiadoLimit)}</span>
+                </div>
+              )}
+              {fiadoMarginEval.isOverLimit && (
+                <p className="font-black text-rose-700 pt-0.5">
+                  ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoMarginEval.excessOverLimit)}.
+                </p>
+              )}
             </div>
           )}
 

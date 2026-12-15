@@ -540,6 +540,10 @@ export function buildPlanPromoObject(plan, programConfig = null, usage = null) {
     fiado_current_debt: Number(usage?.fiadoCurrentDebt ?? 0),
     fiado_orders_30d: Number(usage?.fiadoOrdersLast30d ?? 0),
     fiado_has_overdue: Boolean(usage?.fiadoHasOverdue),
+    pricing_strategy: plan.pricing_strategy || 'cost_plus_fixed',
+    min_profit_cop: Number(plan.min_profit_cop ?? 5000),
+    vip_discount_pct: Number(plan.vip_discount_pct ?? 30),
+    min_margin_pct: Number(plan.min_margin_pct ?? 35),
     require_google_auth: true
   };
 }
@@ -613,6 +617,120 @@ export function evaluateFiadoTopePricing(planOrPromo, cartTotal = 0, liveMetrics
           : orders30d < tier2Orders
             ? tier2Orders - orders30d
             : 0
+  };
+}
+
+const roundTo500 = (n) => Math.round(Number(n || 0) / 500) * 500;
+
+export function computeVipMarginFloorItemPrice(product, plan) {
+  const regularPrice = Math.max(0, Number(product?.price ?? product?.unitPrice ?? 0));
+  const cost = Math.max(0, Number(product?.cost ?? product?._supabase?.cost ?? 0));
+
+  // Resguardo de seguridad: si el plato no tiene costo registrado, nunca se regala (usa precio de carta)
+  if (cost <= 0 || regularPrice <= 0) {
+    return {
+      regularPrice,
+      cost,
+      vipPrice: regularPrice,
+      savings: 0,
+      netProfit: Math.max(0, regularPrice - cost),
+      marginPct: regularPrice > 0 && cost > 0 ? ((regularPrice - cost) / regularPrice) * 100 : 0,
+      usedFallback: true
+    };
+  }
+
+  const strategy = plan?.pricing_strategy || 'cost_plus_fixed';
+  const minProfitCop = Math.max(0, Number(plan?.min_profit_cop ?? 5000));
+  const vipDiscountPct = Math.max(0, Math.min(80, Number(plan?.vip_discount_pct ?? 30)));
+  const minMarginPct = Math.max(5, Math.min(85, Number(plan?.min_margin_pct ?? 35)));
+
+  let computed = regularPrice;
+  if (strategy === 'cost_plus_fixed') {
+    computed = roundTo500(cost + minProfitCop);
+  } else if (strategy === 'discount_with_floor') {
+    const discounted = roundTo500(regularPrice * (1 - vipDiscountPct / 100));
+    const floorPrice = roundTo500(cost + minProfitCop);
+    computed = Math.max(discounted, floorPrice);
+  } else if (strategy === 'cost_plus_margin_pct') {
+    computed = roundTo500(cost / (1 - minMarginPct / 100));
+  }
+
+  // Nunca cobrar más caro que la carta regular
+  const vipPrice = Math.min(regularPrice, Math.max(cost, computed));
+  const savings = Math.max(0, regularPrice - vipPrice);
+  const netProfit = vipPrice - cost;
+  const marginPct = vipPrice > 0 ? (netProfit / vipPrice) * 100 : 0;
+
+  return {
+    regularPrice,
+    cost,
+    vipPrice,
+    savings,
+    netProfit,
+    marginPct,
+    usedFallback: false
+  };
+}
+
+export function evaluateFiadoMarginFloorCart(planOrPromo, cartItems = [], productsById = {}, liveMetrics = null) {
+  let regularTotal = 0;
+  let vipTotal = 0;
+  let totalRealCost = 0;
+  const itemDetails = [];
+
+  (cartItems || []).forEach(item => {
+    const qty = Math.max(1, Number(item.qty ?? item.quantity ?? 1));
+    const pid = item.productId || item.id;
+    const catalogProd = pid ? productsById[pid] : null;
+    const baseRegular = Number(item.unitPrice ?? item.price ?? catalogProd?.price ?? 0);
+    const extraMods = Number(item.extra_modifiers_price ?? 0);
+    const baseDishPrice = Math.max(0, baseRegular - extraMods);
+    const dishCost = Number(catalogProd?.cost ?? item.cost ?? 0);
+
+    const calc = computeVipMarginFloorItemPrice(
+      { price: baseDishPrice, cost: dishCost },
+      planOrPromo
+    );
+
+    const finalUnitVip = calc.vipPrice + extraMods;
+    regularTotal += baseRegular * qty;
+    vipTotal += finalUnitVip * qty;
+    totalRealCost += calc.cost * qty;
+
+    itemDetails.push({
+      id: pid,
+      name: item.name || catalogProd?.name || 'Producto',
+      qty,
+      regularUnit: baseRegular,
+      vipUnit: finalUnitVip,
+      costUnit: calc.cost,
+      savingsLine: (baseRegular - finalUnitVip) * qty,
+      netProfitLine: (finalUnitVip - calc.cost) * qty
+    });
+  });
+
+  const totalDiscount = Math.max(0, regularTotal - vipTotal);
+  const totalNetProfit = vipTotal - totalRealCost;
+  const fiadoLimit = Math.max(0, Number(planOrPromo?.fiado_limit) || 0);
+  const currentDebt = Math.max(0, Number(liveMetrics?.currentDebt ?? planOrPromo?.fiado_current_debt ?? 0));
+  const remainingCredit = fiadoLimit > 0 ? Math.max(0, fiadoLimit - currentDebt) : Infinity;
+  const projectedDebt = currentDebt + vipTotal;
+  const isOverLimit = fiadoLimit > 0 && projectedDebt > fiadoLimit;
+  const excessOverLimit = isOverLimit ? projectedDebt - fiadoLimit : 0;
+
+  return {
+    regularTotal,
+    vipTotal,
+    totalDiscount,
+    totalRealCost,
+    totalNetProfit,
+    fiadoLimit,
+    currentDebt,
+    remainingCredit,
+    projectedDebt,
+    isOverLimit,
+    excessOverLimit,
+    itemDetails
   };
 }
 

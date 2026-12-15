@@ -13,7 +13,8 @@ import {
   getMealPlanProgramConfig,
   fetchPlanUsage,
   getPlanSoupMode,
-  evaluateFiadoTopePricing
+  evaluateFiadoTopePricing,
+  computeVipMarginFloorItemPrice
 } from '../../utils/mealPlans';
 import {
   Ticket,
@@ -84,6 +85,10 @@ export default function MealPlansAdminSection({
     loyalty_tier1_orders: 8,
     loyalty_tier2_orders: 15,
     loyalty_tier2_discount_pct: 5,
+    pricing_strategy: 'cost_plus_fixed',
+    min_profit_cop: 5000,
+    vip_discount_pct: 30,
+    min_margin_pct: 35,
     includes_delivery: true,
     delivery_fee: 0,
     soup_preference: 'flexible',
@@ -370,6 +375,10 @@ export default function MealPlansAdminSection({
       loyalty_tier1_orders: 8,
       loyalty_tier2_orders: 15,
       loyalty_tier2_discount_pct: 5,
+      pricing_strategy: 'cost_plus_fixed',
+      min_profit_cop: 5000,
+      vip_discount_pct: 30,
+      min_margin_pct: 35,
       includes_delivery: Boolean(firstTier.includes_delivery),
       delivery_fee: Number(firstTier.delivery_fee) || 0,
       soup_preference: programConfig.default_soup_preference || 'flexible',
@@ -427,6 +436,10 @@ export default function MealPlansAdminSection({
       loyalty_tier1_orders: Number(plan.loyalty_tier1_orders ?? 8),
       loyalty_tier2_orders: Number(plan.loyalty_tier2_orders ?? 15),
       loyalty_tier2_discount_pct: Number(plan.loyalty_tier2_discount_pct ?? 5),
+      pricing_strategy: plan.pricing_strategy || 'cost_plus_fixed',
+      min_profit_cop: Number(plan.min_profit_cop ?? 5000),
+      vip_discount_pct: Number(plan.vip_discount_pct ?? 30),
+      min_margin_pct: Number(plan.min_margin_pct ?? 35),
       includes_delivery: Boolean(plan.includes_delivery),
       delivery_fee: Number(plan.delivery_fee) || 0,
       soup_preference: detectedSoup,
@@ -477,6 +490,15 @@ export default function MealPlansAdminSection({
       : null;
     const isWalletMode = form.plan_mode === PLAN_MODES.PREPAID_WALLET;
     const isFiadoTopeMode = form.plan_mode === PLAN_MODES.FIADO_TOPE;
+    const isFiadoMarginMode = form.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR;
+    const isNonCreditMode = isWalletMode || isFiadoTopeMode || isFiadoMarginMode;
+
+    const marginLabel =
+      form.pricing_strategy === 'cost_plus_margin_pct'
+        ? `Fiado VIP (Margen mín. ${Number(form.min_margin_pct) || 35}%)`
+        : form.pricing_strategy === 'discount_with_floor'
+          ? `Fiado VIP (-${Number(form.vip_discount_pct) || 30}% · mín. +${formatCOP(form.min_profit_cop || 0)})`
+          : `Fiado VIP (Costo + ${formatCOP(form.min_profit_cop || 0)})`;
 
     const newPlanObj = {
       id: editingPlanId || `plan-${Date.now()}`,
@@ -485,25 +507,31 @@ export default function MealPlansAdminSection({
       customer_phone: form.customer_phone.trim(),
       customer_email: form.customer_email.trim(),
       plan_mode: form.plan_mode || PLAN_MODES.CREDITS,
-      template_id: isWalletMode || isFiadoTopeMode ? '' : form.template_id,
+      template_id: isNonCreditMode ? '' : form.template_id,
       plan_label: isWalletMode
         ? `Recarga Prepaga VIP (-${Number(form.wallet_discount_pct) || 0}%)`
         : isFiadoTopeMode
           ? `Fiado con Tope (${formatCOP(form.fiado_limit || 0)})`
-          : (tpl?.label || programConfig.program_title || 'Plan Tiquetera'),
-      total_credits: isWalletMode || isFiadoTopeMode ? 0 : (Number(form.total_credits) || 5),
+          : isFiadoMarginMode
+            ? marginLabel
+            : (tpl?.label || programConfig.program_title || 'Plan Tiquetera'),
+      total_credits: isNonCreditMode ? 0 : (Number(form.total_credits) || 5),
       manual_used_adjustment: existingPlan ? Number(existingPlan.manual_used_adjustment) || 0 : 0,
-      bowl_value: isWalletMode || isFiadoTopeMode ? 0 : (Number(form.bowl_value) || 17000),
+      bowl_value: isNonCreditMode ? 0 : (Number(form.bowl_value) || 17000),
       wallet_initial_balance: isWalletMode ? Math.max(0, Number(form.wallet_initial_balance) || 0) : 0,
       wallet_topups_total: isWalletMode ? (Number(existingPlan?.wallet_topups_total) || 0) : 0,
       wallet_discount_pct: isWalletMode ? Math.max(0, Math.min(80, Number(form.wallet_discount_pct) || 0)) : 0,
-      fiado_limit: isFiadoTopeMode ? Math.max(0, Number(form.fiado_limit) || 0) : 0,
+      fiado_limit: isFiadoTopeMode || isFiadoMarginMode ? Math.max(0, Number(form.fiado_limit) || 0) : 0,
       base_surcharge_pct: isFiadoTopeMode ? Math.max(0, Number(form.base_surcharge_pct ?? 3)) : 0,
-      payment_due_days: isFiadoTopeMode ? Math.max(1, Number(form.payment_due_days ?? 15)) : 15,
+      payment_due_days: isFiadoTopeMode || isFiadoMarginMode ? Math.max(1, Number(form.payment_due_days ?? 15)) : 15,
       loyalty_enabled: isFiadoTopeMode ? Boolean(form.loyalty_enabled) : false,
       loyalty_tier1_orders: isFiadoTopeMode ? Math.max(1, Number(form.loyalty_tier1_orders ?? 8)) : 8,
       loyalty_tier2_orders: isFiadoTopeMode ? Math.max(2, Number(form.loyalty_tier2_orders ?? 15)) : 15,
       loyalty_tier2_discount_pct: isFiadoTopeMode ? Math.max(0, Number(form.loyalty_tier2_discount_pct ?? 5)) : 5,
+      pricing_strategy: isFiadoMarginMode ? (form.pricing_strategy || 'cost_plus_fixed') : 'cost_plus_fixed',
+      min_profit_cop: isFiadoMarginMode ? Math.max(0, Number(form.min_profit_cop ?? 5000)) : 0,
+      vip_discount_pct: isFiadoMarginMode ? Math.max(0, Math.min(80, Number(form.vip_discount_pct ?? 30))) : 0,
+      min_margin_pct: isFiadoMarginMode ? Math.max(5, Math.min(85, Number(form.min_margin_pct ?? 35))) : 35,
       includes_delivery: Boolean(form.includes_delivery),
       delivery_fee: form.includes_delivery ? 0 : (Number(form.delivery_fee) || 5000),
       soup_preference: soupPref,
@@ -914,8 +942,36 @@ export default function MealPlansAdminSection({
                       </div>
                     </div>
 
-                    {/* ZONA 2 (4 cols): Barra limpia de Créditos, Saldo Prepago o Cupo Fiado */}
-                    {planMode === PLAN_MODES.FIADO_TOPE ? (() => {
+                    {/* ZONA 2 (4 cols): Barra limpia de Créditos, Saldo Prepago, Fiado Tope o Fiado Margen */}
+                    {planMode === PLAN_MODES.FIADO_MARGIN_FLOOR ? (() => {
+                      const currentDebt = Math.max(
+                        Number(crmMatch?.totalOwed || 0),
+                        Number(u.fiadoCurrentDebt || 0)
+                      );
+                      const ruleText =
+                        plan.pricing_strategy === 'cost_plus_margin_pct'
+                          ? `Margen mín. ${Number(plan.min_margin_pct || 35)}%`
+                          : plan.pricing_strategy === 'discount_with_floor'
+                            ? `-${Number(plan.vip_discount_pct || 30)}% (mín. +${formatCOP(plan.min_profit_cop || 0)})`
+                            : `Costo + ${formatCOP(plan.min_profit_cop || 0)}/plato`;
+                      return (
+                        <div className="lg:col-span-4 rounded-xl px-3.5 py-2.5 border bg-emerald-50/60 border-emerald-200/80 space-y-1">
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="font-bold text-emerald-900">Deuda Fiada VIP</span>
+                            <span className={`font-black tabular-nums ${currentDebt > 0 ? 'text-rose-600' : 'text-emerald-800'}`}>
+                              {formatCOP(currentDebt)}
+                              {Number(plan.fiado_limit) > 0 && (
+                                <span className="font-medium text-stone-400 text-[10px]"> / {formatCOP(plan.fiado_limit)}</span>
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] font-bold">
+                            <span className="text-emerald-800">🛡️ Regla: {ruleText}</span>
+                            <span className="text-stone-400">{Number(u.fiadoOrdersLast30d || 0)} ped./30d</span>
+                          </div>
+                        </div>
+                      );
+                    })() : planMode === PLAN_MODES.FIADO_TOPE ? (() => {
                       const currentDebt = Math.max(
                         Number(crmMatch?.totalOwed || 0),
                         Number(u.fiadoCurrentDebt || 0)
@@ -1364,7 +1420,7 @@ export default function MealPlansAdminSection({
                   <label className="block text-[11px] font-black uppercase text-stone-600 mb-1.5">
                     Modalidad del Plan *
                   </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
                       onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.CREDITS }))}
@@ -1407,10 +1463,153 @@ export default function MealPlansAdminSection({
                         Cupo + recargo / fidelidad
                       </span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.FIADO_MARGIN_FLOOR }))}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        form.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                          ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span className="text-xs font-black block">💚 Fiado VIP Margen</span>
+                      <span className={`text-[10px] block mt-0.5 ${form.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR ? 'text-emerald-100' : 'text-stone-400'}`}>
+                        Tarifa protegida sobre costo
+                      </span>
+                    </button>
                   </div>
                 </div>
 
-                {form.plan_mode === PLAN_MODES.FIADO_TOPE ? (
+                {form.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Regla de Precio para esta Persona
+                        </label>
+                        <select
+                          value={form.pricing_strategy || 'cost_plus_fixed'}
+                          onChange={e => setForm(prev => ({ ...prev, pricing_strategy: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                        >
+                          <option value="cost_plus_fixed">Costo Receta + Ganancia Fija ($)</option>
+                          <option value="discount_with_floor">Descuento % con Piso de Ganancia ($)</option>
+                          <option value="cost_plus_margin_pct">Margen Mínimo Garantizado (%)</option>
+                        </select>
+                      </div>
+
+                      {form.pricing_strategy === 'cost_plus_margin_pct' ? (
+                        <div>
+                          <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                            Margen Mínimo (%)
+                          </label>
+                          <input
+                            type="number"
+                            min="5"
+                            max="80"
+                            value={form.min_margin_pct === 0 ? '' : form.min_margin_pct}
+                            onChange={e => setForm(prev => ({ ...prev, min_margin_pct: Number(e.target.value) || 0 }))}
+                            placeholder="35"
+                            className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-emerald-700"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                            Ganancia Mínima por Plato ($)
+                          </label>
+                          <input
+                            type="number"
+                            step="500"
+                            min="0"
+                            value={form.min_profit_cop === 0 ? '' : form.min_profit_cop}
+                            onChange={e => setForm(prev => ({ ...prev, min_profit_cop: Number(e.target.value) || 0 }))}
+                            placeholder="Ej: 4000, 5000 u 8000"
+                            className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-emerald-700"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {form.pricing_strategy === 'discount_with_floor' && (
+                        <div>
+                          <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                            Descuento Objetivo (%)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            max="75"
+                            value={form.vip_discount_pct === 0 ? '' : form.vip_discount_pct}
+                            onChange={e => setForm(prev => ({ ...prev, vip_discount_pct: Number(e.target.value) || 0 }))}
+                            placeholder="30"
+                            className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-bold"
+                          />
+                        </div>
+                      )}
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Tope Deuda Opcional ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="10000"
+                          min="0"
+                          value={form.fiado_limit === 0 ? '' : form.fiado_limit}
+                          onChange={e => setForm(prev => ({ ...prev, fiado_limit: Number(e.target.value) || 0 }))}
+                          placeholder="0 = sin tope"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Domicilio
+                        </label>
+                        <select
+                          value={form.includes_delivery ? 'yes' : 'no'}
+                          onChange={e => setForm(prev => ({ ...prev, includes_delivery: e.target.value === 'yes' }))}
+                          className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                        >
+                          <option value="yes">Gratis ($0)</option>
+                          <option value="no">Aparte</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Simulador en vivo con tus platos reales (Solo Admin) */}
+                    {(() => {
+                      const sampleDishes = (allProducts || [])
+                        .filter(p => p && !p.is_addon && p.is_active !== false && Number(p.cost || 0) > 0 && Number(p.price || 0) > 0)
+                        .slice(0, 4);
+                      if (sampleDishes.length === 0) return null;
+                      return (
+                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5">
+                          <span className="text-[10px] font-black uppercase text-emerald-900 block">
+                            🛡️ Vista previa real (El cliente NUNCA ve tus costos ni ganancias):
+                          </span>
+                          <div className="divide-y divide-emerald-100 bg-white rounded-lg border border-emerald-100 text-[11px]">
+                            {sampleDishes.map(d => {
+                              const calc = computeVipMarginFloorItemPrice(d, form);
+                              return (
+                                <div key={d.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                  <span className="font-bold text-stone-800 truncate">{d.name}</span>
+                                  <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                                    <span className="text-stone-400 line-through">{formatCOP(calc.regularPrice)}</span>
+                                    <span className="font-black text-stone-900">{formatCOP(calc.vipPrice)}</span>
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">
+                                      +{formatCOP(calc.netProfit)}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : form.plan_mode === PLAN_MODES.FIADO_TOPE ? (
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
