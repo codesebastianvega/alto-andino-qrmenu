@@ -636,36 +636,60 @@ export default function AdminFinance() {
               )}
             </div>
 
-            {/* Distribución de Liquidez + Patrimonio Neto Real (5 cols) */}
+            {/* Distribución de tu Plata (Líquido + Apps + Fiados) + Patrimonio Neto Real (5 cols) */}
             <div className="lg:col-span-5 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-4 flex flex-col justify-between">
               <div className="space-y-3">
                 <div>
                   <h3 className="text-xs font-black text-stone-900">¿Dónde está tu plata hoy?</h3>
                   <p className="text-[11px] text-stone-500">
-                    Porcentaje de liquidez distribuido por bolsillo.
+                    Distribución real entre bolsillos líquidos, plataformas en tránsito y fiados.
                   </p>
                 </div>
 
                 {(() => {
-                  const totalPos = accounts.reduce((s, a) => s + Math.max(0, Number(a.balance || 0)), 0);
+                  const items = [
+                    ...accounts.map(acc => ({
+                      id: acc.id,
+                      label: acc.name,
+                      amount: Math.max(0, Number(acc.balance || 0)),
+                      barCls:
+                        acc.type === 'cash'
+                          ? 'bg-emerald-500'
+                          : acc.name.toLowerCase().includes('daviplata')
+                            ? 'bg-rose-500'
+                            : 'bg-violet-500',
+                    })),
+                    {
+                      id: '__platforms_transit__',
+                      label: '🛵 Plataformas (En Tránsito)',
+                      amount: Math.max(0, Number(totalPlatformsEstNet || 0)),
+                      barCls: 'bg-orange-500',
+                    },
+                    {
+                      id: '__fiados__',
+                      label: '🤝 Fiados en la Calle (Cartera)',
+                      amount: Math.max(0, Number(metrics.totalReceivables || 0)),
+                      barCls: 'bg-amber-500',
+                    },
+                  ];
+                  const grandAssetTotal = items.reduce((s, it) => s + it.amount, 0);
+
                   return (
                     <div className="space-y-2.5">
-                      {accounts.map(acc => {
-                        const bal = Number(acc.balance || 0);
-                        const pct = totalPos > 0 ? Math.round((Math.max(0, bal) / totalPos) * 100) : 0;
+                      {items.map(it => {
+                        const pct = grandAssetTotal > 0 ? Math.round((it.amount / grandAssetTotal) * 100) : 0;
                         return (
-                          <div key={acc.id} className="space-y-1">
+                          <div key={it.id} className="space-y-1">
                             <div className="flex items-center justify-between text-xs">
-                              <span className="font-bold text-stone-700 truncate">{acc.name}</span>
+                              <span className="font-bold text-stone-700 truncate">{it.label}</span>
                               <span className="font-black text-stone-900 tabular-nums">
-                                $ {bal.toLocaleString('es-CO')} <span className="text-[10px] font-semibold text-stone-400">({pct}%)</span>
+                                $ {it.amount.toLocaleString('es-CO')}{' '}
+                                <span className="text-[10px] font-semibold text-stone-400">({pct}%)</span>
                               </span>
                             </div>
                             <div className="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
                               <div
-                                className={`h-full rounded-full ${
-                                  acc.type === 'cash' ? 'bg-emerald-500' : acc.name.toLowerCase().includes('daviplata') ? 'bg-rose-500' : 'bg-violet-500'
-                                }`}
+                                className={`h-full rounded-full ${it.barCls}`}
                                 style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
                               />
                             </div>
