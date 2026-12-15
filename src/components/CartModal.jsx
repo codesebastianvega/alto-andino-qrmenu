@@ -37,7 +37,9 @@ import {
   saveActiveMemberSession,
   getActiveMemberSession,
   fetchPlanUsage,
-  buildPlanPromoObject
+  buildPlanPromoObject,
+  getMealPlanProgramConfig,
+  evaluateMealPlanCartDiscount
 } from "@/utils/mealPlans";
 import { safeStorage as localStorage, safeSessionStorage as sessionStorage } from "@/utils/safeStorage";
 import { createClientOrderId, submitOrderResilient } from "@/services/orderSync";
@@ -385,30 +387,9 @@ export default function CartModal({ open, onClose }) {
   const calculateDiscountForPromo = useCallback((promo, cartItems, cartTotal) => {
     if (!promo) return 0;
 
-    // CANDADO ANTI-TRAMPA TIQUETERA:
-    // 1 Crédito cubre estrictamente 1 unidad base de Almuerzo (Bowl del Plan o Bento del Día).
-    // NO cubre un 2° plato, NO cubre cantidad > 1, NO cubre proteínas extra/upgrades de bebida, ni postres/bebidas sueltas.
+    // CANDADO ANTI-TRAMPA TIQUETERA + PAGO HÍBRIDO (1 Crédito + Saldo):
     if (promo.is_meal_plan) {
-      const qualifyingItem = (cartItems || []).find(it => {
-        const pid = String(it.productId || it.id || '');
-        return (
-          Boolean(it.is_plan_bowl) ||
-          Boolean(it.is_bento_del_dia) ||
-          Boolean(it.is_daily_special) ||
-          pid === 'b0000d14-0000-4000-a000-000000000000' ||
-          pid === 'b0000b12-0000-4000-a000-000000000002' ||
-          /bowl|bento/i.test(String(it.name || ''))
-        );
-      });
-
-      if (!qualifyingItem) return 0;
-
-      const fullUnitPrice = Number(qualifyingItem.unitPrice) || Number(qualifyingItem.price) || 0;
-      const extraModsPrice = Number(qualifyingItem.extra_modifiers_price) || 0;
-      const baseUnitPrice = Number(qualifyingItem.base_plan_price) || Math.max(0, fullUnitPrice - extraModsPrice);
-      const maxCoveredUnit = Number(promo.max_covered_unit_value) || Number(promo.value) || 0;
-
-      return Math.max(0, Math.min(baseUnitPrice, maxCoveredUnit));
+      return evaluateMealPlanCartDiscount(promo, cartItems, cartTotal).discountAmount;
     }
     
     // Check minimum order amount
@@ -460,7 +441,17 @@ export default function CartModal({ open, onClose }) {
   }, [activePromotions, total]);
 
   // 3. Effective Promo: entered coupon takes precedence over automatic promo
+  const mealPlanProgramConfig = useMemo(
+    () => getMealPlanProgramConfig(restaurantSettings),
+    [restaurantSettings]
+  );
+
   const effectivePromo = appliedCoupon || automaticDiscountPromo;
+
+  const mealPlanBreakdown = useMemo(() => {
+    if (!effectivePromo?.is_meal_plan) return null;
+    return evaluateMealPlanCartDiscount(effectivePromo, items, total);
+  }, [effectivePromo, items, total]);
 
   // 4. Discount amount
   const discountAmount = useMemo(() => {
@@ -499,7 +490,7 @@ export default function CartModal({ open, onClose }) {
         setDeliveryNotes(parts.join(' • '));
       }
       if (!appliedCoupon && !skipPlanCreditForOrder) {
-        const planPromo = buildPlanPromoObject(activeMemberPlanSession);
+        const planPromo = buildPlanPromoObject(activeMemberPlanSession, mealPlanProgramConfig);
         if (planPromo) {
           setAppliedCoupon(planPromo);
           localStorage.setItem("aa_applied_coupon", JSON.stringify(planPromo));
@@ -614,7 +605,7 @@ export default function CartModal({ open, onClose }) {
           return;
         }
         saveActiveMemberSession(activeBrandId, matchedMealPlan);
-        const planPromo = buildPlanPromoObject(matchedMealPlan);
+        const planPromo = buildPlanPromoObject(matchedMealPlan, mealPlanProgramConfig);
         setAppliedCoupon(planPromo);
         localStorage.setItem("aa_applied_coupon", JSON.stringify(planPromo));
         if (matchedMealPlan.customer_name) setCustomerName(matchedMealPlan.customer_name);
@@ -1864,18 +1855,59 @@ export default function CartModal({ open, onClose }) {
             <span className="text-sm font-semibold text-neutral-700">{formatCOP(total)}</span>
           </div>
           {discountAmount > 0 && (
-            <div className="flex justify-between items-center mb-1 animate-in fade-in slide-in-from-right-2 text-emerald-700">
-              <div className="flex items-center gap-1.5">
-                <Icon icon="solar:ticket-sale-bold" className="text-base text-emerald-600" />
-                <span className="text-sm font-bold">
-                  {effectivePromo?.is_meal_plan
-                    ? `1 Crédito Tiquetera (#${effectivePromo.code})`
-                    : `Descuento (${effectivePromo?.code || effectivePromo?.name})`}
+            <div className="mb-1.5 animate-in fade-in slide-in-from-right-2">
+              <div className="flex justify-between items-center text-emerald-700">
+                <div className="flex items-center gap-1.5">
+                  <Icon icon="solar:ticket-sale-bold" className="text-base text-emerald-600" />
+                  <span className="text-sm font-bold">
+                    {effectivePromo?.is_meal_plan
+                      ? `1 Crédito Tiquetera (#${effectivePromo.code})`
+                      : `Descuento (${effectivePromo?.code || effectivePromo?.name})`}
+                  </span>
+                </div>
+                <span className="text-sm font-black text-emerald-700">
+                  -{formatCOP(discountAmount)}
                 </span>
               </div>
-              <span className="text-sm font-black text-emerald-700">
-                -{formatCOP(discountAmount)}
-              </span>
+
+              {effectivePromo?.is_meal_plan && mealPlanBreakdown?.hasEligibleItem && (
+                <div className="mt-1.5 p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between text-emerald-900 font-bold">
+                    <span className="truncate pr-2">
+                      🎟️ Cubre: {mealPlanBreakdown.qualifyingItemName}
+                    </span>
+                    <span className="shrink-0">-{formatCOP(mealPlanBreakdown.discountAmount)}</span>
+                  </div>
+                  {mealPlanBreakdown.itemUpgradeDiff > 0 && (
+                    <div className="flex items-center justify-between text-amber-800">
+                      <span>↗ Diferencia por plato superior</span>
+                      <span className="font-bold">+{formatCOP(mealPlanBreakdown.itemUpgradeDiff)}</span>
+                    </div>
+                  )}
+                  {mealPlanBreakdown.extrasAmount > 0 && (
+                    <div className="flex items-center justify-between text-stone-600">
+                      <span>✨ Extras / modificadores</span>
+                      <span className="font-bold">+{formatCOP(mealPlanBreakdown.extrasAmount)}</span>
+                    </div>
+                  )}
+                  {mealPlanBreakdown.otherItemsAmount > 0 && (
+                    <div className="flex items-center justify-between text-stone-600">
+                      <span>🍽️ Otros ítems del carrito</span>
+                      <span className="font-bold">+{formatCOP(mealPlanBreakdown.otherItemsAmount)}</span>
+                    </div>
+                  )}
+                  <div className="pt-1 border-t border-emerald-200/70 flex items-center justify-between font-black">
+                    <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
+                      {mealPlanBreakdown.isHybrid
+                        ? '💳 Pago Híbrido (1 crédito + saldo hoy)'
+                        : '✨ 100% cubierto por tu crédito de hoy'}
+                    </span>
+                    <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
+                      {formatCOP(mealPlanBreakdown.outOfPocketSubtotal)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {packagingFeeTotal > 0 && (fulfillmentType === 'takeaway' || fulfillmentType === 'delivery') && (

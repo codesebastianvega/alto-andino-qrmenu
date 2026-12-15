@@ -18,6 +18,7 @@ import {
   clearActiveMemberSession,
   fetchPlanUsage,
   buildPlanPromoObject,
+  computePlanSavingsSummary,
   buildPlanDIYBowlProduct,
   getPlanSoupMode
 } from '../utils/mealPlans';
@@ -128,7 +129,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
       setCustomNotes(enrichedPlan.default_delivery_notes || '');
       setCustomCoords(enrichedPlan.default_coords || null);
 
-      const promoObj = buildPlanPromoObject(enrichedPlan);
+      const promoObj = buildPlanPromoObject(enrichedPlan, programConfig);
       if (promoObj) {
         try {
           window.localStorage.setItem('aa_applied_coupon', JSON.stringify(promoObj));
@@ -317,7 +318,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
       return;
     }
 
-    const promoObj = buildPlanPromoObject(activePlan);
+    const promoObj = buildPlanPromoObject(activePlan, programConfig);
     if (promoObj) {
       try {
         window.localStorage.setItem('aa_applied_coupon', JSON.stringify(promoObj));
@@ -349,7 +350,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
       return;
     }
 
-    const promoObj = buildPlanPromoObject(activePlan);
+    const promoObj = buildPlanPromoObject(activePlan, programConfig);
     if (promoObj) {
       try {
         window.localStorage.setItem('aa_applied_coupon', JSON.stringify(promoObj));
@@ -412,6 +413,11 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
         ? programConfig.tiers
         : MEAL_PLAN_TEMPLATES,
     [programConfig?.tiers]
+  );
+
+  const savingsSummary = useMemo(
+    () => computePlanSavingsSummary(activePlan, usage, activeTiers),
+    [activePlan, usage, activeTiers]
   );
 
   const displayedTemplates = useMemo(() => {
@@ -709,6 +715,31 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                     }}
                   />
                 </div>
+
+                {/* Ahorro Acumulado + Explicación de Pago Híbrido */}
+                {(savingsSummary.cycleNetSavings > 0 || savingsSummary.projectedTotalSavings > 0 || savingsSummary.coveredValue > 0) && (
+                  <div className="rounded-xl bg-emerald-50/90 border border-emerald-200/80 px-3 py-2 space-y-0.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-900">
+                        {savingsSummary.cycleNetSavings > 0
+                          ? '💚 Ahorro acumulado en este ciclo'
+                          : '💚 Ahorro proyectado con tu plan'}
+                      </span>
+                      <span className="font-black text-emerald-700">
+                        {formatCOP(
+                          savingsSummary.cycleNetSavings > 0
+                            ? savingsSummary.cycleNetSavings
+                            : savingsSummary.projectedTotalSavings
+                        )}
+                      </span>
+                    </div>
+                    {savingsSummary.coveredValue > 0 && (
+                      <p className="text-[10px] text-emerald-800/85 leading-snug">
+                        Cada crédito cubre hasta <strong>{formatCOP(savingsSummary.coveredValue)}</strong>. Si eliges un plato superior o extras, usas 1 crédito y pagas solo la diferencia.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between pt-1 text-[11px] text-stone-500">
                   <span>

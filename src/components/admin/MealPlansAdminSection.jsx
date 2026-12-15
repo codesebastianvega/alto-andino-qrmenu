@@ -44,6 +44,7 @@ export default function MealPlansAdminSection({
   brandId,
   brandSlug = 'boku-bento',
   allProducts = [],
+  categories = [],
   currentLocation = null,
   crmByPhone = {},
   modeFilter = 'all',
@@ -996,6 +997,59 @@ export default function MealPlansAdminSection({
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
                 />
               </div>
+
+              {/* Selector de Elegibilidad de Carta + Pago Híbrido */}
+              <div className="sm:col-span-3 pt-3 border-t border-stone-100 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-[11px] font-black uppercase text-stone-700">
+                      Categorías Elegibles para Canjear con Créditos
+                    </label>
+                    <p className="text-[11px] text-stone-500">
+                      Elige qué secciones de tu carta se pueden pedir usando 1 crédito. Si el plato vale más que el crédito, el cliente paga solo la diferencia (Pago Híbrido).
+                    </p>
+                  </div>
+                  {(programConfig.eligible_category_ids || []).length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setProgramConfig(prev => ({ ...prev, eligible_category_ids: [] }))}
+                      className="text-[11px] font-bold text-stone-500 hover:text-stone-900 underline cursor-pointer shrink-0"
+                    >
+                      Limpiar (aplicar a platos principales)
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(categories || [])
+                    .filter(c => c && c.id && c.id !== 'especiales-del-dia')
+                    .map(cat => {
+                      const selectedIds = Array.isArray(programConfig.eligible_category_ids)
+                        ? programConfig.eligible_category_ids
+                        : [];
+                      const isSelected = selectedIds.includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => {
+                            const next = isSelected
+                              ? selectedIds.filter(id => id !== cat.id)
+                              : [...selectedIds, cat.id];
+                            setProgramConfig(prev => ({ ...prev, eligible_category_ids: next }));
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
+                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-stone-400'
+                          }`}
+                        >
+                          {isSelected ? '✓ ' : ''}{cat.name}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
             </div>
           </form>
 
@@ -1395,8 +1449,28 @@ export default function MealPlansAdminSection({
                 </div>
                 <div>
                   <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                    Cantidad de Almuerzos
+                    Cantidad de Créditos (Días)
                   </label>
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    {[5, 10, 20, 30].map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setTierForm(prev => ({
+                          ...prev,
+                          total_credits: preset,
+                          validity_days: preset === 5 ? 10 : preset === 10 ? 20 : preset === 20 ? 35 : 45
+                        }))}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black border cursor-pointer transition-colors ${
+                          Number(tierForm.total_credits) === preset
+                            ? 'bg-stone-900 text-white border-stone-900'
+                            : 'bg-stone-100 text-stone-600 border-stone-200 hover:bg-stone-200'
+                        }`}
+                      >
+                        {preset}d
+                      </button>
+                    ))}
+                  </div>
                   <input
                     type="number"
                     min="1"

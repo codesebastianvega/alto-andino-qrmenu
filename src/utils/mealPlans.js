@@ -91,6 +91,36 @@ export const MEAL_PLAN_TEMPLATES = [
     delivery_fee: 0,
     badge: '20 Bowls + Domicilio incluido (Ahorras $65.000)',
     description: 'Incluye los 20 Bowls armados a tu gusto + los 20 domicilios'
+  },
+  {
+    id: 'mensual30_bowls',
+    plan_type: 'mensual_30',
+    label: 'Plan Full Mes (30 Almuerzos)',
+    short_label: 'Full Mes (30)',
+    total_credits: 30,
+    plan_price: 435000,
+    bowl_value: 17000,
+    unit_price_display: 14500,
+    validity_days: 45,
+    includes_delivery: false,
+    delivery_fee: 5000,
+    badge: '30 Almuerzos ($14.500 c/u) + envío aparte',
+    description: '30 créditos flexibles válidos por 45 días'
+  },
+  {
+    id: 'mensual30_full',
+    plan_type: 'mensual_30_full',
+    label: 'Plan Full Mes Todo Incluido (30 + Domicilio)',
+    short_label: 'Full Mes Todo Incluido (30)',
+    total_credits: 30,
+    plan_price: 570000,
+    bowl_value: 17000,
+    unit_price_display: 19000,
+    validity_days: 45,
+    includes_delivery: true,
+    delivery_fee: 0,
+    badge: '30 Almuerzos + Domicilio incluido ($19.000/día)',
+    description: 'Incluye 30 almuerzos + 30 domicilios cubiertos'
   }
 ];
 
@@ -113,6 +143,9 @@ export const DEFAULT_PROGRAM_CONFIG = {
   included_toppings_count: 5,
   included_crunches_count: 2,
   included_sauces_count: 1,
+  eligible_category_ids: [],
+  eligible_product_ids: [],
+  allow_hybrid_upgrade: true,
   tiers: MEAL_PLAN_TEMPLATES
 };
 
@@ -351,11 +384,18 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
   }
 }
 
-export function buildPlanPromoObject(plan) {
+export function buildPlanPromoObject(plan, programConfig = null) {
   if (!plan) return null;
-  const bowlValue = Number(plan.bowl_value) || 0;
+  const bowlValue = Number(plan.bowl_value) || Number(programConfig?.default_unit_value) || 0;
   const maxCovered = Number(plan.max_covered_unit_value) || bowlValue;
   const planMode = getPlanMode(plan);
+  const eligibleCategoryIds = Array.isArray(plan.eligible_category_ids) && plan.eligible_category_ids.length > 0
+    ? plan.eligible_category_ids
+    : (Array.isArray(programConfig?.eligible_category_ids) ? programConfig.eligible_category_ids : []);
+  const eligibleProductIds = Array.isArray(plan.eligible_product_ids) && plan.eligible_product_ids.length > 0
+    ? plan.eligible_product_ids
+    : (Array.isArray(programConfig?.eligible_product_ids) ? programConfig.eligible_product_ids : []);
+
   return {
     id: `meal-plan-${plan.id || plan.code}`,
     code: String(plan.code || 'PLAN-VIP').trim().toUpperCase(),
@@ -374,7 +414,125 @@ export function buildPlanPromoObject(plan) {
     default_coords: plan.default_coords || null,
     default_time: plan.default_time || '',
     includes_delivery: Boolean(plan.includes_delivery),
-    delivery_fee_override: plan.includes_delivery ? 0 : (Number(plan.delivery_fee) || 0)
+    delivery_fee_override: plan.includes_delivery ? 0 : (Number(plan.delivery_fee) || 0),
+    eligible_category_ids: eligibleCategoryIds,
+    eligible_product_ids: eligibleProductIds,
+    allow_hybrid_upgrade: programConfig?.allow_hybrid_upgrade !== false
+  };
+}
+
+export function isCartItemEligibleForCredit(item, promo = null) {
+  if (!item) return false;
+  if (item.is_plan_bowl || item.is_bento_del_dia || item.is_daily_special) return true;
+
+  const pid = String(item.productId || item.id || '');
+  const cid = String(item.categoryId || item.category_id || '');
+  const catIds = Array.isArray(promo?.eligible_category_ids) ? promo.eligible_category_ids : [];
+  const prodIds = Array.isArray(promo?.eligible_product_ids) ? promo.eligible_product_ids : [];
+
+  if (catIds.length > 0 || prodIds.length > 0) {
+    if (prodIds.includes(pid)) return true;
+    if (cid && catIds.includes(cid)) return true;
+    return false;
+  }
+
+  return (
+    pid === 'b0000d14-0000-4000-a000-000000000000' ||
+    pid === 'b0000b12-0000-4000-a000-000000000002' ||
+    /bowl|bento|arroz|mazorcada|poke/i.test(String(item.name || ''))
+  );
+}
+
+export function evaluateMealPlanCartDiscount(promo, cartItems = [], cartTotal = 0) {
+  const empty = {
+    discountAmount: 0,
+    coveredValue: Number(promo?.max_covered_unit_value) || Number(promo?.value) || 0,
+    qualifyingItemName: '',
+    itemBasePrice: 0,
+    itemUpgradeDiff: 0,
+    extrasAmount: 0,
+    otherItemsAmount: Number(cartTotal) || 0,
+    outOfPocketSubtotal: Number(cartTotal) || 0,
+    isHybrid: false,
+    hasEligibleItem: false
+  };
+
+  if (!promo?.is_meal_plan || !Array.isArray(cartItems) || cartItems.length === 0) {
+    return empty;
+  }
+
+  const eligibleItems = cartItems.filter(it => isCartItemEligibleForCredit(it, promo));
+  if (eligibleItems.length === 0) {
+    return empty;
+  }
+
+  // Elegir el plato elegible de mayor valor base para maximizar el beneficio del crédito
+  const qualifyingItem = eligibleItems.reduce((best, curr) => {
+    const bestBase = Number(best.base_plan_price) || Math.max(0, (Number(best.unitPrice) || Number(best.price) || 0) - (Number(best.extra_modifiers_price) || 0));
+    const currBase = Number(curr.base_plan_price) || Math.max(0, (Number(curr.unitPrice) || Number(curr.price) || 0) - (Number(curr.extra_modifiers_price) || 0));
+    return currBase > bestBase ? curr : best;
+  }, eligibleItems[0]);
+
+  const fullUnitPrice = Number(qualifyingItem.unitPrice) || Number(qualifyingItem.price) || 0;
+  const extraModsPrice = Number(qualifyingItem.extra_modifiers_price) || 0;
+  const itemBasePrice = Number(qualifyingItem.base_plan_price) || Math.max(0, fullUnitPrice - extraModsPrice);
+  const coveredValue = Number(promo.max_covered_unit_value) || Number(promo.value) || 0;
+  const discountAmount = Math.max(0, Math.min(itemBasePrice, coveredValue));
+  const itemUpgradeDiff = Math.max(0, itemBasePrice - discountAmount);
+  const extrasAmount = Math.max(0, fullUnitPrice - itemBasePrice);
+  const safeCartTotal = Number(cartTotal) || 0;
+  const otherItemsAmount = Math.max(0, safeCartTotal - fullUnitPrice);
+  const outOfPocketSubtotal = Math.max(0, safeCartTotal - discountAmount);
+
+  return {
+    discountAmount,
+    coveredValue,
+    qualifyingItemName: qualifyingItem.name || 'Plato del Plan',
+    itemBasePrice,
+    itemUpgradeDiff,
+    extrasAmount,
+    otherItemsAmount,
+    outOfPocketSubtotal,
+    isHybrid: discountAmount > 0 && outOfPocketSubtotal > 0,
+    hasEligibleItem: true
+  };
+}
+
+export function computePlanSavingsSummary(plan, usage = null, tiers = []) {
+  if (!plan) {
+    return {
+      costPerCredit: 0,
+      coveredValue: 0,
+      savingsPerCredit: 0,
+      cycleRedeemedValue: 0,
+      cycleNetSavings: 0,
+      projectedTotalSavings: 0
+    };
+  }
+
+  const tier = (tiers || []).find(t => t.id === plan.template_id) || null;
+  const totalCredits = Math.max(1, Number(plan.total_credits) || Number(tier?.total_credits) || 5);
+  const coveredValue = Number(plan.max_covered_unit_value) || Number(plan.bowl_value) || Number(tier?.bowl_value) || 0;
+  const planPrice = Number(plan.plan_price) || Number(tier?.plan_price) || 0;
+  const deliveryValuePerCredit = plan.includes_delivery ? (Number(tier?.delivery_fee) || 5000) : 0;
+  const costPerCredit = planPrice > 0 ? Math.round(planPrice / totalCredits) : 0;
+  const regularValuePerCredit = coveredValue + deliveryValuePerCredit;
+  const savingsPerCredit = costPerCredit > 0 ? Math.max(0, regularValuePerCredit - costPerCredit) : 0;
+
+  const ordersHistory = Array.isArray(usage?.ordersHistory) ? usage.ordersHistory : [];
+  const usedCredits = Number(usage?.usedCredits) || ordersHistory.length || 0;
+  const cycleRedeemedValue = ordersHistory.reduce((sum, ord) => sum + (Number(ord.discount_amount) || coveredValue), 0);
+  const cycleNetSavings = costPerCredit > 0
+    ? Math.max(0, (cycleRedeemedValue + (ordersHistory.length * deliveryValuePerCredit)) - (ordersHistory.length * costPerCredit))
+    : Math.max(0, usedCredits * savingsPerCredit);
+
+  return {
+    costPerCredit,
+    coveredValue,
+    savingsPerCredit,
+    cycleRedeemedValue,
+    cycleNetSavings,
+    projectedTotalSavings: savingsPerCredit * totalCredits
   };
 }
 
