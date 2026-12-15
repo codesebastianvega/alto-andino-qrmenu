@@ -357,7 +357,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
       } catch {}
     }
 
-    const bentoPrice = Number(activeDailyBento?.price) || 19000;
+    const bentoPrice = Number(activeDailyBento?.price) || Number(activePlan?.bowl_value) || Number(programConfig?.default_unit_value) || 0;
     const bentoForPlan = {
       ...activeDailyBento,
       price: bentoPrice,
@@ -763,9 +763,9 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                         : 'border-stone-200 bg-white hover:bg-stone-50'
                     }`}
                   >
-                    <span className="text-xs font-black text-stone-900 block">🥣 Con Sopa / Fruta</span>
+                    <span className="text-xs font-black text-stone-900 block">🥣 Con Sopa / Entrada</span>
                     <span className="text-[10px] text-stone-500 leading-tight block mt-0.5">
-                      Sopita del día (16 oz) o Fruta fresca
+                      {programConfig?.soup_option_subtitle || 'Entrada o sopa según disponibilidad del día'}
                     </span>
                   </button>
 
@@ -778,9 +778,9 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                         : 'border-stone-200 bg-white hover:bg-stone-50'
                     }`}
                   >
-                    <span className="text-xs font-black text-stone-900 block">🥗 Sin Sopa (Solo Bowl)</span>
+                    <span className="text-xs font-black text-stone-900 block">🥗 Sin Sopa (Solo Plato)</span>
                     <span className="text-[10px] text-stone-500 leading-tight block mt-0.5">
-                      1 Base + Proteína + 5 Toppings
+                      1 Base + Proteína + {Number(programConfig?.included_toppings_count) || 5} Toppings
                     </span>
                   </button>
                 </div>
@@ -798,7 +798,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                   >
                     <span className="text-xs font-black text-stone-900 block">🥤 Con Bebida</span>
                     <span className="text-[10px] text-stone-500 leading-tight block mt-0.5">
-                      Jugo del Día (5 oz) o upgrade a Té Hatsu
+                      {programConfig?.drink_option_subtitle || 'Bebida de la casa o upgrade disponible'}
                     </span>
                   </button>
 

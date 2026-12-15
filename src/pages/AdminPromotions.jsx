@@ -1,5 +1,4 @@
 import React from 'react';
-import MealPlansAdminSection from '../components/admin/MealPlansAdminSection';
 import { useAdminPromotionsData } from '../hooks/promotions/useAdminPromotionsData';
 import PromotionsHeader from '../components/admin/promotions/PromotionsHeader';
 import PromotionsTemplatesBar from '../components/admin/promotions/PromotionsTemplatesBar';
@@ -35,13 +34,25 @@ export default function AdminPromotions() {
         }}
       />
 
-      {/* Planes & Tiqueteras Digitales BOKU Fit */}
-      <MealPlansAdminSection
-        brandId={p.activeBrandId}
-        brandSlug={p.activeBrand?.slug || p.brandFromContext?.slug || 'boku-bento'}
-        allProducts={p.allProducts}
-        currentLocation={p.locations?.find(l => l.is_main) || p.locations?.[0] || null}
-      />
+      {/* Acceso directo al nuevo módulo dedicado de Planes VIP & Fiados */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#11241C] to-stone-900 p-4 sm:p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-emerald-500/20 shadow-xs">
+        <div>
+          <span className="text-[10px] font-black uppercase tracking-wider text-emerald-300">
+            🎟️ Espacio Dedicado
+          </span>
+          <h3 className="text-base font-black mt-0.5">Planes VIP, Tiqueteras & Fiados con CRM</h3>
+          <p className="text-xs text-white/70 mt-0.5">
+            Ahora tiene su propia sección en el menú lateral para gestionar créditos, cuentas fiadas y clientes frecuentes sin mezclar con campañas.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { target: 'vip_plans' } }))}
+          className="px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs shrink-0 transition-all cursor-pointer"
+        >
+          Abrir Planes VIP & Fiados →
+        </button>
+      </div>
 
       {/* 1-Click Launch Templates (Rappi Ads Style) */}
       <PromotionsTemplatesBar onApplyTemplate={p.applyTemplate} />

@@ -172,6 +172,20 @@ export function getMealPlanProgramConfig(restaurantSettings) {
   };
 }
 
+export const PLAN_MODES = {
+  CREDITS: 'credits',
+  FIADO_TOPE: 'fiado_tope',
+  FIADO_MARGIN_FLOOR: 'fiado_margin_floor',
+};
+
+export function getPlanMode(plan = null) {
+  const mode = String(plan?.plan_mode || '').trim();
+  if (mode === PLAN_MODES.FIADO_TOPE || mode === PLAN_MODES.FIADO_MARGIN_FLOOR || mode === PLAN_MODES.CREDITS) {
+    return mode;
+  }
+  return PLAN_MODES.CREDITS;
+}
+
 export function getConfiguredMealPlans(restaurantSettings) {
   const concepts = Array.isArray(restaurantSettings?.brand_concepts)
     ? restaurantSettings.brand_concepts
@@ -180,18 +194,7 @@ export function getConfiguredMealPlans(restaurantSettings) {
   if (!configConcept) {
     return [];
   }
-  const savedPlans = Array.isArray(configConcept?.plans) ? configConcept.plans : [];
-
-  const hasErika = savedPlans.some(
-    p =>
-      normalizePhoneDigits(p.customer_phone) === '3125535583' ||
-      String(p.code || '').toUpperCase() === 'ERIKA-BOKU'
-  );
-
-  if (!hasErika && configConcept?.exclude_default_erika !== true) {
-    return [DEFAULT_ERIKA_PLAN, ...savedPlans];
-  }
-  return savedPlans;
+  return Array.isArray(configConcept?.plans) ? configConcept.plans : [];
 }
 
 export function findSubscriberPlan(plans = [], { code = '', phone = '', email = '' } = {}) {
@@ -350,17 +353,20 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
 
 export function buildPlanPromoObject(plan) {
   if (!plan) return null;
-  const bowlValue = Number(plan.bowl_value) || 17000;
+  const bowlValue = Number(plan.bowl_value) || 0;
+  const maxCovered = Number(plan.max_covered_unit_value) || bowlValue;
+  const planMode = getPlanMode(plan);
   return {
     id: `meal-plan-${plan.id || plan.code}`,
-    code: String(plan.code || 'PLAN-BOKU').trim().toUpperCase(),
-    name: `🎟️ Tiquetera ${plan.plan_label || 'Plan BOKU Fit'} (${plan.customer_name})`,
+    code: String(plan.code || 'PLAN-VIP').trim().toUpperCase(),
+    name: `🎟️ ${plan.plan_label || 'Plan VIP'} (${plan.customer_name})`,
     type: 'fixed_discount',
     value: bowlValue,
-    max_covered_unit_value: Math.max(bowlValue, 19000),
+    max_covered_unit_value: maxCovered,
     target: 'meal_plan_lunch',
     is_active: true,
     is_meal_plan: true,
+    plan_mode: planMode,
     plan_id: plan.id,
     customer_name: plan.customer_name,
     customer_phone: plan.customer_phone,
@@ -368,17 +374,12 @@ export function buildPlanPromoObject(plan) {
     default_coords: plan.default_coords || null,
     default_time: plan.default_time || '',
     includes_delivery: Boolean(plan.includes_delivery),
-    delivery_fee_override: plan.includes_delivery ? 0 : (Number(plan.delivery_fee) || 5000)
+    delivery_fee_override: plan.includes_delivery ? 0 : (Number(plan.delivery_fee) || 0)
   };
 }
 
 export function getPlanSoupMode(plan = null, programConfig = null) {
   if (plan?.soup_preference) return plan.soup_preference; // 'con_sopa' | 'sin_sopa' | 'flexible'
-  const nameLower = String(plan?.customer_name || '').toLowerCase();
-  const codeUpper = String(plan?.code || '').toUpperCase();
-  if (nameLower.includes('erika') || codeUpper.includes('ERIKA')) {
-    return 'sin_sopa';
-  }
   return programConfig?.default_soup_preference || 'flexible';
 }
 

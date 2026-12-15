@@ -406,7 +406,7 @@ export default function CartModal({ open, onClose }) {
       const fullUnitPrice = Number(qualifyingItem.unitPrice) || Number(qualifyingItem.price) || 0;
       const extraModsPrice = Number(qualifyingItem.extra_modifiers_price) || 0;
       const baseUnitPrice = Number(qualifyingItem.base_plan_price) || Math.max(0, fullUnitPrice - extraModsPrice);
-      const maxCoveredUnit = Number(promo.max_covered_unit_value) || Math.max(Number(promo.value) || 17000, 19000);
+      const maxCoveredUnit = Number(promo.max_covered_unit_value) || Number(promo.value) || 0;
 
       return Math.max(0, Math.min(baseUnitPrice, maxCoveredUnit));
     }

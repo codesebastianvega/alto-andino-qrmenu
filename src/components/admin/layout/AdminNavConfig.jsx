@@ -163,6 +163,12 @@ export const Icons = {
       <circle cx="10" cy="18" r="2" fill="currentColor"/>
     </svg>
   ),
+  VipPlans: () => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/>
+      <path d="M13 5v2M13 17v2M13 11v2"/>
+    </svg>
+  ),
 };
 
 export const ADMIN_ROLES = ['admin', 'owner', 'superadmin', 'encargado'];
@@ -170,6 +176,7 @@ export const ADMIN_ROLES = ['admin', 'owner', 'superadmin', 'encargado'];
 export const ESTRATEGIA_ITEMS = [
   { id: 'analytics', label: 'Inteligencia', Icon: Icons.Strategy, roles: ADMIN_ROLES, feature: 'advanced_analytics' },
   { id: 'finance', label: 'Finanzas & Contabilidad', Icon: Icons.Finance, roles: ADMIN_ROLES },
+  { id: 'vip_plans', label: 'Planes VIP & Fiados', Icon: Icons.VipPlans, roles: ADMIN_ROLES },
   { id: 'live_menu', label: 'Carta & Opciones', Icon: Icons.LiveMenu, roles: ADMIN_ROLES },
   { id: 'promotions', label: 'Campañas & Descuentos', Icon: Icons.Promotions, roles: ADMIN_ROLES }
 ];

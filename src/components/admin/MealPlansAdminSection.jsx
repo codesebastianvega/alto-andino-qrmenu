@@ -6,6 +6,9 @@ import AddressInputWithMap from '../delivery/AddressInputWithMap';
 import {
   MEAL_PLAN_TEMPLATES,
   DEFAULT_PROGRAM_CONFIG,
+  PLAN_MODES,
+  getPlanMode,
+  normalizePhoneDigits,
   getConfiguredMealPlans,
   getMealPlanProgramConfig,
   fetchPlanUsage,
@@ -41,7 +44,11 @@ export default function MealPlansAdminSection({
   brandId,
   brandSlug = 'boku-bento',
   allProducts = [],
-  currentLocation = null
+  currentLocation = null,
+  crmByPhone = {},
+  modeFilter = 'all',
+  prefillCustomer = null,
+  onConsumePrefill = null
 }) {
   const [activeTab, setActiveTab] = useState('subscribers'); // 'subscribers' | 'config'
   const [plans, setPlans] = useState([]);
@@ -284,14 +291,19 @@ export default function MealPlansAdminSection({
     }
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = useCallback((prefill = null) => {
     const firstTier = activeTiers[1] || activeTiers[0] || MEAL_PLAN_TEMPLATES[0];
+    const cleanName = prefill?.name || '';
+    const suffix = String(programConfig?.code_suffix || 'VIP').toUpperCase();
+    const autoCode = cleanName
+      ? `${cleanName.trim().split(/\s+/)[0].replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)}-${suffix}`
+      : '';
     setEditingPlanId(null);
     setForm({
-      customer_name: '',
-      customer_phone: '',
-      customer_email: '',
-      code: '',
+      customer_name: cleanName,
+      customer_phone: prefill?.phone || '',
+      customer_email: prefill?.email || '',
+      code: autoCode,
       template_id: firstTier.id,
       total_credits: firstTier.total_credits,
       bowl_value: firstTier.bowl_value || programConfig.default_unit_value || 17000,
@@ -303,10 +315,20 @@ export default function MealPlansAdminSection({
       default_delivery_notes: '',
       default_coords: null,
       default_time: '12:30 PM',
-      dietary_notes: 'Incluye Sopa del Día o Fruta + 1 Base + 1 Proteína + 5 Toppings + Semillas + Salsa'
+      dietary_notes: programConfig.default_dietary_rules || ''
     });
     setShowModal(true);
-  };
+  }, [activeTiers, programConfig]);
+
+  useEffect(() => {
+    if (prefillCustomer) {
+      setActiveTab('subscribers');
+      openCreateModal(prefillCustomer);
+      if (typeof onConsumePrefill === 'function') {
+        onConsumePrefill();
+      }
+    }
+  }, [prefillCustomer, openCreateModal, onConsumePrefill]);
 
   const openEditModal = (plan) => {
     setEditingPlanId(plan.id || plan.code);
@@ -520,6 +542,11 @@ export default function MealPlansAdminSection({
     return plans.filter(p => p.default_coords?.lat && p.default_coords?.lng).length;
   }, [plans]);
 
+  const filteredPlans = useMemo(() => {
+    if (!modeFilter || modeFilter === 'all') return plans;
+    return plans.filter(p => getPlanMode(p) === modeFilter);
+  }, [plans, modeFilter]);
+
   return (
     <div className="mb-8 rounded-3xl bg-white border border-stone-200/90 shadow-sm overflow-hidden">
       {/* Cabecera Multi-Tenant con Selector de Pestañas (CRM Suscriptores vs Configurador del Add-on) */}
@@ -619,13 +646,26 @@ export default function MealPlansAdminSection({
       {/* PESTAÑA 1: TARJETAS CRM DE SUSCRIPTORES (CON JERARQUÍA VISUAL Y PIN GPS) */}
       {activeTab === 'subscribers' ? (
         <div className="p-5 sm:p-6 space-y-4 bg-stone-50/60">
-          {plans.length === 0 ? (
+          {filteredPlans.length === 0 ? (
             <div className="text-center py-10 text-stone-500 text-sm">
-              No tienes suscriptores activos todavía. Crea el primero con el botón <strong>+ Nuevo Suscriptor</strong>.
+              {plans.length === 0 ? (
+                <>No tienes suscriptores activos todavía. Crea el primero con el botón <strong>+ Nuevo Suscriptor</strong>.</>
+              ) : (
+                <>No hay miembros en esta modalidad todavía. Cambia el filtro o crea un nuevo plan.</>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {plans.map(plan => {
+              {filteredPlans.map(plan => {
+                const planMode = getPlanMode(plan);
+                const phone10 = normalizePhoneDigits(plan.customer_phone);
+                const crmMatch = phone10 ? crmByPhone[phone10] : null;
+                const modeBadge =
+                  planMode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                    ? { label: '💚 Fiado VIP Margen', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+                    : planMode === PLAN_MODES.FIADO_TOPE
+                    ? { label: '🤝 Fiado con Tope', cls: 'bg-amber-50 text-amber-800 border-amber-200' }
+                    : { label: '🎟️ Créditos', cls: 'bg-sky-50 text-sky-800 border-sky-200' };
                 const u = usageMap[plan.id || plan.code] || {
                   totalCredits: Number(plan.total_credits) || 5,
                   usedCredits: Number(plan.manual_used_adjustment) || 0,
@@ -655,7 +695,12 @@ export default function MealPlansAdminSection({
                 const currentTier = activeTiers.find(t => t.id === plan.template_id);
                 const isPaid = plan.payment_status !== 'pending';
 
-                return (
+                const filteredPlans = useMemo(() => {
+    if (!modeFilter || modeFilter === 'all') return plans;
+    return plans.filter(p => getPlanMode(p) === modeFilter);
+  }, [plans, modeFilter]);
+
+  return (
                   <div
                     key={plan.id || plan.code}
                     className="rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300/80 p-4 sm:p-5 shadow-xs transition-all grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"
@@ -673,6 +718,26 @@ export default function MealPlansAdminSection({
                           <span className="px-2 py-0.5 rounded-md bg-stone-900 text-emerald-300 font-mono text-[11px] font-black tracking-wide">
                             {plan.code}
                           </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${modeBadge.cls}`}>
+                            {modeBadge.label}
+                          </span>
+                          {crmMatch && (
+                            <div className="w-full flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 text-[10px] font-bold">
+                                CRM: {crmMatch.ordersCount || 0} pedidos
+                              </span>
+                              {Number(crmMatch.totalOwed) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-black">
+                                  Debe: {formatCOP(crmMatch.totalOwed)}
+                                </span>
+                              )}
+                              {Number(crmMatch.ltv) > 0 && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                  LTV: {formatCOP(crmMatch.ltv)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleTogglePaymentStatus(plan)}
