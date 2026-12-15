@@ -480,16 +480,20 @@ export default function MealPlansAdminSection({
   const openCreateTierModal = () => {
     setEditingTierId(null);
     setTierForm({
-      label: 'Plan Quincenal Ejecutivo (10 Almuerzos)',
-      short_label: 'Quincenal (10)',
+      label: '',
+      short_label: '',
       total_credits: 10,
       plan_price: 155000,
-      bowl_value: programConfig.default_unit_value || 17000,
+      bowl_value: 17000,
       validity_days: 20,
       includes_delivery: false,
-      delivery_fee: programConfig.default_delivery_fee || 5000,
-      badge: '10 Almuerzos ($15.500 c/u)',
-      description: programConfig.default_dietary_rules || 'Incluye plato fuerte + bebida'
+      delivery_fee: 5000,
+      coverage_type: 'categories', // 'categories' | 'diy'
+      eligible_category_ids: [],
+      linked_product_id: programConfig.linked_product_id || '',
+      included_toppings_count: programConfig.included_toppings_count ?? 5,
+      badge: '',
+      description: ''
     });
     setShowTierModal(true);
   };
@@ -505,6 +509,10 @@ export default function MealPlansAdminSection({
       validity_days: Number(tier.validity_days) || 15,
       includes_delivery: Boolean(tier.includes_delivery),
       delivery_fee: Number(tier.delivery_fee) || 0,
+      coverage_type: tier.coverage_type || 'categories',
+      eligible_category_ids: Array.isArray(tier.eligible_category_ids) ? tier.eligible_category_ids : [],
+      linked_product_id: tier.linked_product_id || programConfig.linked_product_id || '',
+      included_toppings_count: tier.included_toppings_count ?? programConfig.included_toppings_count ?? 5,
       badge: tier.badge || '',
       description: tier.description || ''
     });
@@ -520,14 +528,17 @@ export default function MealPlansAdminSection({
     const newTier = {
       id: editingTierId || `tier-${Date.now()}`,
       label: tierForm.label.trim(),
-      short_label: tierForm.short_label.trim() || tierForm.label.trim().slice(0, 18),
+      short_label: tierForm.short_label.trim() || tierForm.label.trim().slice(0, 22),
       total_credits: Number(tierForm.total_credits) || 5,
       plan_price: Number(tierForm.plan_price) || 0,
-      bowl_value: Number(tierForm.bowl_value) || 17000,
+      bowl_value: Number(tierForm.bowl_value) || 0,
       validity_days: Number(tierForm.validity_days) || 15,
       includes_delivery: Boolean(tierForm.includes_delivery),
-      delivery_fee: tierForm.includes_delivery ? 0 : (Number(tierForm.delivery_fee) || 5000),
-      included_category_id: tierForm.included_category_id || '',
+      delivery_fee: tierForm.includes_delivery ? 0 : (Number(tierForm.delivery_fee) || 0),
+      coverage_type: tierForm.coverage_type || 'categories',
+      eligible_category_ids: tierForm.coverage_type === 'diy' ? [] : (tierForm.eligible_category_ids || []),
+      linked_product_id: tierForm.coverage_type === 'diy' ? (tierForm.linked_product_id || '') : '',
+      included_toppings_count: tierForm.coverage_type === 'diy' ? (Number(tierForm.included_toppings_count) || 5) : 0,
       badge:
         tierForm.badge.trim() ||
         `${tierForm.total_credits} ${programConfig.credit_unit_plural || 'Créditos'}`,
@@ -941,16 +952,16 @@ export default function MealPlansAdminSection({
       ) : (
         /* PESTAÑA 2: CONFIGURADOR MULTI-NEGOCIO DEL ADD-ON Y CRUD DE PLANES/PRECIOS */
         <div className="p-5 sm:p-6 space-y-6 bg-stone-50/50">
-          {/* Bloque 1: Identidad del Programa y Reglas de Canje */}
+          {/* Bloque 1: SOLO Identidad Pública del Club (sin precios ni reglas que contradigan los planes) */}
           <form onSubmit={handleSaveProgramSettings} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs max-w-5xl">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="text-sm sm:text-base font-black text-stone-900 flex items-center gap-2">
                   <Settings className="w-4 h-4 text-emerald-600" />
-                  1. Identidad del Programa y Plato Base del Negocio
+                  1. Identidad Pública del Club
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Personaliza cómo ven tus clientes el programa de tiqueteras en el menú público y qué plato/DIY se abre al canjear.
+                  Solo el nombre y texto de presentación en tu menú. Las reglas de precio, categorías, envío y DIY se definen dentro de cada plan abajo.
                 </p>
               </div>
               <button
@@ -959,20 +970,20 @@ export default function MealPlansAdminSection({
                 className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{saving ? 'Guardando...' : 'Guardar Ajustes'}</span>
+                <span>{saving ? 'Guardando...' : 'Guardar Nombre'}</span>
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                  Título del Programa / Club
+                  Nombre del Club / Programa
                 </label>
                 <input
                   type="text"
                   value={programConfig.program_title || ''}
                   onChange={e => setProgramConfig(prev => ({ ...prev, program_title: e.target.value }))}
-                  placeholder="Ej: Planes & Tiqueteras Digitales (Club BOKU Fit)"
+                  placeholder="Ej: Club BOKU · Planes de Almuerzo"
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
                 />
               </div>
@@ -992,7 +1003,7 @@ export default function MealPlansAdminSection({
 
               <div className="sm:col-span-3">
                 <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                  Subtítulo / Descripción en el Menú Público
+                  Descripción en el Menú Público
                 </label>
                 <input
                   type="text"
@@ -1000,125 +1011,6 @@ export default function MealPlansAdminSection({
                   onChange={e => setProgramConfig(prev => ({ ...prev, program_subtitle: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                 />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                  Valor Base Cubierto por Crédito ($)
-                </label>
-                <input
-                  type="number"
-                  value={programConfig.default_unit_value || 17000}
-                  onChange={e => setProgramConfig(prev => ({ ...prev, default_unit_value: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
-                />
-              </div>
-
-              {/* Switch Opcional: Modalidad Arma tu Plato (DIY) libre */}
-              <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl bg-stone-50 border border-stone-200 px-3.5 py-2.5">
-                <div>
-                  <span className="text-xs font-black text-stone-800 block">
-                    ✨ Permitir también "Arma tu Plato (DIY)" con créditos
-                  </span>
-                  <span className="text-[11px] text-stone-500 block">
-                    Actívalo si tu carta tiene un armador libre (ej. Arma tu Bowl) para que tus suscriptores no se aburran.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={programConfig.allow_diy_product !== false}
-                  onChange={e => setProgramConfig(prev => ({ ...prev, allow_diy_product: e.target.checked }))}
-                  className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
-                />
-              </div>
-
-              {programConfig.allow_diy_product !== false && (
-                <>
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                      Plato / Armador DIY Vinculado
-                    </label>
-                    <select
-                      value={programConfig.linked_product_id || ''}
-                      onChange={e => setProgramConfig(prev => ({ ...prev, linked_product_id: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-stone-50"
-                    >
-                      {(allProducts || []).map(prod => (
-                        <option key={prod.id} value={prod.id}>
-                          {prod.config_options?.is_diy ? '✨ [DIY] ' : ''}
-                          {prod.name} ({formatCOP(prod.price)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                      Toppings Gratis Incluidos
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="12"
-                      value={programConfig.included_toppings_count ?? 5}
-                      onChange={e => setProgramConfig(prev => ({ ...prev, included_toppings_count: Number(e.target.value) }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
-                    />
-                  </div>
-                </>
-              )}
-
-              {/* Selector de Elegibilidad de Carta + Pago Híbrido */}
-              <div className="sm:col-span-3 pt-3 border-t border-stone-100 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-[11px] font-black uppercase text-stone-700">
-                      Categorías Elegibles para Canjear con Créditos
-                    </label>
-                    <p className="text-[11px] text-stone-500">
-                      Elige qué secciones de tu carta se pueden pedir usando 1 crédito. Si el plato vale más que el crédito, el cliente paga solo la diferencia (Pago Híbrido).
-                    </p>
-                  </div>
-                  {(programConfig.eligible_category_ids || []).length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setProgramConfig(prev => ({ ...prev, eligible_category_ids: [] }))}
-                      className="text-[11px] font-bold text-stone-500 hover:text-stone-900 underline cursor-pointer shrink-0"
-                    >
-                      Limpiar (aplicar a platos principales)
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {(categories || [])
-                    .filter(c => c && c.id && c.id !== 'especiales-del-dia')
-                    .map(cat => {
-                      const selectedIds = Array.isArray(programConfig.eligible_category_ids)
-                        ? programConfig.eligible_category_ids
-                        : [];
-                      const isSelected = selectedIds.includes(cat.id);
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => {
-                            const next = isSelected
-                              ? selectedIds.filter(id => id !== cat.id)
-                              : [...selectedIds, cat.id];
-                            setProgramConfig(prev => ({ ...prev, eligible_category_ids: next }));
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                            isSelected
-                              ? 'bg-emerald-700 text-white border-emerald-700 shadow-2xs'
-                              : 'bg-stone-50 text-stone-600 border-stone-200 hover:border-stone-400'
-                          }`}
-                        >
-                          {isSelected ? '✓ ' : ''}{cat.name}
-                        </button>
-                      );
-                    })}
-                </div>
               </div>
             </div>
           </form>
@@ -1542,24 +1434,142 @@ export default function MealPlansAdminSection({
                 </div>
               </div>
 
-              {/* Simulador en vivo de Ahorro Real del Cliente */}
+              {/* Regla de Cobertura PROPIA de este Plan (Categorías o Armador DIY) */}
+              <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
+                <label className="block text-[11px] font-black uppercase text-stone-600">
+                  ¿Qué cubre cada crédito de ESTE plan?
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTierForm(prev => ({ ...prev, coverage_type: 'categories' }))}
+                    className={`px-3 py-2 rounded-xl text-xs font-black border text-left cursor-pointer transition-colors ${
+                      (tierForm.coverage_type || 'categories') === 'categories'
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    🍽️ Categorías de la Carta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTierForm(prev => ({ ...prev, coverage_type: 'diy' }))}
+                    className={`px-3 py-2 rounded-xl text-xs font-black border text-left cursor-pointer transition-colors ${
+                      tierForm.coverage_type === 'diy'
+                        ? 'bg-stone-900 text-white border-stone-900'
+                        : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
+                    }`}
+                  >
+                    ✨ Arma tu Plato (DIY Libre)
+                  </button>
+                </div>
+
+                {tierForm.coverage_type === 'diy' ? (
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className="col-span-2">
+                      <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                        Plato DIY Vinculado
+                      </label>
+                      <select
+                        value={tierForm.linked_product_id || ''}
+                        onChange={e => setTierForm(prev => ({ ...prev, linked_product_id: e.target.value }))}
+                        className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                      >
+                        {(allProducts || []).map(prod => (
+                          <option key={prod.id} value={prod.id}>
+                            {prod.name} ({formatCOP(prod.price)})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-stone-500 mb-1">
+                        Toppings Gratis
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="12"
+                        value={tierForm.included_toppings_count ?? 5}
+                        onChange={e => setTierForm(prev => ({ ...prev, included_toppings_count: Number(e.target.value) }))}
+                        className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(categories || [])
+                      .filter(c => c && c.id && c.id !== 'especiales-del-dia')
+                      .map(cat => {
+                        const selectedIds = Array.isArray(tierForm.eligible_category_ids)
+                          ? tierForm.eligible_category_ids
+                          : [];
+                        const isSelected = selectedIds.includes(cat.id);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              const next = isSelected
+                                ? selectedIds.filter(id => id !== cat.id)
+                                : [...selectedIds, cat.id];
+                              setTierForm(prev => ({ ...prev, eligible_category_ids: next }));
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                              isSelected
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                            }`}
+                          >
+                            {isSelected ? '✓ ' : ''}{cat.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                )}
+              </div>
+
+              {/* Simulador y Validación Matemática en Vivo */}
               {(() => {
                 const creds = Math.max(1, Number(tierForm.total_credits) || 1);
                 const price = Number(tierForm.plan_price) || 0;
                 const covered = Number(tierForm.bowl_value) || 0;
                 const unitCost = Math.round(price / creds);
-                const regularTotal = creds * covered + (tierForm.includes_delivery ? creds * 5000 : 0);
-                const clientSavings = Math.max(0, regularTotal - price);
+                const deliveryValue = tierForm.includes_delivery ? 5000 : 0;
+                const regularPerCredit = covered + deliveryValue;
+                const regularTotal = creds * regularPerCredit;
+                const clientSavings = regularTotal - price;
+                const isBadMath = price > regularTotal && price > 0;
+
                 return (
-                  <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3 py-2 text-[11px] flex items-center justify-between gap-2">
-                    <span className="text-emerald-900 font-semibold">
-                      Precio/día: <strong>{formatCOP(unitCost)}</strong>
-                    </span>
-                    <span className="text-emerald-800 font-black">
-                      {clientSavings > 0
-                        ? `💚 Cliente ahorra ${formatCOP(clientSavings)} vs pedir diario`
-                        : 'Ajusta el precio para mostrar ahorro vs pedir diario'}
-                    </span>
+                  <div
+                    className={`rounded-xl border px-3 py-2.5 text-[11px] space-y-1 ${
+                      isBadMath
+                        ? 'bg-rose-50 border-rose-300 text-rose-900'
+                        : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        Cliente paga: <strong>{formatCOP(unitCost)}/crédito</strong>
+                      </span>
+                      <span className="font-semibold">
+                        Valor real: <strong>{formatCOP(regularPerCredit)}/crédito</strong>
+                      </span>
+                    </div>
+                    {isBadMath ? (
+                      <p className="font-black text-rose-700">
+                        ⚠️ Las cuentas no dan: estás cobrando {formatCOP(price - regularTotal)} MÁS caro que pedir suelto. Baja el precio del plan, sube el valor cubierto o incluye domicilio.
+                      </p>
+                    ) : clientSavings > 0 ? (
+                      <p className="font-black text-emerald-700">
+                        💚 Cuadra perfecto: el cliente ahorra {formatCOP(clientSavings)} en total ({formatCOP(regularPerCredit - unitCost)}/día) vs. pedir diario.
+                      </p>
+                    ) : (
+                      <p className="font-semibold text-stone-600">
+                        Sin ahorro frente a carta regular (mismo precio que pedir suelto).
+                      </p>
+                    )}
                   </div>
                 );
               })()}

@@ -386,20 +386,30 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
 
 export function buildPlanPromoObject(plan, programConfig = null) {
   if (!plan) return null;
-  const bowlValue = Number(plan.bowl_value) || Number(programConfig?.default_unit_value) || 0;
-  const maxCovered = Number(plan.max_covered_unit_value) || bowlValue;
+  const tiers = Array.isArray(programConfig?.tiers) ? programConfig.tiers : [];
+  const matchedTier = tiers.find(t => t.id === plan.template_id) || null;
+  const bowlValue = Number(matchedTier?.bowl_value) || Number(plan.bowl_value) || Number(programConfig?.default_unit_value) || 0;
+  const maxCovered = Number(matchedTier?.bowl_value) || Number(plan.max_covered_unit_value) || bowlValue;
   const planMode = getPlanMode(plan);
-  const eligibleCategoryIds = Array.isArray(plan.eligible_category_ids) && plan.eligible_category_ids.length > 0
-    ? plan.eligible_category_ids
-    : (Array.isArray(programConfig?.eligible_category_ids) ? programConfig.eligible_category_ids : []);
-  const eligibleProductIds = Array.isArray(plan.eligible_product_ids) && plan.eligible_product_ids.length > 0
-    ? plan.eligible_product_ids
-    : (Array.isArray(programConfig?.eligible_product_ids) ? programConfig.eligible_product_ids : []);
+
+  // Reglas propias del paquete (única fuente de verdad); fallback a plan/programa solo para legacy
+  const eligibleCategoryIds =
+    Array.isArray(matchedTier?.eligible_category_ids) && matchedTier.eligible_category_ids.length > 0
+      ? matchedTier.eligible_category_ids
+      : Array.isArray(plan.eligible_category_ids) && plan.eligible_category_ids.length > 0
+        ? plan.eligible_category_ids
+        : (Array.isArray(programConfig?.eligible_category_ids) ? programConfig.eligible_category_ids : []);
+  const eligibleProductIds =
+    Array.isArray(matchedTier?.eligible_product_ids) && matchedTier.eligible_product_ids.length > 0
+      ? matchedTier.eligible_product_ids
+      : Array.isArray(plan.eligible_product_ids) && plan.eligible_product_ids.length > 0
+        ? plan.eligible_product_ids
+        : (Array.isArray(programConfig?.eligible_product_ids) ? programConfig.eligible_product_ids : []);
 
   return {
     id: `meal-plan-${plan.id || plan.code}`,
     code: String(plan.code || 'PLAN-VIP').trim().toUpperCase(),
-    name: `🎟️ ${plan.plan_label || 'Plan VIP'} (${plan.customer_name})`,
+    name: `🎟️ ${matchedTier?.label || plan.plan_label || 'Plan VIP'} (${plan.customer_name})`,
     type: 'fixed_discount',
     value: bowlValue,
     max_covered_unit_value: maxCovered,
@@ -413,11 +423,13 @@ export function buildPlanPromoObject(plan, programConfig = null) {
     default_address: plan.default_address || '',
     default_coords: plan.default_coords || null,
     default_time: plan.default_time || '',
-    includes_delivery: Boolean(plan.includes_delivery),
-    delivery_fee_override: plan.includes_delivery ? 0 : (Number(plan.delivery_fee) || 0),
+    includes_delivery: matchedTier ? Boolean(matchedTier.includes_delivery) : Boolean(plan.includes_delivery),
+    delivery_fee_override: (matchedTier ? matchedTier.includes_delivery : plan.includes_delivery)
+      ? 0
+      : (Number(matchedTier?.delivery_fee ?? plan.delivery_fee) || 0),
     eligible_category_ids: eligibleCategoryIds,
     eligible_product_ids: eligibleProductIds,
-    allow_hybrid_upgrade: programConfig?.allow_hybrid_upgrade !== false
+    allow_hybrid_upgrade: true
   };
 }
 
