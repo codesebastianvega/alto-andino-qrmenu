@@ -434,9 +434,13 @@ export function useCRM() {
       if (dc.id) dbCustById.set(dc.id, dc);
     });
 
-    // Process orders to build customer profiles (excluding discarded test orders)
+    // Process orders to build customer profiles (excluding discarded & test cancelled orders)
     orders.forEach(order => {
       if (discardedSet.has(order.id)) return;
+      const cancelReasonLower = String(order.cancellation_reason || '').toLowerCase();
+      if (order.status === 'cancelled' && /(prueba|test|descartad)/i.test(cancelReasonLower)) {
+        return;
+      }
 
       const linkedCust = order.customer_id ? dbCustById.get(order.customer_id) : null;
       const rawPhone = order.customer_phone || linkedCust?.phone || '';
@@ -860,11 +864,59 @@ export function useCRM() {
     const lostCustomers = activeCustomers.filter(c => c.segment === 'perdido').length;
     const totalLTV = activeCustomers.reduce((sum, c) => sum + c.ltv, 0);
     const buyersCount = activeCustomers.filter(c => c.ordersCount >= 1).length;
+    const firstTimeCount = activeCustomers.filter(c => c.ordersCount === 1).length;
     const repeatCustomersCount = activeCustomers.filter(c => c.ordersCount >= 2).length;
+    const coolingCount = activeCustomers.filter(c => c.isCoolingDown).length;
     const repeatRatePct = buyersCount > 0 ? Math.round((repeatCustomersCount / buyersCount) * 100) : 0;
     const toReactivateCount = activeCustomers.filter(c => c.needsActionToday).length;
     const totalFiadoDebt = activeCustomers.reduce((sum, c) => sum + Number(c.pendingDebt || 0), 0);
     const fiadoCustomersCount = activeCustomers.filter(c => Number(c.pendingDebt || 0) > 0).length;
+
+    // Concentración Top 5 clientes
+    const sortedByLtv = [...activeCustomers].sort((a, b) => (b.ltv || 0) - (a.ltv || 0));
+    const top5Revenue = sortedByLtv.slice(0, 5).reduce((s, c) => s + Number(c.ltv || 0), 0);
+    const top5SharePct = totalLTV > 0 ? Math.round((top5Revenue / totalLTV) * 100) : 0;
+
+    // Patrón real de días y hora pico de pedidos entregados (para saber cuándo escribir)
+    const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    const dayCounts = [0, 0, 0, 0, 0, 0, 0];
+    const hourCounts = {};
+    let realCancelledRevenue = 0;
+    let realCancelledCount = 0;
+
+    (orders || []).forEach(o => {
+      if (discardedSet.has(o.id)) return;
+      const cancelReasonLower = String(o.cancellation_reason || '').toLowerCase();
+      if (o.status === 'cancelled') {
+        if (!/(prueba|test|descartad)/i.test(cancelReasonLower)) {
+          realCancelledCount += 1;
+          realCancelledRevenue += Number(o.total_amount || 0);
+        }
+        return;
+      }
+      if (!o.created_at) return;
+      const d = new Date(o.created_at);
+      if (Number.isNaN(d.getTime())) return;
+      dayCounts[d.getDay()] += 1;
+      const hr = d.getHours();
+      hourCounts[hr] = (hourCounts[hr] || 0) + 1;
+    });
+
+    const topDays = dayCounts
+      .map((count, idx) => ({ day: dayNames[idx], count }))
+      .filter(x => x.count > 0)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 2)
+      .map(x => x.day);
+
+    const peakHourEntry = Object.entries(hourCounts).sort((a, b) => b[1] - a[1])[0];
+    const peakHourNum = peakHourEntry ? Number(peakHourEntry[0]) : 12;
+    const fmtHour = (h) => {
+      const normalized = ((h % 24) + 24) % 24;
+      const suffix = normalized >= 12 ? 'PM' : 'AM';
+      const h12 = normalized % 12 === 0 ? 12 : normalized % 12;
+      return `${h12}:00 ${suffix}`;
+    };
 
     return {
       totalCustomers,
@@ -875,13 +927,24 @@ export function useCRM() {
       totalLTV,
       avgLTV: totalCustomers > 0 ? totalLTV / totalCustomers : 0,
       buyersCount,
+      firstTimeCount,
       repeatCustomersCount,
+      coolingCount,
       repeatRatePct,
       toReactivateCount,
       totalFiadoDebt,
-      fiadoCustomersCount
+      fiadoCustomersCount,
+      top5Revenue,
+      top5SharePct,
+      realCancelledCount,
+      realCancelledRevenue,
+      peakPattern: {
+        topDaysLabel: topDays.length > 0 ? topDays.join(' y ') : 'Lun a Vie',
+        peakHourLabel: fmtHour(peakHourNum),
+        writeBeforeLabel: fmtHour(Math.max(8, peakHourNum - 1)),
+      },
     };
-  }, [activeCustomers]);
+  }, [activeCustomers, orders, discardedSet]);
 
   return {
     customers: activeCustomers,

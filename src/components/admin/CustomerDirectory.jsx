@@ -199,12 +199,16 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       let matchesFilter = true;
       if (filterSegment === 'friccion') {
         matchesFilter = c.segment === 'friccion';
+      } else if (filterSegment === 'first_time') {
+        matchesFilter = c.ordersCount === 1;
       } else if (filterSegment === 'vip_freq') {
         matchesFilter = Boolean(c.vipPlan || c.isWhale || c.segment === 'vip' || c.segment === 'frecuente' || c.ordersCount >= 2);
+      } else if (filterSegment === 'vip_candidates') {
+        matchesFilter = !c.vipPlan && c.ordersCount >= 3;
       } else if (filterSegment === 'fiado') {
         matchesFilter = c.pendingDebt > 0;
       } else if (filterSegment === 'dormido') {
-        matchesFilter = c.segment === 'dormido' || c.segment === 'perdido';
+        matchesFilter = Boolean(c.isCoolingDown || c.segment === 'dormido' || c.segment === 'perdido');
       } else if (filterSegment !== 'all') {
         matchesFilter = c.segment === filterSegment;
       }
@@ -228,13 +232,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
     maximumFractionDigits: 0 
   }).format(val);
 
-  const sendDirectWhatsApp = (customer, e, forcedType = null) => {
-    if (e) e.stopPropagation();
-    const phone = (customer.phone || '').replace(/\D/g, '');
-    if (!phone) {
-      alert('Este cliente no tiene número de teléfono registrado.');
-      return;
-    }
+  const buildWhatsAppMessage = (customer, forcedType = null) => {
     const firstName = customer.name?.split(' ')[0] || 'Hola';
     const baseMenuUrl = `${window.location.origin}/${activeBrand?.slug || ''}`;
     const dish = customer.favoriteProduct && customer.favoriteProduct !== 'Sin preferencia'
@@ -247,6 +245,12 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
     if (forcedType === 'birthday' || (!forcedType && customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7)) {
       contactType = 'birthday';
       message = `¡Feliz cumpleaños ${firstName}! 🎂🎉 Todo el equipo de ${brandName} te desea un día increíble. Queremos celebrarlo contigo con un detalle especial en tu próximo pedido: ${baseMenuUrl}?src=cumpleanos 🍱✨`;
+    } else if (forcedType === 'vip_invite') {
+      contactType = 'vip_invite';
+      message = `Hola ${firstName}! ⭐ Vemos que ya llevas ${customer.ordersCount} pedidos con nosotros en ${brandName} y te encanta${dish}. Con nuestra Tiquetera Semanal te salen más económicos todos los días (y puedes ahorrar hasta 15%). ¿Te cuento cómo funciona? 🍱`;
+    } else if (forcedType === 'second_order') {
+      contactType = 'second_order';
+      message = `Hola ${firstName}! 👋 Gracias por probar${dish} hace ${customer.daysSinceLastVisit} días en ${brandName}. Hoy tenemos platos frescos listos para salir si te provoca repetir o probar el especial del día: ${baseMenuUrl}?src=segundacompra 🍱`;
     } else if (forcedType === 'fiado') {
       contactType = 'fiado';
       message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. Te compartimos tu resumen de cuenta al día de hoy: tienes un saldo pendiente de ${formatCurrency(customer.pendingDebt || 0)}. ¡Muchas gracias por tu apoyo! 🍱🤝`;
@@ -255,31 +259,51 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       const reasonDetail = customer.lastCancellationReason 
         ? ` por el inconveniente con tu pedido ("${customer.lastCancellationReason}")` 
         : ' por la cancelación de tu pedido';
-
-      message = `Hola ${firstName}! 👋 Te saludamos del equipo de ${brandName}.
-
-Queremos pedirte una sincera disculpa${reasonDetail}. Para nosotros tu experiencia es lo más importante y lamentamos mucho no haberte podido atender como mereces.
-
-Para compensarte y que no te quedes con las ganas de disfrutar${dish}, te dejamos un detalle especial en tu próximo pedido desde nuestro menú:
-${baseMenuUrl}?src=recuperacion
-
-¡Esperamos tener la oportunidad de atenderte pronto! 🍱✨`;
+      message = `Hola ${firstName}! 👋 Te saludamos del equipo de ${brandName}. Queremos pedirte una sincera disculpa${reasonDetail}. Para compensarte y que disfrutes${dish}, te dejamos un detalle especial en tu próximo pedido desde nuestra carta: ${baseMenuUrl}?src=recuperacion 🍱✨`;
     } else if (forcedType === 'reactivate' || customer.isCoolingDown) {
       contactType = 'reactivate';
-      message = `Hola ${firstName}! 👋 Hace ${customer.daysSinceLastVisit || ''} días no sabemos de ti en ${brandName} y ya extrañamos prepararte${dish} 😋. Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=reactivacion 🍱`;
+      message = `Hola ${firstName}! 👋 Hace ${customer.daysSinceLastVisit || ''} días no te preparamos${dish} en ${brandName} y ya te extrañamos 😋. Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=reactivacion 🍱`;
     } else if (customer.isWhale || customer.segment === 'vip') {
       contactType = 'vip';
       message = `Hola ${firstName}! ⭐ Como uno de nuestros clientes más especiales en ${brandName}, queríamos saludarte y agradecerte por tu preferencia constante. ¡Esperamos verte pronto! ${baseMenuUrl}?src=vip 🍱`;
     } else {
-      message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. ¿Qué tal estuvo tu experiencia con nosotros? Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=crm 🍱`;
+      message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=crm 🍱`;
     }
+    return { message, contactType };
+  };
 
+  const sendDirectWhatsApp = (customer, e, forcedType = null) => {
+    if (e) e.stopPropagation();
+    const phone = (customer.phone || '').replace(/\D/g, '');
+    if (!phone) {
+      alert('Este cliente no tiene número de teléfono registrado.');
+      return;
+    }
+    const { message, contactType } = buildWhatsAppMessage(customer, forcedType);
     if (logCustomerContact) logCustomerContact(customer.key, contactType);
     const url = `https://wa.me/57${phone.slice(-10)}?text=${encodeURIComponent(message)}`;
     window.open(url, '_blank');
   };
 
-  // Lista priorizada del Radar Diario ("A quién escribirle hoy")
+  const copyWhatsAppScript = (customer, forcedType = null) => {
+    const { message, contactType } = buildWhatsAppMessage(customer, forcedType);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(message);
+    }
+    if (logCustomerContact) logCustomerContact(customer.key, contactType);
+  };
+
+  // Candidatos a Plan VIP (3+ pedidos reales y todavía sin tiquetera/fiado VIP)
+  const vipCandidatesCount = useMemo(
+    () => sourceList.filter(c => !c.vipPlan && c.ordersCount >= 3).length,
+    [sourceList]
+  );
+  const activeVipPlansCount = useMemo(
+    () => sourceList.filter(c => Boolean(c.vipPlan)).length,
+    [sourceList]
+  );
+
+  // Lista priorizada del Radar Diario ("A quién escribirle hoy" con palabras listas)
   const radarItems = useMemo(() => {
     const items = [];
     sourceList.forEach(c => {
@@ -294,8 +318,9 @@ ${baseMenuUrl}?src=recuperacion
           type: 'birthday',
           badge: c.daysUntilBirthday === 0 ? '🎂 Cumple HOY' : `🎂 Cumple en ${c.daysUntilBirthday}d`,
           badgeCls: 'bg-amber-50 text-amber-900 border-amber-200',
-          reason: `Oportunidad de fidelización · Favorito: ${c.favoriteProduct || 'Sin registro'}`,
-          cta: '🎂 Felicitar por WhatsApp',
+          reason: `Fidelización · Favorito: ${c.favoriteProduct || 'Sin registro'}`,
+          preview: buildWhatsAppMessage(c, 'birthday').message,
+          cta: '🎂 Felicitar',
           contactedToday,
           contactedRecently,
         });
@@ -304,10 +329,11 @@ ${baseMenuUrl}?src=recuperacion
           customer: c,
           priority: 2,
           type: 'recovery',
-          badge: '🚨 Pedido Cancelado',
+          badge: '🚨 Cancelación real',
           badgeCls: 'bg-rose-50 text-rose-800 border-rose-200',
           reason: c.lastCancellationReason ? `Motivo: ${c.lastCancellationReason}` : 'Requiere disculpa y recuperación',
-          cta: '📲 Enviar disculpa',
+          preview: buildWhatsAppMessage(c, 'recovery').message,
+          cta: '📲 Disculpa',
           contactedToday,
           contactedRecently,
         });
@@ -321,18 +347,46 @@ ${baseMenuUrl}?src=recuperacion
             : `🕒 Inactivo (${c.daysSinceLastVisit}d)`,
           badgeCls: 'bg-orange-50 text-orange-800 border-orange-200',
           reason: `Lleva ${c.daysSinceLastVisit} días sin pedir · ${c.ordersCount} pedidos · Favorito: ${c.favoriteProduct || '—'}`,
-          cta: '📲 Reactivar por WhatsApp',
+          preview: buildWhatsAppMessage(c, 'reactivate').message,
+          cta: '📲 Reactivar',
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (!c.vipPlan && c.ordersCount >= 3) {
+        items.push({
+          customer: c,
+          priority: 4,
+          type: 'vip_invite',
+          badge: `⭐ Candidato Plan VIP (${c.ordersCount} ped.)`,
+          badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+          reason: `Ya gastó ${formatCurrency(c.ltv)} sin tiquetera · Favorito: ${c.favoriteProduct || '—'}`,
+          preview: buildWhatsAppMessage(c, 'vip_invite').message,
+          cta: '🎟️ Ofrecer VIP',
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (c.ordersCount === 1 && c.daysSinceLastVisit >= 4 && c.daysSinceLastVisit <= 18) {
+        items.push({
+          customer: c,
+          priority: 5,
+          type: 'second_order',
+          badge: `🌱 1ra Compra (${c.daysSinceLastVisit}d)`,
+          badgeCls: 'bg-blue-50 text-blue-800 border-blue-200',
+          reason: `Momento ideal para convertir a 2da compra · Probó: ${c.favoriteProduct || '—'}`,
+          preview: buildWhatsAppMessage(c, 'second_order').message,
+          cta: '🌱 Invitar 2da compra',
           contactedToday,
           contactedRecently,
         });
       } else if (c.pendingDebt > 0 && c.daysSinceLastVisit >= 7) {
         items.push({
           customer: c,
-          priority: 4,
+          priority: 6,
           type: 'fiado',
           badge: `🤝 Fiado ${formatCurrency(c.pendingDebt)}`,
           badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
           reason: `Saldo pendiente hace ${c.daysSinceLastVisit} días`,
+          preview: buildWhatsAppMessage(c, 'fiado').message,
           cta: '📲 Recordar saldo',
           contactedToday,
           contactedRecently,
@@ -344,7 +398,7 @@ ${baseMenuUrl}?src=recuperacion
       if (a.contactedRecently !== b.contactedRecently) return a.contactedRecently ? 1 : -1;
       return a.priority - b.priority || (b.customer.ltv || 0) - (a.customer.ltv || 0);
     });
-  }, [sourceList]);
+  }, [sourceList, activeBrand?.slug, brandName]);
 
   const handleCreateCustomerSubmit = async (e) => {
     e.preventDefault();
@@ -510,27 +564,134 @@ ${baseMenuUrl}?src=recuperacion
         </button>
       </div>
 
+      {/* ─── PANEL EJECUTIVO DE DECISIONES (EMBUDO DE RETENCIÓN + INSIGHTS AUTOMÁTICOS) ─── */}
+      {isStandalonePage && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Izquierda: Embudo de Retención Clickeable */}
+          <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200/90 p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-stone-900">
+                  Embudo de Retención de Clientes
+                </h3>
+                <p className="text-[11px] text-stone-500">
+                  Toca una etapa para filtrar tu base y actuar sobre ese grupo.
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black tabular-nums">
+                {stats.repeatRatePct || 0}% recompra
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                {
+                  id: 'first_time',
+                  emoji: '🌱',
+                  label: '1ra Compra',
+                  count: stats.firstTimeCount || 0,
+                  hint: 'Convertir a 2da',
+                  cls: 'bg-blue-50/70 border-blue-200 text-blue-950 hover:border-blue-400',
+                },
+                {
+                  id: 'vip_freq',
+                  emoji: '🔥',
+                  label: 'Recurrentes (2+)',
+                  count: stats.repeatCustomersCount || 0,
+                  hint: 'Sostienen ventas',
+                  cls: 'bg-emerald-50/70 border-emerald-200 text-emerald-950 hover:border-emerald-400',
+                },
+                {
+                  id: 'vip_candidates',
+                  emoji: '⭐',
+                  label: 'Candidatos VIP',
+                  count: vipCandidatesCount,
+                  hint: '3+ ped. sin plan',
+                  cls: 'bg-amber-50/70 border-amber-200 text-amber-950 hover:border-amber-400',
+                },
+                {
+                  id: 'dormido',
+                  emoji: '🧊',
+                  label: 'Enfriándose',
+                  count: stats.coolingCount || 0,
+                  hint: 'Superaron su ritmo',
+                  cls: 'bg-orange-50/70 border-orange-200 text-orange-950 hover:border-orange-400',
+                },
+              ].map(stage => (
+                <button
+                  key={stage.id}
+                  type="button"
+                  onClick={() => { setCrmTab('directory'); setFilterSegment(stage.id); }}
+                  className={`text-left p-3 rounded-2xl border transition-all cursor-pointer ${stage.cls}`}
+                >
+                  <span className="text-[10px] font-black uppercase block truncate">
+                    {stage.emoji} {stage.label}
+                  </span>
+                  <span className="text-xl font-black mt-1 block tabular-nums">{stage.count}</span>
+                  <span className="text-[10px] opacity-75 block truncate">{stage.hint}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Derecha: Resumen Analítico para Tomar Decisiones */}
+          <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200/90 p-5 space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-stone-900">
+              🧠 Diagnóstico Automático (Qué hacer hoy)
+            </h3>
+            <div className="space-y-2 text-xs text-stone-700">
+              <div className="rounded-xl bg-stone-50 border border-stone-200/70 px-3 py-2">
+                <strong className="text-stone-900">⏰ Mejor momento para escribir:</strong> Tus clientes piden más los{' '}
+                <strong>{stats.peakPattern?.topDaysLabel}</strong> cerca de las{' '}
+                <strong>{stats.peakPattern?.peakHourLabel}</strong>. Manda tus mensajes alrededor de las{' '}
+                <strong className="text-emerald-700">{stats.peakPattern?.writeBeforeLabel}</strong>.
+              </div>
+              <div className="rounded-xl bg-stone-50 border border-stone-200/70 px-3 py-2">
+                <strong className="text-stone-900">📊 Concentración Top 5:</strong> Tus 5 mejores clientes generan el{' '}
+                <strong>{stats.top5SharePct || 0}%</strong> de tus ventas ({formatCurrency(stats.top5Revenue || 0)}).
+                {activeVipPlansCount > 0 ? ` Tienes ${activeVipPlansCount} con Plan VIP activo.` : ''}
+              </div>
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2 flex items-center justify-between gap-2">
+                <span>
+                  <strong className="text-emerald-950">🎯 Oportunidades listas:</strong>{' '}
+                  {radarItems.filter(r => !r.contactedRecently).length} clientes con mensaje redactado listo para enviar hoy.
+                </span>
+                {crmTab !== 'radar' && (
+                  <button
+                    type="button"
+                    onClick={() => setCrmTab('radar')}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11px] shrink-0 cursor-pointer"
+                  >
+                    Abrir Radar →
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ─── VISTA 2: RADAR DIARIO ("A QUIÉN ESCRIBIRLE HOY") ─── */}
       {crmTab === 'radar' && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 text-xs text-stone-600">
-            💡 <strong>Radar Diario de Ventas:</strong> Aquí aparecen en orden de prioridad los clientes a los que más vale la pena escribirles hoy por WhatsApp (cumpleañeros, cancelados, frecuentes que superaron su ritmo normal de compra y fiados). Al tocar <strong>WhatsApp</strong>, se marca automáticamente como contactado hoy para no repetir mensajes.
+            💡 <strong>Oportunidades de Hoy (Palabras listas para vender):</strong> Ya filtramos automáticamente los pedidos de prueba. Aquí ves solo clientes reales priorizados con el mensaje exacto sugerido para copiar o enviar por WhatsApp en 1 clic. Si un caso es viejo o duplicado, usa <strong>Archivar</strong> para sacarlo de la lista.
           </div>
 
           <div className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden divide-y divide-stone-100">
             {radarItems.length === 0 ? (
               <div className="px-6 py-14 text-center text-stone-400 text-xs">
-                ¡Todo al día! No tienes clientes enfriándose ni alertas pendientes por contactar hoy 🎉
+                ¡Todo al día! No tienes oportunidades pendientes por contactar hoy 🎉
               </div>
             ) : (
               radarItems.map(item => (
                 <div
                   key={`${item.customer.key}_${item.type}`}
-                  className={`p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                  className={`p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
                     item.contactedRecently ? 'bg-stone-50/60 opacity-75' : 'hover:bg-stone-50/70'
                   }`}
                 >
-                  <div className="space-y-1 min-w-0 cursor-pointer" onClick={() => setSelectedCustomer(item.customer)}>
+                  <div className="space-y-1.5 min-w-0 flex-1 cursor-pointer" onClick={() => setSelectedCustomer(item.customer)}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-black text-stone-900 text-sm">{item.customer.name}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${item.badgeCls}`}>
@@ -548,14 +709,13 @@ ${baseMenuUrl}?src=recuperacion
                       )}
                     </div>
                     <p className="text-xs text-stone-500">{item.reason}</p>
-                    {item.customer.preferences && (
-                      <p className="text-[11px] text-emerald-800 font-semibold">
-                        🍽️ Preferencia: {item.customer.preferences}
-                      </p>
-                    )}
+                    {/* Vista previa del mensaje exacto sugerido */}
+                    <p className="text-[11px] text-stone-600 bg-stone-50 border border-stone-200/70 rounded-xl px-3 py-1.5 line-clamp-2 italic">
+                      “{item.preview}”
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={(e) => sendDirectWhatsApp(item.customer, e, item.type)}
@@ -565,14 +725,34 @@ ${baseMenuUrl}?src=recuperacion
                           : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
                       }`}
                     >
-                      {item.contactedToday ? 'Volver a escribir' : item.cta}
+                      {item.contactedToday ? 'Reenviar WA' : item.cta}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => copyWhatsAppScript(item.customer, item.type)}
+                      title="Copiar mensaje sugerido"
+                      className="px-2.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                    >
+                      📋 Copiar
                     </button>
                     <button
                       type="button"
                       onClick={() => setSelectedCustomer(item.customer)}
-                      className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                      className="px-2.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
                     >
                       Ficha
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`¿Archivar a "${item.customer.name}" (prueba o caso cerrado)?\n\nSaldrá del CRM activo y del Radar.`)) {
+                          toggleArchiveCustomer(item.customer.key);
+                        }
+                      }}
+                      title="Archivar (es prueba o caso cerrado)"
+                      className="p-2 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
