@@ -1873,7 +1873,7 @@ export default function AdminPlatforms() {
                   <input
                     type="number"
                     min="1"
-                    step="100"
+                    step="1"
                     required
                     value={reconcileAmount}
                     onChange={e => setReconcileAmount(e.target.value)}
