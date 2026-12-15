@@ -441,6 +441,12 @@ export function useFinance() {
           balances[l.accountId] += lAmount;
         }
       }
+
+      if (l.category === 'Arqueo de Caja (Sobrante)' && l.type === 'credit') {
+        if (balances[l.accountId] !== undefined) {
+          balances[l.accountId] += lAmount;
+        }
+      }
     });
 
     return applyFinancingToAccounts(rawAccounts.map(acc => ({

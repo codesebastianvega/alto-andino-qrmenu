@@ -40,6 +40,7 @@ export default function CashCountModal({
     100: 0,
     50: 0,
   });
+  const [note, setNote] = useState('');
 
   const handleQtyChange = (val, qtyStr) => {
     const qty = Math.max(0, parseInt(qtyStr) || 0);
@@ -282,31 +283,67 @@ export default function CashCountModal({
           </div>
 
           {/* Footer Actions */}
-          <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50 flex items-center justify-between gap-3 flex-shrink-0">
-            <div>
-              <span className="text-[10px] text-gray-400 font-bold uppercase block">Piezas contadas</span>
-              <span className="text-xs font-black text-gray-800">{totalPieces} en total</span>
-            </div>
+          <div className="p-4 sm:p-5 border-t border-gray-100 bg-gray-50 space-y-3 flex-shrink-0">
+            {difference !== 0 && (
+              <div
+                className={`rounded-2xl border p-3 text-xs space-y-2 ${
+                  difference > 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    : 'bg-rose-50 border-rose-200 text-rose-950'
+                }`}
+              >
+                <p className="font-bold">
+                  {difference > 0
+                    ? `📈 Sobrante de +${formatCOP(difference)}: la gaveta quedará en ${formatCOP(grandTotal)} y la diferencia entrará como "Arqueo de Caja (Sobrante)" en el Historial de Movimientos.`
+                    : `📉 Faltante de ${formatCOP(difference)}: la gaveta quedará en ${formatCOP(grandTotal)} y la diferencia se registrará como gasto en "Faltante / Fuga de Caja" y en el Historial.`}
+                </p>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={e => setNote(e.target.value)}
+                  placeholder="Nota opcional (ej: vueltas, domicilio en efectivo sin anotar...)"
+                  className="w-full px-3 py-1.5 rounded-xl bg-white border border-black/10 text-xs font-semibold text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </div>
+            )}
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold text-xs hover:bg-gray-100 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onApply) onApply(grandTotal, counts);
-                  onClose();
-                }}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition-colors cursor-pointer"
-              >
-                <span>Usar este Monto ({formatCOP(grandTotal)})</span>
-                <Check size={14} />
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-[10px] text-gray-400 font-bold uppercase block">Piezas contadas</span>
+                <span className="text-xs font-black text-gray-800">{totalPieces} en total</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 font-bold text-xs hover:bg-gray-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onApply) onApply(grandTotal, counts, note);
+                    setNote('');
+                    onClose();
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-white font-black text-xs shadow-md transition-colors cursor-pointer ${
+                    difference < 0
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
+                  }`}
+                >
+                  <span>
+                    {difference === 0
+                      ? `Confirmar Caja Cuadrada (${formatCOP(grandTotal)})`
+                      : difference > 0
+                      ? `Usar ${formatCOP(grandTotal)} (+${formatCOP(difference)} sobrante)`
+                      : `Usar ${formatCOP(grandTotal)} (${formatCOP(difference)} faltante)`}
+                  </span>
+                  <Check size={14} />
+                </button>
+              </div>
             </div>
           </div>
         </motion.div>

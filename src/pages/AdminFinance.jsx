@@ -62,6 +62,7 @@ export default function AdminFinance() {
     createAccount,
     editAccount,
     deleteAccount,
+    applyCashCountAdjustment,
     refreshAll
   } = useFinance();
   const { activeBrand } = useAuth();
@@ -948,8 +949,13 @@ export default function AdminFinance() {
         onClose={() => { setShowCashCountModal(false); setCashCountTargetAccount(null); }}
         accountName={cashCountTargetAccount?.name || 'Gaveta Física (Efectivo)'}
         currentBalance={Number(cashCountTargetAccount?.balance || 0)}
-        onApply={(countedTotal, pieces) => {
-          toast.success(`Total contado en ${cashCountTargetAccount?.name || 'gaveta'}: $ ${countedTotal.toLocaleString('es-CO')}`);
+        onApply={async (countedTotal, _pieces, note) => {
+          await applyCashCountAdjustment({
+            accountId: cashCountTargetAccount?.id || accounts[0]?.id,
+            countedTotal,
+            currentBalance: Number(cashCountTargetAccount?.balance || 0),
+            note,
+          });
         }}
       />
 

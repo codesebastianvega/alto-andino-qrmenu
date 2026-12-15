@@ -611,6 +611,96 @@ export function useFinanceActions({
     toast.success(`Bolsillo "${target.name}" eliminado`);
   }, [financialConfig, accounts, persistConfig]);
 
+  const applyCashCountAdjustment = useCallback(async ({
+    accountId,
+    countedTotal,
+    currentBalance,
+    note = ''
+  }) => {
+    if (!financialConfig) return;
+    const targetAccount = accounts.find(a => a.id === accountId) || accounts[0];
+    if (!targetAccount) return;
+
+    const counted = Math.max(0, Math.round(Number(countedTotal || 0)));
+    const expected = Math.round(Number(currentBalance ?? targetAccount.balance ?? 0));
+    const diff = counted - expected;
+
+    if (diff === 0) {
+      toast.success(`¡Caja cuadrada al peso en ${targetAccount.name}! ($ ${counted.toLocaleString('es-CO')})`);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const cleanNote = String(note || '').trim();
+    const noteSuffix = cleanNote ? ` · ${cleanNote}` : '';
+    const absDiff = Math.abs(diff);
+
+    const updatedAccounts = accounts.map(a =>
+      a.id === targetAccount.id ? { ...a, balance: counted } : a
+    );
+
+    let updatedExpenses = financialConfig.expenses || [];
+    let newLedgerEntry;
+
+    if (diff > 0) {
+      // Sobrante de caja -> Ingreso extra en Libro Mayor (useFinance.js suma 'Arqueo de Caja (Sobrante)')
+      newLedgerEntry = {
+        id: `leg_cash_surplus_${Date.now()}`,
+        timestamp: now,
+        type: 'credit',
+        amount: absDiff,
+        accountId: targetAccount.id,
+        accountName: targetAccount.name,
+        category: 'Arqueo de Caja (Sobrante)',
+        concept: `Sobrante en arqueo (${targetAccount.name}: sistema $${expected.toLocaleString('es-CO')} → contado $${counted.toLocaleString('es-CO')})${noteSuffix}`,
+        balanceAfter: counted
+      };
+    } else {
+      // Faltante / fuga de caja -> Entra a Gastos (useFinance.js descuenta el gasto del bolsillo, sin doble descuento) + rastro en Libro Mayor
+      const shortageExpense = {
+        id: `exp_cash_short_${Date.now()}`,
+        category: 'Faltante / Fuga de Caja',
+        amount: absDiff,
+        description: `Faltante en arqueo de efectivo (sistema $${expected.toLocaleString('es-CO')} → contado $${counted.toLocaleString('es-CO')})${noteSuffix}`,
+        beneficiary: 'Arqueo de Caja',
+        accountId: targetAccount.id,
+        accountName: targetAccount.name,
+        date: now,
+        isCashCountAdjustment: true
+      };
+      updatedExpenses = [shortageExpense, ...updatedExpenses];
+
+      newLedgerEntry = {
+        id: `leg_cash_short_${Date.now()}`,
+        timestamp: now,
+        type: 'debit',
+        amount: absDiff,
+        accountId: targetAccount.id,
+        accountName: targetAccount.name,
+        category: 'Arqueo de Caja (Faltante)',
+        concept: `Faltante / fuga en arqueo (${targetAccount.name}: sistema $${expected.toLocaleString('es-CO')} → contado $${counted.toLocaleString('es-CO')})${noteSuffix}`,
+        balanceAfter: counted
+      };
+    }
+
+    await persistConfig({
+      ...financialConfig,
+      accounts: updatedAccounts,
+      expenses: updatedExpenses,
+      ledger: [newLedgerEntry, ...(financialConfig.ledger || [])]
+    });
+
+    if (diff > 0) {
+      toast.success(
+        `Arqueo aplicado: sobrante de +$${absDiff.toLocaleString('es-CO')} registrado en el Historial. ${targetAccount.name} quedó en $${counted.toLocaleString('es-CO')}.`
+      );
+    } else {
+      toast.success(
+        `Arqueo aplicado: faltante de -$${absDiff.toLocaleString('es-CO')} registrado en Gastos y en el Historial. ${targetAccount.name} quedó en $${counted.toLocaleString('es-CO')}.`
+      );
+    }
+  }, [financialConfig, accounts, persistConfig]);
+
   return {
     setInitialBalance,
     recordExpense,
@@ -622,6 +712,7 @@ export function useFinanceActions({
     restoreReceivable,
     createAccount,
     editAccount,
-    deleteAccount
+    deleteAccount,
+    applyCashCountAdjustment
   };
 }
