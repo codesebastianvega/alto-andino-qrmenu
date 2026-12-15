@@ -80,6 +80,8 @@ export default function AdminProducts() {
       <ProductsTable
         filtered={p.filtered}
         recipes={p.recipes}
+        activePlatforms={p.activePlatforms}
+        onUpdatePlatformPrice={p.updateProductPlatformPrice}
         locationFilter={p.locationFilter}
         confirmDelete={p.confirmDelete}
         setConfirmDelete={p.setConfirmDelete}

@@ -11,6 +11,8 @@ import { useAdminModifierGroups } from '../useAdminModifierGroups';
 import { useAllergens } from '../useAllergens';
 import { useLocationOverrides } from '../useLocationOverrides';
 import { useRestaurantSettings } from '../useRestaurantSettings';
+import { supabase } from '../../config/supabase';
+import { getConfiguredPlatforms } from '../../utils/deliveryPlatforms';
 import { Eye, EyeOff, Clock, AlertTriangle } from 'lucide-react';
 
 export const STOCK_BADGE = {
@@ -98,6 +100,26 @@ export function useAdminProductsPageData() {
 
   const { settings } = useRestaurantSettings();
   const brandConceptOptions = normalizeBrandConcepts(settings?.brand_concepts || []);
+  const activePlatforms = getConfiguredPlatforms(settings).filter(p => p && p.is_active !== false);
+
+  const updateProductPlatformPrice = useCallback(async (product, platformId, newPriceRaw) => {
+    if (!product?.id || !platformId) return false;
+    const val = Math.max(0, Number(newPriceRaw) || 0);
+    const prevCfg = product.config_options && typeof product.config_options === 'object' ? product.config_options : {};
+    const prevMap = prevCfg.platform_prices && typeof prevCfg.platform_prices === 'object' ? { ...prevCfg.platform_prices } : {};
+    if (val > 0) prevMap[platformId] = val;
+    else delete prevMap[platformId];
+    const nextCfg = { ...prevCfg, platform_prices: prevMap };
+    const { error } = await supabase
+      .from('products')
+      .update({ config_options: nextCfg })
+      .eq('id', product.id);
+    if (!error) {
+      fetchProducts(activeLocationId);
+      return true;
+    }
+    return false;
+  }, [fetchProducts, activeLocationId]);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -327,6 +349,8 @@ export function useAdminProductsPageData() {
     setShowUnassigned,
     hasActiveFilters,
     brandConceptOptions,
+    activePlatforms,
+    updateProductPlatformPrice,
     filtered,
 
     // Reorder mode

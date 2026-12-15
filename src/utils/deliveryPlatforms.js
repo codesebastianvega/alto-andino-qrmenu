@@ -148,6 +148,95 @@ export function computeSuggestedPlatformPrice(directPrice = 0, effectiveRatePct 
   };
 }
 
+export function getProductPlatformPrice(product = {}, platform = {}) {
+  const directPrice = Math.max(0, Number(product?.price) || 0);
+  const cost = Math.max(0, Number(product?.cost) || 0);
+  const { effectiveRatePct } = computePlatformEffectiveRate(platform);
+  const suggested = computeSuggestedPlatformPrice(directPrice, effectiveRatePct, platform?.round_step || 500);
+
+  const customMap = product?.config_options?.platform_prices || {};
+  const overrideRaw = platform?.id ? Number(customMap[platform.id] || 0) : 0;
+  const isCustomOverride = overrideRaw > 0;
+  const publishedPrice = isCustomOverride ? overrideRaw : suggested.suggestedPrice;
+
+  const commissionAmount = Math.round(publishedPrice * (effectiveRatePct / 100));
+  const netReceived = Math.max(0, publishedPrice - commissionAmount);
+  const netProfit = netReceived - cost;
+  const netMarginPct = netReceived > 0 ? Number(((netProfit / netReceived) * 100).toFixed(1)) : 0;
+
+  return {
+    directPrice,
+    cost,
+    effectiveRatePct,
+    suggestedPrice: suggested.suggestedPrice,
+    publishedPrice,
+    isCustomOverride,
+    commissionAmount,
+    netReceived,
+    netProfit,
+    netMarginPct,
+  };
+}
+
+export function simulatePlatformCampaignDish(
+  product = {},
+  platform = {},
+  campaignDiscountPct = 0,
+  restaurantSharePct = 100
+) {
+  const base = getProductPlatformPrice(product, platform);
+  const discPct = Math.max(0, Math.min(90, Number(campaignDiscountPct) || 0));
+  const sharePct = Math.max(0, Math.min(100, Number(restaurantSharePct ?? 100)));
+  const rateFrac = base.effectiveRatePct / 100;
+  const shareFrac = sharePct / 100;
+
+  const clientPays = Math.round(base.publishedPrice * (1 - discPct / 100));
+  const totalDiscount = Math.max(0, base.publishedPrice - clientPays);
+  const restaurantDiscountCost = Math.round(totalDiscount * shareFrac);
+  const grossForRestaurant = Math.max(0, base.publishedPrice - restaurantDiscountCost);
+  const commissionAmount = Math.round(clientPays * rateFrac);
+  const netReceived = Math.max(0, grossForRestaurant - commissionAmount);
+  const netProfit = netReceived - base.cost;
+
+  // Máximo % de descuento seguro para no quedar en pérdida (netProfit >= 0)
+  let maxSafeDiscountPct = 0;
+  if (base.publishedPrice > 0 && base.cost > 0) {
+    const baseNet = base.publishedPrice * (1 - rateFrac);
+    const denom = base.publishedPrice * (shareFrac - rateFrac);
+    if (baseNet < base.cost) {
+      maxSafeDiscountPct = 0;
+    } else if (denom <= 0) {
+      maxSafeDiscountPct = 80;
+    } else {
+      const rawMax = ((baseNet - base.cost) / denom) * 100;
+      maxSafeDiscountPct = Math.max(0, Math.min(80, Math.floor(rawMax)));
+    }
+  }
+
+  let status = 'profitable'; // 'profitable' | 'acquisition' | 'loss' | 'no_cost'
+  if (base.cost <= 0) {
+    status = 'no_cost';
+  } else if (netProfit < 0) {
+    status = 'loss';
+  } else if (netProfit < 3500) {
+    status = 'acquisition';
+  }
+
+  return {
+    ...base,
+    campaignDiscountPct: discPct,
+    restaurantSharePct: sharePct,
+    clientPays,
+    totalDiscount,
+    restaurantDiscountCost,
+    commissionAmount,
+    netReceived,
+    netProfit,
+    maxSafeDiscountPct,
+    status,
+  };
+}
+
 export function getWeekdayLabel(dayId) {
   return WEEKDAYS_ES.find(d => d.id === Number(dayId))?.label || 'Lunes';
 }

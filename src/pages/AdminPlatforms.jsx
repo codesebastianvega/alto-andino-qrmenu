@@ -9,6 +9,7 @@ import {
   PLATFORM_PRESETS,
   computePlatformEffectiveRate,
   computeSuggestedPlatformPrice,
+  simulatePlatformCampaignDish,
   getPlatformScheduleSummary,
   getCurrentPlatformBatchWindow,
   loadDeliveryPlatforms,
@@ -28,6 +29,9 @@ import {
   X,
   ArrowRight,
   Sparkles,
+  Target,
+  Settings,
+  AlertTriangle,
 } from 'lucide-react';
 
 const DEFAULT_ACCOUNTS = [
@@ -65,10 +69,19 @@ export default function AdminPlatforms() {
   const effectiveBrand = activeBrand || brandFromContext;
   const brandId = effectiveBrand?.id || profile?.brand_id || localStorage.getItem('aa_active_brand_id');
 
+  const [activeTab, setActiveTab] = useState('platforms'); // 'platforms' | 'simulator'
   const [platforms, setPlatforms] = useState([]);
   const [financialAccounts, setFinancialAccounts] = useState(DEFAULT_ACCOUNTS);
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // Estado Simulador de Campañas
+  const [simPlatformId, setSimPlatformId] = useState('');
+  const [simDiscountPct, setSimDiscountPct] = useState(35);
+  const [simSharePct, setSimSharePct] = useState(100);
+  const [simCategoryId, setSimCategoryId] = useState('all');
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -78,16 +91,35 @@ export default function AdminPlatforms() {
     if (!brandId) return;
     setLoading(true);
     try {
-      const [loadedPlatforms, rsRes] = await Promise.all([
+      const [loadedPlatforms, rsRes, prodRes, catRes] = await Promise.all([
         loadDeliveryPlatforms(supabase, brandId),
         supabase
           .from('restaurant_settings')
           .select('brand_concepts')
           .eq('brand_id', brandId)
           .limit(1),
+        supabase
+          .from('products')
+          .select('id, name, price, cost, category_id, is_active, is_addon, config_options')
+          .eq('brand_id', brandId)
+          .order('price', { ascending: false }),
+        supabase
+          .from('categories')
+          .select('id, name')
+          .eq('brand_id', brandId)
+          .order('sort_order', { ascending: true }),
       ]);
 
       setPlatforms(loadedPlatforms);
+      if (loadedPlatforms.length > 0) {
+        setSimPlatformId(prev => prev || loadedPlatforms[0].id);
+      }
+      if (!prodRes.error && Array.isArray(prodRes.data)) {
+        setProducts(prodRes.data.filter(p => !p.is_addon && p.is_active !== false));
+      }
+      if (!catRes.error && Array.isArray(catRes.data)) {
+        setCategories(catRes.data);
+      }
 
       const concepts = rsRes?.data?.[0]?.brand_concepts;
       if (Array.isArray(concepts)) {
@@ -237,6 +269,62 @@ export default function AdminPlatforms() {
     };
   }, [activePlatforms]);
 
+  const handleUpdateProductPlatformPrice = async (product, platformId, newPriceRaw) => {
+    if (!product?.id || !platformId) return;
+    const val = Math.max(0, Number(newPriceRaw) || 0);
+    const prevCfg = product.config_options && typeof product.config_options === 'object' ? product.config_options : {};
+    const prevMap = prevCfg.platform_prices && typeof prevCfg.platform_prices === 'object' ? { ...prevCfg.platform_prices } : {};
+    if (val > 0) {
+      prevMap[platformId] = val;
+    } else {
+      delete prevMap[platformId];
+    }
+    const nextCfg = { ...prevCfg, platform_prices: prevMap };
+
+    setProducts(prev => prev.map(p => (p.id === product.id ? { ...p, config_options: nextCfg } : p)));
+    const { error } = await supabase
+      .from('products')
+      .update({ config_options: nextCfg })
+      .eq('id', product.id);
+    if (error) {
+      toast.error('No se pudo guardar el precio publicado en plataforma.');
+    }
+  };
+
+  const simPlatform = useMemo(
+    () => platforms.find(p => p.id === simPlatformId) || activePlatforms[0] || platforms[0] || null,
+    [platforms, activePlatforms, simPlatformId]
+  );
+
+  const simRows = useMemo(() => {
+    if (!simPlatform) return [];
+    const catById = {};
+    categories.forEach(c => {
+      if (c?.id) catById[c.id] = c.name;
+    });
+    return products
+      .filter(p => simCategoryId === 'all' || p.category_id === simCategoryId)
+      .map(p => ({
+        product: p,
+        categoryName: catById[p.category_id] || 'Sin categoría',
+        sim: simulatePlatformCampaignDish(p, simPlatform, simDiscountPct, simSharePct),
+      }));
+  }, [products, categories, simPlatform, simDiscountPct, simSharePct, simCategoryId]);
+
+  const simCounts = useMemo(() => {
+    let profitable = 0;
+    let acquisition = 0;
+    let loss = 0;
+    let noCost = 0;
+    simRows.forEach(r => {
+      if (r.sim.status === 'profitable') profitable += 1;
+      else if (r.sim.status === 'acquisition') acquisition += 1;
+      else if (r.sim.status === 'loss') loss += 1;
+      else noCost += 1;
+    });
+    return { profitable, acquisition, loss, noCost };
+  }, [simRows]);
+
   const formRatePreview = useMemo(() => computePlatformEffectiveRate(form), [form]);
   const formPriceExample = useMemo(
     () => computeSuggestedPlatformPrice(26000, formRatePreview.effectiveRatePct, form.round_step),
@@ -256,7 +344,34 @@ export default function AdminPlatforms() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex p-1 rounded-xl bg-stone-200/75 border border-stone-200">
+            <button
+              type="button"
+              onClick={() => setActiveTab('platforms')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'platforms'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>Plataformas ({platforms.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('simulator')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === 'simulator'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Target className="w-3.5 h-3.5 text-orange-600" />
+              <span>Simulador de Campañas</span>
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={fetchAll}
@@ -325,11 +440,275 @@ export default function AdminPlatforms() {
         </div>
       </div>
 
-      {/* Contenido Principal: Estado vacío con presets 1-clic o Lista de Plataformas */}
+      {/* Contenido Principal según pestaña */}
       {loading ? (
         <div className="rounded-3xl bg-white border border-stone-200 p-12 text-center text-xs text-stone-400">
           Cargando configuración de plataformas...
         </div>
+      ) : activeTab === 'simulator' ? (
+        !simPlatform ? (
+          <div className="rounded-3xl bg-white border border-stone-200 p-10 text-center space-y-3">
+            <p className="text-sm font-bold text-stone-700">
+              Primero configura al menos una plataforma (ej. Rappi) para simular campañas.
+            </p>
+            <button
+              type="button"
+              onClick={() => openCreateModal(PLATFORM_PRESETS[0])}
+              className="px-4 py-2.5 rounded-xl bg-stone-900 text-white font-black text-xs cursor-pointer"
+            >
+              + Configurar Rappi ahora
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Controles del Simulador Anti-Pérdida */}
+            <div className="rounded-3xl bg-white border border-stone-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-black text-stone-900 flex items-center gap-2">
+                    <Target className="w-4 h-4 text-orange-600" />
+                    Simulador Anti-Pérdida de Campañas y Descuentos
+                  </h2>
+                  <p className="text-xs text-stone-500">
+                    Verifica qué platos puedes meter en promos (ej. 35% OFF en Rappi) sin quedar en rojo.
+                  </p>
+                </div>
+
+                {/* Semáforo resumen */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-black">
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">
+                    🟢 {simCounts.profitable} Rentables
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
+                    🟡 {simCounts.acquisition} Adquisición
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700">
+                    🔴 {simCounts.loss} En Pérdida
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Plataforma
+                  </label>
+                  <select
+                    value={simPlatform.id}
+                    onChange={e => setSimPlatformId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-black text-stone-900"
+                  >
+                    {platforms.map(p => (
+                      <option key={p.id} value={p.id}>
+                        {p.emoji} {p.name} ({computePlatformEffectiveRate(p).effectiveRatePct}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Descuento Campaña (%)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min="0"
+                      max="80"
+                      value={simDiscountPct === 0 ? '' : simDiscountPct}
+                      onChange={e => setSimDiscountPct(Math.max(0, Math.min(80, Number(e.target.value) || 0)))}
+                      placeholder="0"
+                      className="w-20 px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-orange-600 text-center"
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {[0, 20, 30, 35].map(pct => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setSimDiscountPct(pct)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-black cursor-pointer transition-colors ${
+                            simDiscountPct === pct
+                              ? 'bg-stone-900 text-white'
+                              : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    ¿Quién asume el descuento?
+                  </label>
+                  <select
+                    value={simSharePct}
+                    onChange={e => setSimSharePct(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-900"
+                  >
+                    <option value={100}>100% Restaurante (Todo yo)</option>
+                    <option value={70}>70% Restaurante / 30% App</option>
+                    <option value={50}>50% / 50% (Co-financiada)</option>
+                    <option value={0}>0% (Asume 100% la App)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Filtrar Categoría
+                  </label>
+                  <select
+                    value={simCategoryId}
+                    onChange={e => setSimCategoryId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-900"
+                  >
+                    <option value="all">Todas las categorías ({products.length})</option>
+                    {categories.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Tabla del Simulador */}
+            <div className="rounded-3xl bg-white border border-stone-200 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-stone-50 border-b border-stone-200 text-[10px] font-black uppercase tracking-wider text-stone-500">
+                      <th className="py-3 px-4">Plato</th>
+                      <th className="py-3 px-3 text-right">Directo</th>
+                      <th className="py-3 px-3 text-right">Precio {simPlatform.name}</th>
+                      <th className="py-3 px-3 text-right">Con -{simDiscountPct}%</th>
+                      <th className="py-3 px-3 text-right">Comisión ({computePlatformEffectiveRate(simPlatform).effectiveRatePct}%)</th>
+                      <th className="py-3 px-3 text-right">Neto Recibes</th>
+                      <th className="py-3 px-3 text-right">Costo</th>
+                      <th className="py-3 px-3 text-right">Ganancia Real</th>
+                      <th className="py-3 px-4 text-right">Decisión / Tope Seguro</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {simRows.map(({ product, categoryName, sim }) => (
+                      <tr
+                        key={product.id}
+                        className={`transition-colors ${
+                          sim.status === 'loss' ? 'bg-rose-50/40 hover:bg-rose-50/70' : 'hover:bg-stone-50/70'
+                        }`}
+                      >
+                        <td className="py-2.5 px-4">
+                          <span className="font-bold text-stone-900 block">{product.name}</span>
+                          <span className="text-[10px] text-stone-400">{categoryName}</span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums text-stone-500">
+                          {formatCOP(sim.directPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <div className="inline-flex items-center gap-1 justify-end">
+                            <input
+                              type="number"
+                              step="500"
+                              min="0"
+                              defaultValue={sim.publishedPrice}
+                              key={`${product.id}-${simPlatform.id}-${sim.publishedPrice}`}
+                              onBlur={e => {
+                                const v = Number(e.target.value) || 0;
+                                if (v !== sim.publishedPrice) {
+                                  handleUpdateProductPlatformPrice(product, simPlatform.id, v);
+                                }
+                              }}
+                              title="Precio publicado en la app (editable — Enter o clic afuera para guardar)"
+                              className={`w-24 px-2 py-1 rounded-lg border text-right font-black text-xs tabular-nums ${
+                                sim.isCustomOverride
+                                  ? 'border-amber-400 bg-amber-50 text-amber-950'
+                                  : 'border-stone-200 bg-stone-50 text-stone-900'
+                              }`}
+                            />
+                            {sim.isCustomOverride && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateProductPlatformPrice(product, simPlatform.id, 0)}
+                                title={`Volver al sugerido (${formatCOP(sim.suggestedPrice)})`}
+                                className="text-[11px] font-black text-amber-700 hover:text-stone-900 cursor-pointer"
+                              >
+                                ↺
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums font-bold text-stone-800">
+                          {formatCOP(sim.clientPays)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums text-stone-500">
+                          -{formatCOP(sim.commissionAmount)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums font-black text-stone-900">
+                          {formatCOP(sim.netReceived)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums text-stone-600">
+                          {sim.cost > 0 ? formatCOP(sim.cost) : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          {sim.status === 'no_cost' ? (
+                            <span className="text-stone-400 text-[11px]">Sin costo</span>
+                          ) : (
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-md font-black ${
+                                sim.status === 'loss'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : sim.status === 'acquisition'
+                                    ? 'bg-amber-100 text-amber-900'
+                                    : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {sim.netProfit >= 0 ? '+' : ''}{formatCOP(sim.netProfit)}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          {sim.status === 'no_cost' ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-stone-400">
+                              <AlertTriangle className="w-3 h-3" /> Falta costo receta
+                            </span>
+                          ) : sim.status === 'loss' ? (
+                            <div className="text-right">
+                              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white font-black text-[10px]">
+                                🔴 PÉRDIDA
+                              </span>
+                              <span className="block text-[10px] font-bold text-rose-700 mt-0.5">
+                                Máx. seguro: {sim.maxSafeDiscountPct}% OFF
+                              </span>
+                            </div>
+                          ) : sim.status === 'acquisition' ? (
+                            <div className="text-right">
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-900 font-black text-[10px]">
+                                🟡 Adquisición
+                              </span>
+                              <span className="block text-[10px] text-stone-500 mt-0.5">
+                                Máx. seguro: {sim.maxSafeDiscountPct}% OFF
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="text-right">
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-black text-[10px]">
+                                🟢 Rentable
+                              </span>
+                              <span className="block text-[10px] text-stone-400 mt-0.5">
+                                Aguanta hasta {sim.maxSafeDiscountPct}% OFF
+                              </span>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )
       ) : platforms.length === 0 ? (
         <div className="rounded-3xl bg-white border border-stone-200 p-6 sm:p-8 space-y-5">
           <div className="max-w-xl">

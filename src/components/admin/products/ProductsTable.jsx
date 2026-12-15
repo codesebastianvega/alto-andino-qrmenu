@@ -2,10 +2,13 @@ import { TableContainer, Th, Badge } from '../ui';
 import { formatCOP } from '../../../utils/money';
 import AAImage from '../../ui/AAImage';
 import { STOCK_BADGE } from '../../../hooks/products/useAdminProductsPageData';
+import { computePlatformEffectiveRate, getProductPlatformPrice } from '../../../utils/deliveryPlatforms';
 
 export default function ProductsTable({
   filtered,
   recipes,
+  activePlatforms = [],
+  onUpdatePlatformPrice = null,
   locationFilter,
   confirmDelete,
   setConfirmDelete,
@@ -29,6 +32,11 @@ export default function ProductsTable({
               <Th>Producto</Th>
               <Th>Categoría</Th>
               <Th>Precio / Margen</Th>
+              {activePlatforms.map(plat => (
+                <Th key={plat.id}>
+                  {plat.emoji || '🛵'} {plat.name} ({computePlatformEffectiveRate(plat).effectiveRatePct}%)
+                </Th>
+              ))}
               <Th>Stock</Th>
               <Th>Estado</Th>
               <Th>Receta</Th>
@@ -48,7 +56,7 @@ export default function ProductsTable({
               // Inline delete confirmation row
               if (isDelConf) return (
                 <tr key={product.id}>
-                  <td colSpan={locationFilter !== 'all' ? 11 : 10} className="px-5 py-3 bg-red-50">
+                  <td colSpan={(locationFilter !== 'all' ? 11 : 10) + activePlatforms.length} className="px-5 py-3 bg-red-50">
                     <div className="flex items-center justify-between">
                       <p className="text-sm font-medium text-red-700">
                         ¿Eliminar <strong>"{product.name}"</strong>? Esta acción no se puede deshacer.
@@ -142,6 +150,57 @@ export default function ProductsTable({
                       );
                     })()}
                   </td>
+
+                  {/* Columnas dinámicas de Plataformas (Precio sugerido / publicado editable) */}
+                  {activePlatforms.map(plat => {
+                    const info = getProductPlatformPrice(product, plat);
+                    const hasCost = info.cost > 0;
+                    return (
+                      <td key={plat.id} className="px-4 py-3.5 whitespace-nowrap">
+                        <div className="flex flex-col gap-0.5">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="500"
+                              min="0"
+                              defaultValue={info.publishedPrice}
+                              key={`${product.id}-${plat.id}-${info.publishedPrice}`}
+                              onBlur={e => {
+                                const v = Number(e.target.value) || 0;
+                                if (v !== info.publishedPrice && typeof onUpdatePlatformPrice === 'function') {
+                                  onUpdatePlatformPrice(product, plat.id, v);
+                                }
+                              }}
+                              title={`Precio publicado en ${plat.name}. Sugerido para igualar tu ingreso directo: ${formatCOP(info.suggestedPrice)}`}
+                              className={`w-24 px-2 py-1 rounded-lg border text-right text-xs font-extrabold tabular-nums ${
+                                info.isCustomOverride
+                                  ? 'border-amber-400 bg-amber-50 text-amber-950'
+                                  : 'border-gray-200 bg-gray-50 text-gray-900 hover:border-gray-300'
+                              }`}
+                            />
+                            {info.isCustomOverride && typeof onUpdatePlatformPrice === 'function' && (
+                              <button
+                                type="button"
+                                onClick={() => onUpdatePlatformPrice(product, plat.id, 0)}
+                                title={`Volver al sugerido (${formatCOP(info.suggestedPrice)})`}
+                                className="text-[11px] font-black text-amber-700 hover:text-gray-900 cursor-pointer"
+                              >
+                                ↺
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-gray-500 tabular-nums">
+                            Neto <strong className="text-gray-700">{formatCOP(info.netReceived)}</strong>
+                            {hasCost && (
+                              <span className={`ml-1 font-extrabold ${info.netProfit <= 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                                ({info.netProfit >= 0 ? '+' : ''}{formatCOP(info.netProfit)})
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    );
+                  })}
 
                   {/* Stock */}
                   <td className="px-5 py-3.5 whitespace-nowrap">
