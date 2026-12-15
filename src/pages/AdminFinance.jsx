@@ -726,90 +726,139 @@ export default function AdminFinance() {
         </div>
       )}
 
-      {/* ─── PILAR 2: OPERACIÓN & RESULTADOS (Sub-pestañas limpias) ──────────── */}
-      {activePillar === 'operations' && (
-        <div className="space-y-4">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-stone-100 border border-stone-200">
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('income')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                opsSubTab === 'income' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Ingresos y Ventas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('expenses')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                opsSubTab === 'expenses' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
-              }`}
-            >
-              <ArrowDownRight className="w-3.5 h-3.5 text-rose-600" />
-              <span>Gastos &amp; Egresos ({periodFilteredData.filteredExpenses.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('pnl')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                opsSubTab === 'pnl' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
-              }`}
-            >
-              <BarChart3 className="w-3.5 h-3.5 text-teal-600" />
-              <span>Ganancias y Pérdidas</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('ledger')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
-                opsSubTab === 'ledger' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5 text-stone-500" />
-              <span>Libro Mayor ({periodFilteredData.filteredLedger.length})</span>
-            </button>
+      {/* ─── PILAR 2: VENTAS, GASTOS Y GANANCIAS (4 Cards KPI clicables) ────── */}
+      {activePillar === 'operations' && (() => {
+        const pendingSales = Math.max(0, periodFilteredData.grossSales - periodFilteredData.collectedSales);
+        const netRes = periodFilteredData.netProfit;
+        const opsCards = [
+          {
+            id: 'income',
+            title: 'Ingresos y Ventas',
+            icon: <TrendingUp className="w-4 h-4 text-emerald-600" />,
+            value: `$ ${periodFilteredData.grossSales.toLocaleString('es-CO')}`,
+            valueCls: 'text-stone-900',
+            sub: `Cobrado: $${periodFilteredData.collectedSales.toLocaleString('es-CO')} · Pend: $${pendingSales.toLocaleString('es-CO')}`,
+            helper: 'Todo lo que vendiste en el período y cuánto ya entró.',
+          },
+          {
+            id: 'expenses',
+            title: 'Gastos y Egresos',
+            icon: <ArrowDownRight className="w-4 h-4 text-rose-600" />,
+            value: `-$ ${periodFilteredData.totalExpenses.toLocaleString('es-CO')}`,
+            valueCls: 'text-rose-700',
+            sub: `${periodFilteredData.filteredExpenses.length} egreso(s) asentados`,
+            helper: 'Compras, nómina, servicios y gastos de plataformas.',
+          },
+          {
+            id: 'pnl',
+            title: 'Ganancias y Pérdidas',
+            icon: <BarChart3 className="w-4 h-4 text-teal-600" />,
+            value: `${netRes < 0 ? '-' : ''}$ ${Math.abs(netRes).toLocaleString('es-CO')}`,
+            valueCls: netRes >= 0 ? 'text-emerald-700' : 'text-rose-700',
+            sub: netRes >= 0 ? 'Superávit de caja en el período' : 'Déficit de caja en el período',
+            helper: 'Resumen ejecutivo: dinero cobrado menos gastos.',
+          },
+          {
+            id: 'ledger',
+            title: 'Historial de Movimientos',
+            icon: <FileText className="w-4 h-4 text-stone-500" />,
+            value: `${periodFilteredData.filteredLedger.length} eventos`,
+            valueCls: 'text-stone-900',
+            sub: `Libro mayor · ${dateRange.label}`,
+            helper: 'Bitácora exacta de cada peso que entró o salió.',
+          },
+        ];
+
+        return (
+          <div className="space-y-5">
+            {/* 4 Cards KPI Clicables */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+              {opsCards.map(card => {
+                const isActive = opsSubTab === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    onClick={() => setOpsSubTab(card.id)}
+                    className={`text-left rounded-3xl p-4 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                      isActive
+                        ? 'bg-white border-stone-900 ring-2 ring-stone-900/10 shadow-sm'
+                        : 'bg-white/80 border-stone-200/90 hover:border-stone-400 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-stone-600 inline-flex items-center gap-1.5">
+                        {card.icon}
+                        {card.title}
+                      </span>
+                      {isActive && (
+                        <span className="px-2 py-0.5 rounded-full bg-stone-900 text-white text-[9px] font-black uppercase">
+                          Viendo
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <p className={`text-xl font-black tabular-nums ${card.valueCls}`}>
+                        {card.value}
+                      </p>
+                      <p className="text-[11px] font-bold text-stone-600 mt-0.5 truncate">
+                        {card.sub}
+                      </p>
+                    </div>
+
+                    <p className="text-[10px] text-stone-400 leading-snug border-t border-stone-100 pt-2">
+                      {card.helper}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {opsSubTab === 'income' && (
+              <FinanceIncomeTab
+                orders={periodFilteredData.validOrders.filter(o => !discardedOrderIds.has(o.id))}
+                periodLabel={dateRange.label}
+              />
+            )}
+
+            {opsSubTab === 'expenses' && (
+              <FinanceExpensesTab
+                expenses={periodFilteredData.filteredExpenses || expenses}
+                accounts={accounts}
+                onOpenExpenseModal={() => setShowExpenseModal(true)}
+                onEditExpense={expense => {
+                  if (expense.source === 'financing') { toast.error('Este movimiento pertenece al historial de préstamos y abonos. Consúltalo en Préstamos & Aportes.'); return; }
+                  setSelectedEditExpense(expense);
+                }}
+                periodLabel={dateRange.label}
+              />
+            )}
+
+            {opsSubTab === 'pnl' && (
+              <FinanceProfitLossTab
+                metrics={{
+                  ...metrics,
+                  grossSalesMonth: periodFilteredData.grossSales,
+                  collectedSalesMonth: periodFilteredData.collectedSales,
+                  totalExpensesMonth: periodFilteredData.totalExpenses,
+                  interestExpensesMonth: periodFilteredData.interestExpenses,
+                  netProfitMonth: periodFilteredData.netProfit
+                }}
+                expenses={periodFilteredData.filteredExpenses || []}
+                periodLabel={dateRange.label}
+              />
+            )}
+
+            {opsSubTab === 'ledger' && (
+              <FinanceLedgerTab
+                ledger={periodFilteredData.filteredLedger}
+                accounts={accounts}
+              />
+            )}
           </div>
-
-          {opsSubTab === 'income' && (
-            <FinanceIncomeTab
-              orders={periodFilteredData.validOrders.filter(o => !discardedOrderIds.has(o.id))}
-              periodLabel={dateRange.label}
-            />
-          )}
-
-          {opsSubTab === 'expenses' && (
-            <FinanceExpensesTab
-              expenses={periodFilteredData.filteredExpenses || expenses}
-              onOpenExpenseModal={() => setShowExpenseModal(true)}
-              onEditExpense={expense => {
-                if (expense.source === 'financing') { toast.error('Este movimiento pertenece al historial de préstamos y abonos. Consúltalo en Préstamos & Aportes.'); return; }
-                setSelectedEditExpense(expense);
-              }}
-              periodLabel={dateRange.label}
-            />
-          )}
-
-          {opsSubTab === 'pnl' && (
-            <FinanceProfitLossTab
-              metrics={{
-                ...metrics,
-                grossSalesMonth: periodFilteredData.grossSales,
-                collectedSalesMonth: periodFilteredData.collectedSales,
-                totalExpensesMonth: periodFilteredData.totalExpenses,
-                interestExpensesMonth: periodFilteredData.interestExpenses,
-                netProfitMonth: periodFilteredData.netProfit
-              }}
-              periodLabel={dateRange.label}
-            />
-          )}
-
-          {opsSubTab === 'ledger' && (
-            <FinanceLedgerTab ledger={periodFilteredData.filteredLedger} />
-          )}
-        </div>
-      )}
+        );
+      })()}
 
       {/* ─── PILAR 3: CARTERA POR COBRAR ─────────────────────────────────────── */}
       {activePillar === 'receivables' && (

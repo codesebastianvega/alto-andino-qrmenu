@@ -1,5 +1,5 @@
-import React from 'react';
-import { Plus, RefreshCw, Trash2, Pencil } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Plus, RefreshCw, Trash2, Pencil, Search } from 'lucide-react';
 
 export function FinanceReceivablesTab({
   receivableView,
@@ -169,70 +169,200 @@ export function FinanceReceivablesTab({
   );
 }
 
-export function FinanceExpensesTab({ expenses = [], onOpenExpenseModal, onEditExpense, periodLabel = 'este período' }) {
+export function FinanceExpensesTab({
+  expenses = [],
+  accounts = [],
+  onOpenExpenseModal,
+  onEditExpense,
+  periodLabel = 'este período',
+}) {
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedAccount, setSelectedAccount] = useState('all');
+
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map();
+    let grand = 0;
+    (expenses || []).forEach(e => {
+      const cat = e.category || 'Otros';
+      const amt = Number(e.amount || 0);
+      grand += amt;
+      map.set(cat, (map.get(cat) || 0) + amt);
+    });
+    const list = Array.from(map.entries())
+      .map(([name, total]) => ({
+        name,
+        total,
+        pct: grand > 0 ? Math.round((total / grand) * 100) : 0,
+      }))
+      .sort((a, b) => b.total - a.total);
+    return { list, grand };
+  }, [expenses]);
+
+  const filteredExpenses = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (expenses || []).filter(exp => {
+      if (selectedCategory !== 'all' && (exp.category || 'Otros') !== selectedCategory) return false;
+      if (selectedAccount !== 'all' && (exp.accountName || exp.paymentMethod || '') !== selectedAccount) return false;
+      if (!q) return true;
+      return `${exp.description || ''} ${exp.category || ''} ${exp.beneficiary || ''} ${exp.accountName || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [expenses, search, selectedCategory, selectedAccount]);
+
+  const accountNames = useMemo(() => {
+    const set = new Set((accounts || []).map(a => a.name).filter(Boolean));
+    (expenses || []).forEach(e => {
+      if (e.accountName) set.add(e.accountName);
+    });
+    return Array.from(set);
+  }, [accounts, expenses]);
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-black uppercase text-gray-700 tracking-wider">Historial de Salidas de Caja</h3>
+      <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+        <span>
+          💡 <strong>Gastos y Egresos ({periodLabel}):</strong> Controla en qué se va tu plata. Toca una categoría para filtrar; los ajustes de RappiAds/Apps aparecen marcados aparte.
+        </span>
         <button
+          type="button"
           onClick={onOpenExpenseModal}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-rose-600 text-white font-bold text-xs"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs cursor-pointer transition-colors"
         >
           <Plus size={14} /> Registrar Gasto
         </button>
       </div>
 
-      <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
+      {/* Desglose clickable por categoría */}
+      {categoryBreakdown.list.length > 0 && (
+        <div className="rounded-3xl bg-white border border-stone-200/90 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+              Distribución de Gastos por Categoría (clic para filtrar)
+            </span>
+            {selectedCategory !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategory('all')}
+                className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+              >
+                Ver todas las categorías
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {categoryBreakdown.list.slice(0, 8).map(cat => {
+              const isSelected = selectedCategory === cat.name;
+              return (
+                <button
+                  key={cat.name}
+                  type="button"
+                  onClick={() => setSelectedCategory(isSelected ? 'all' : cat.name)}
+                  className={`text-left rounded-2xl border p-3 transition-all cursor-pointer space-y-1.5 ${
+                    isSelected
+                      ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
+                      : 'bg-stone-50/70 border-stone-200/80 hover:border-stone-400'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs">
+                    <span className={`font-bold truncate ${isSelected ? 'text-white' : 'text-stone-700'}`}>{cat.name}</span>
+                    <span className={`text-[10px] font-black ${isSelected ? 'text-emerald-300' : 'text-stone-400'}`}>{cat.pct}%</span>
+                  </div>
+                  <p className={`text-sm font-black tabular-nums ${isSelected ? 'text-white' : 'text-rose-700'}`}>
+                    -$ {cat.total.toLocaleString('es-CO')}
+                  </p>
+                  <div className={`w-full h-1 rounded-full overflow-hidden ${isSelected ? 'bg-white/20' : 'bg-stone-200'}`}>
+                    <div
+                      className={`h-full rounded-full ${isSelected ? 'bg-emerald-400' : 'bg-rose-500'}`}
+                      style={{ width: `${Math.max(4, cat.pct)}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Tabla estilo Aluna con buscador y filtro de bolsillo */}
+      <div className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden">
+        <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar gasto, proveedor o categoría..."
+              className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+            />
+          </div>
+          <select
+            value={selectedAccount}
+            onChange={e => setSelectedAccount(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-bold text-stone-700"
+          >
+            <option value="all">Todos los bolsillos ({filteredExpenses.length})</option>
+            {accountNames.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 text-[10px] font-black uppercase tracking-wider">
-                <th className="px-5 py-3.5">Fecha</th>
-                <th className="px-5 py-3.5">Categoría</th>
-                <th className="px-5 py-3.5">Descripción</th>
-                <th className="px-5 py-3.5">Cuenta Origen</th>
-                <th className="px-5 py-3.5 text-right">Monto</th>
-                <th className="px-5 py-3.5 text-center">Acciones</th>
+              <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 text-[10px] font-black uppercase tracking-wider">
+                <th className="px-5 py-3">Fecha</th>
+                <th className="px-4 py-3">Categoría</th>
+                <th className="px-4 py-3">Descripción</th>
+                <th className="px-4 py-3">Bolsillo Origen</th>
+                <th className="px-4 py-3 text-right">Monto</th>
+                <th className="px-5 py-3 text-right">Acción</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100">
-              {expenses.length === 0 ? (
+            <tbody className="divide-y divide-stone-100">
+              {filteredExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-5 py-12 text-center text-gray-400 text-xs">
-                    No hay gastos registrados en este período (${periodLabel}). Haz clic en "Registrar Gasto" para asentar compras menores o pagos.
+                  <td colSpan="6" className="px-5 py-10 text-center text-stone-400 text-xs">
+                    No hay gastos registrados en {periodLabel} con este filtro.
                   </td>
                 </tr>
               ) : (
-                expenses.map(exp => (
-                  <tr key={exp.id} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="px-5 py-3.5 text-xs text-gray-600">
-                      {new Date(exp.date).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                filteredExpenses.map(exp => (
+                  <tr key={exp.id} className="hover:bg-stone-50/70 transition-colors">
+                    <td className="px-5 py-3 text-stone-600 whitespace-nowrap font-semibold">
+                      {new Date(exp.date || exp.created_at).toLocaleDateString('es-CO', { day: '2-digit', month: 'short' })}
                     </td>
-                    <td className="px-5 py-3.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-gray-100 text-gray-800">
-                        {exp.category}
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                        exp.isPlatformAdjustment
+                          ? 'bg-orange-50 text-orange-800 border border-orange-200'
+                          : 'bg-stone-100 text-stone-700'
+                      }`}>
+                        {exp.category || 'Otros'}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5">
-                      <span className="font-bold text-gray-900 text-xs block">{exp.description}</span>
-                      {exp.beneficiary && <span className="text-[10px] text-gray-400">Beneficiario: {exp.beneficiary}</span>}
+                    <td className="px-4 py-3">
+                      <span className="font-bold text-stone-900 block">{exp.description}</span>
+                      {exp.beneficiary && <span className="text-[10px] text-stone-400">Beneficiario: {exp.beneficiary}</span>}
                     </td>
-                    <td className="px-5 py-3.5 text-xs text-gray-700">
-                      {exp.accountName}
+                    <td className="px-4 py-3 text-stone-600 whitespace-nowrap">
+                      {exp.isPlatformAdjustment ? `🛵 ${exp.paymentMethod || 'Plataforma'} (Descontado)` : (exp.accountName || '—')}
                     </td>
-                    <td className="px-5 py-3.5 text-right font-black text-xs text-rose-600">
-                      - $ {Number(exp.amount).toLocaleString('es-CO')}
+                    <td className="px-4 py-3 text-right font-black text-rose-600 tabular-nums whitespace-nowrap">
+                      -$ {Number(exp.amount || 0).toLocaleString('es-CO')}
                     </td>
-                    <td className="px-5 py-3.5 text-center">
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
                       <button
                         type="button"
                         disabled={exp.source === 'financing'}
                         onClick={() => onEditExpense && onEditExpense(exp)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs transition-colors"
-                        title="Editar gasto, monto o cuenta"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        <Pencil size={13} className="text-gray-500" />
-                        {exp.source === 'financing' ? 'Ver en Préstamos' : 'Editar'}
+                        <Pencil size={12} />
+                        {exp.source === 'financing' ? 'Préstamos' : 'Editar'}
                       </button>
                     </td>
                   </tr>
@@ -246,96 +376,270 @@ export function FinanceExpensesTab({ expenses = [], onOpenExpenseModal, onEditEx
   );
 }
 
-export function FinanceProfitLossTab({ metrics, periodLabel = 'Este Mes' }) {
+export function FinanceProfitLossTab({ metrics, expenses = [], periodLabel = 'Este Mes' }) {
+  const gross = Number(metrics.grossSalesMonth || 0);
+  const collected = Number(metrics.collectedSalesMonth || 0);
+  const pendingFromSales = Math.max(0, gross - collected);
+  const totalExp = Number(metrics.totalExpensesMonth || 0);
+  const interestExp = Number(metrics.interestExpensesMonth || 0);
+  const platformExp = (expenses || [])
+    .filter(e => e.isPlatformAdjustment)
+    .reduce((s, e) => s + Number(e.amount || 0), 0);
+  const operationalExp = Math.max(0, totalExp - interestExp - platformExp);
+  const netResult = Number(metrics.netProfitMonth || 0);
+  const collectionPct = gross > 0 ? Math.round((collected / gross) * 100) : 0;
+
+  const topExpenseCats = useMemo(() => {
+    const map = new Map();
+    (expenses || []).forEach(e => {
+      const cat = e.category || 'Otros';
+      map.set(cat, (map.get(cat) || 0) + Number(e.amount || 0));
+    });
+    return Array.from(map.entries())
+      .map(([name, total]) => ({ name, total }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 3);
+  }, [expenses]);
+
   return (
-    <div className="bg-white p-6 rounded-3xl border border-gray-200/80 shadow-xs space-y-6 max-w-3xl mx-auto">
-      <div>
-        <span className="text-[10px] font-black tracking-widest uppercase text-emerald-600">Estado Financiero Dinámico</span>
-        <h3 className="text-xl font-black text-gray-900">Estado de Resultados (Pérdidas y Ganancias)</h3>
-        <p className="text-xs text-gray-500 mt-0.5">Calculado en tiempo real con ventas entregadas y gastos asentados.</p>
+    <div className="space-y-4">
+      <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 text-xs text-stone-600">
+        💡 <strong>Ganancias y Pérdidas ({periodLabel}):</strong> Foto real de si el negocio dejó plata o puso plata en este período. Excluye capital de préstamos y aportes de socios.
       </div>
 
-      <div className="space-y-3 pt-2">
-        <div className="flex items-center justify-between p-3.5 bg-gray-50 rounded-2xl">
-          <span className="text-xs font-bold text-gray-700">(+) Ventas Brutas Totales (${periodLabel})</span>
-          <span className="text-sm font-black text-gray-900">$ {metrics.grossSalesMonth.toLocaleString('es-CO')}</span>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* Izquierda (7 cols): Cascada clara paso a paso */}
+        <div className="lg:col-span-7 bg-white p-5 sm:p-6 rounded-3xl border border-stone-200/90 space-y-2.5">
+          <h3 className="text-sm font-black text-stone-900 mb-2">
+            Cascada de Resultados · {periodLabel}
+          </h3>
 
-        <div className="flex items-center justify-between p-3.5 bg-emerald-50/50 rounded-2xl border border-emerald-100">
-          <span className="text-xs font-bold text-emerald-900">(=) Ingresos Reales Cobrados (Caja & Bancos)</span>
-          <span className="text-sm font-black text-emerald-700">$ {metrics.collectedSalesMonth.toLocaleString('es-CO')}</span>
-        </div>
-
-        <div className="flex items-center justify-between p-3.5 bg-rose-50/50 rounded-2xl border border-rose-100">
-          <span className="text-xs font-bold text-rose-900">(-) Gastos Operativos Totales (${periodLabel})</span>
-          <span className="text-sm font-black text-rose-600">- $ {(metrics.totalExpensesMonth - (metrics.interestExpensesMonth || 0)).toLocaleString('es-CO')}</span>
-        </div>
-
-        {metrics.interestExpensesMonth > 0 && <div className="flex items-center justify-between rounded-2xl border border-amber-100 bg-amber-50 p-3.5"><span className="text-xs font-bold text-amber-900">(-) Intereses pagados de préstamos</span><span className="text-sm font-black text-amber-900">- $ {metrics.interestExpensesMonth.toLocaleString('es-CO')}</span></div>}
-
-        <div className="p-4 bg-gray-950 text-white rounded-3xl flex items-center justify-between shadow-md">
-          <div>
-            <span className="text-[10px] font-black uppercase text-emerald-400 block tracking-wider">Resultado de cobros y gastos</span>
-            <span className="text-xs text-gray-400">Cobros menos gastos e intereses. Excluye capital de préstamos y aportes.</span>
+          <div className="flex items-center justify-between p-3.5 bg-stone-50 rounded-2xl text-xs">
+            <span className="font-bold text-stone-700">(+) Ventas totales facturadas</span>
+            <span className="text-sm font-black text-stone-900 tabular-nums">$ {gross.toLocaleString('es-CO')}</span>
           </div>
-          <span className={`text-xl font-black ${metrics.netProfitMonth >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-            $ {metrics.netProfitMonth.toLocaleString('es-CO')}
-          </span>
+
+          {pendingFromSales > 0 && (
+            <div className="flex items-center justify-between p-3 bg-amber-50/60 rounded-2xl border border-amber-200/70 text-xs">
+              <span className="font-semibold text-amber-900">(-) Pendiente por cobrar de estas ventas (fiados/apps)</span>
+              <span className="font-black text-amber-800 tabular-nums">-$ {pendingFromSales.toLocaleString('es-CO')}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-200 text-xs">
+            <span className="font-black text-emerald-950">(=) Dinero real cobrado en el período</span>
+            <span className="text-sm font-black text-emerald-700 tabular-nums">$ {collected.toLocaleString('es-CO')}</span>
+          </div>
+
+          <div className="flex items-center justify-between p-3.5 bg-rose-50/50 rounded-2xl border border-rose-200/70 text-xs">
+            <span className="font-bold text-rose-900">(-) Gastos operativos (insumos, nómina, servicios)</span>
+            <span className="text-sm font-black text-rose-600 tabular-nums">-$ {operationalExp.toLocaleString('es-CO')}</span>
+          </div>
+
+          {platformExp > 0 && (
+            <div className="flex items-center justify-between p-3.5 bg-orange-50/70 rounded-2xl border border-orange-200 text-xs">
+              <span className="font-bold text-orange-950">(-) Ajustes / Ads descontados por Plataformas</span>
+              <span className="text-sm font-black text-orange-700 tabular-nums">-$ {platformExp.toLocaleString('es-CO')}</span>
+            </div>
+          )}
+
+          {interestExp > 0 && (
+            <div className="flex items-center justify-between p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-xs">
+              <span className="font-bold text-amber-900">(-) Intereses pagados de préstamos</span>
+              <span className="text-sm font-black text-amber-900 tabular-nums">-$ {interestExp.toLocaleString('es-CO')}</span>
+            </div>
+          )}
+
+          <div className="p-4 bg-stone-900 text-white rounded-2xl flex items-center justify-between gap-3 mt-2">
+            <div>
+              <span className="text-[10px] font-black uppercase text-emerald-400 block tracking-wider">
+                Resultado Real del Período
+              </span>
+              <span className="text-[11px] text-white/70">
+                {netResult >= 0
+                  ? 'Entró más dinero cobrado del que gastaste.'
+                  : `Salieron $${Math.abs(netResult).toLocaleString('es-CO')} más de lo cobrado${pendingFromSales > 0 ? ` (aún tienes $${pendingFromSales.toLocaleString('es-CO')} por cobrar)` : ''}.`}
+              </span>
+            </div>
+            <span className={`text-xl font-black tabular-nums shrink-0 ${netResult >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              {netResult < 0 ? '-' : ''}$ {Math.abs(netResult).toLocaleString('es-CO')}
+            </span>
+          </div>
+        </div>
+
+        {/* Derecha (5 cols): Termómetro de Salud del Período */}
+        <div className="lg:col-span-5 space-y-4">
+          <div className="bg-white p-5 rounded-3xl border border-stone-200/90 space-y-3">
+            <h4 className="text-xs font-black uppercase tracking-wider text-stone-500">
+              Termómetro de Salud · {periodLabel}
+            </h4>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-stone-700">Efectividad de recaudo</span>
+                <span className="font-black text-emerald-700 tabular-nums">{collectionPct}% cobrado</span>
+              </div>
+              <div className="w-full h-2 rounded-full bg-amber-100 overflow-hidden">
+                <div className="h-full bg-emerald-600 rounded-full" style={{ width: `${collectionPct}%` }} />
+              </div>
+              <p className="text-[10px] text-stone-400">
+                {100 - collectionPct}% de las ventas del período siguen en cartera/fiado.
+              </p>
+            </div>
+
+            {netResult < 0 && (
+              <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+                <p className="font-black">🎯 Para quedar en $0 este período:</p>
+                <p className="text-[11px] mt-0.5">
+                  Te faltan <strong>$ {Math.abs(netResult).toLocaleString('es-CO')}</strong> en recaudos (cobrando cartera pendiente o con nuevas ventas pagadas).
+                </p>
+              </div>
+            )}
+
+            {topExpenseCats.length > 0 && (
+              <div className="pt-2 border-t border-stone-100 space-y-2">
+                <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
+                  Top 3 gastos que más pesaron
+                </span>
+                {topExpenseCats.map((c, idx) => (
+                  <div key={c.name} className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-stone-700 truncate">
+                      {idx + 1}. {c.name}
+                    </span>
+                    <span className="font-black text-rose-600 tabular-nums">
+                      -$ {c.total.toLocaleString('es-CO')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-export function FinanceLedgerTab({ ledger = [] }) {
+export function FinanceLedgerTab({ ledger = [], accounts = [] }) {
+  const [search, setSearch] = useState('');
+  const [accountFilter, setAccountFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all'); // 'all' | 'credit' | 'debit'
+
+  const accountNames = useMemo(() => {
+    const set = new Set((accounts || []).map(a => a.name).filter(Boolean));
+    (ledger || []).forEach(l => {
+      if (l.accountName) set.add(l.accountName);
+    });
+    return Array.from(set);
+  }, [accounts, ledger]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (ledger || []).filter(entry => {
+      if (accountFilter !== 'all' && entry.accountName !== accountFilter) return false;
+      if (typeFilter !== 'all' && entry.type !== typeFilter) return false;
+      if (!q) return true;
+      return `${entry.concept || ''} ${entry.category || ''} ${entry.accountName || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [ledger, search, accountFilter, typeFilter]);
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-xs font-black uppercase text-gray-700 tracking-wider">Trazabilidad de Movimientos (Libro Diario Inmutable)</h3>
-        <span className="text-xs text-gray-500 font-mono">{ledger.length} eventos registrados</span>
+      <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+        <span>
+          💡 <strong>Historial de Movimientos (Libro Mayor):</strong> Registro cronológico de cada peso que entró o salió de tus bolsillos (ventas, abonos, conciliaciones de Rappi, transferencias y gastos).
+        </span>
+        <span className="font-mono text-[11px] font-bold text-stone-500">{filtered.length} de {ledger.length} eventos</span>
       </div>
 
-      <div className="bg-white rounded-3xl border border-gray-200/80 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden">
+        <div className="p-4 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Buscar por cliente, Rappi, gasto..."
+              className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={accountFilter}
+              onChange={e => setAccountFilter(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-bold text-stone-700"
+            >
+              <option value="all">Todos los bolsillos</option>
+              {accountNames.map(n => (
+                <option key={n} value={n}>{n}</option>
+              ))}
+            </select>
+
+            <div className="inline-flex p-0.5 rounded-xl bg-stone-100 border border-stone-200 text-[11px] font-black">
+              {[
+                { id: 'all', label: 'Todos' },
+                { id: 'credit', label: '+ Entradas' },
+                { id: 'debit', label: '- Salidas' },
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTypeFilter(t.id)}
+                  className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                    typeFilter === t.id ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-gray-50/80 border-b border-gray-200 text-gray-500 text-[10px] font-black uppercase tracking-wider">
-                <th className="px-5 py-3.5">Timestamp</th>
-                <th className="px-5 py-3.5">Cuenta</th>
-                <th className="px-5 py-3.5">Categoría</th>
-                <th className="px-5 py-3.5">Concepto</th>
-                <th className="px-5 py-3.5 text-right">Monto</th>
-                <th className="px-5 py-3.5 text-right">Saldo Tras Evento</th>
+              <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 text-[10px] font-black uppercase tracking-wider">
+                <th className="px-5 py-3">Fecha y Hora</th>
+                <th className="px-4 py-3">Bolsillo</th>
+                <th className="px-4 py-3">Categoría</th>
+                <th className="px-4 py-3">Concepto</th>
+                <th className="px-4 py-3 text-right">Monto</th>
+                <th className="px-5 py-3 text-right">Saldo Después</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-100 font-mono text-xs">
-              {ledger.length === 0 ? (
+            <tbody className="divide-y divide-stone-100">
+              {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="px-5 py-12 text-center text-gray-400 text-xs font-sans">
-                    El libro mayor está vacío. Registra tu balance de apertura o un gasto para ver el registro aquí.
+                  <td colSpan="6" className="px-5 py-10 text-center text-stone-400 text-xs">
+                    No hay movimientos registrados con este filtro.
                   </td>
                 </tr>
               ) : (
-                ledger.map(entry => (
-                  <tr key={entry.id} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="px-5 py-3 text-gray-500 text-[11px]">
-                      {new Date(entry.timestamp).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                filtered.map((entry, idx) => (
+                  <tr key={entry.id || idx} className="hover:bg-stone-50/70 transition-colors">
+                    <td className="px-5 py-3 text-stone-500 text-[11px] whitespace-nowrap font-mono">
+                      {new Date(entry.timestamp).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </td>
-                    <td className="px-5 py-3 font-sans font-bold text-gray-800">
+                    <td className="px-4 py-3 font-bold text-stone-800 whitespace-nowrap">
                       {entry.accountName}
                     </td>
-                    <td className="px-5 py-3 font-sans">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-stone-100 text-stone-700">
                         {entry.category}
                       </span>
                     </td>
-                    <td className="px-5 py-3 font-sans text-gray-700 text-xs truncate max-w-xs">
+                    <td className="px-4 py-3 text-stone-700 max-w-sm truncate">
                       {entry.concept}
                     </td>
-                    <td className={`px-5 py-3 text-right font-black ${entry.type === 'credit' ? 'text-emerald-600' : 'text-rose-600'}`}>
-                      {entry.type === 'credit' ? '+' : '-'} $ {Number(entry.amount).toLocaleString('es-CO')}
+                    <td className={`px-4 py-3 text-right font-black tabular-nums whitespace-nowrap ${entry.type === 'credit' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {entry.type === 'credit' ? '+' : '-'}$ {Math.abs(Number(entry.amount || 0)).toLocaleString('es-CO')}
                     </td>
-                    <td className="px-5 py-3 text-right text-gray-900 font-bold">
+                    <td className="px-5 py-3 text-right text-stone-900 font-bold tabular-nums whitespace-nowrap">
                       {entry.balanceAfter == null ? '—' : `$ ${Number(entry.balanceAfter).toLocaleString('es-CO')}`}
                     </td>
                   </tr>
