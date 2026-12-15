@@ -115,7 +115,7 @@ export default async function handler(req, res) {
         if (Number(p.price) > 0) {
           const { error: uErr } = await supabase
             .from('recipes')
-            .update({ suggested_price: Number(p.price) })
+            .update({ target_price: Number(p.price) })
             .eq('id', p.recipe_id);
           if (!uErr) synced++;
         }
@@ -326,13 +326,13 @@ export default async function handler(req, res) {
       if (savedRecipeId) {
         const { error } = await supabase
           .from('recipes')
-          .update({ name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { suggested_price: recipeSuggestedPrice } : {}) })
+          .update({ name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { target_price: recipeSuggestedPrice } : {}) })
           .eq('id', savedRecipeId);
         if (error) throw error;
       } else {
         const { data: insRec, error } = await supabase
           .from('recipes')
-          .insert({ brand_id: brandId, name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { suggested_price: recipeSuggestedPrice } : {}) })
+          .insert({ brand_id: brandId, name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { target_price: recipeSuggestedPrice } : {}) })
           .select('id')
           .single();
         if (error) throw error;
