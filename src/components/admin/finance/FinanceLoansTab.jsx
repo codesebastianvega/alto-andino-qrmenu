@@ -127,7 +127,7 @@ export default function FinanceLoansTab({
   const allLenders = useMemo(() => groupLoansByLender(loans), [loans]);
 
   // Lista visible según pestaña, filtro vencidos y buscador
-  const visibleLenders = useMemo(() => {
+  const visibleFilteredLoans = useMemo(() => {
     let base = categorized.activeLoans;
     if (subTab === 'active' && onlyOverdue) base = categorized.overdueLoans;
     else if (subTab === 'contributions') base = categorized.contributions;
@@ -142,8 +142,15 @@ export default function FinanceLoansTab({
             .includes(q)
         );
 
-    return groupLoansByLender(filtered);
+    return [...filtered].sort((a, b) =>
+      String(b.received_on || '').localeCompare(String(a.received_on || ''))
+    );
   }, [categorized, subTab, onlyOverdue, search]);
+
+  const visibleLenders = useMemo(
+    () => groupLoansByLender(visibleFilteredLoans),
+    [visibleFilteredLoans]
+  );
 
   const statusPill = status => {
     if (status === 'Vencido') return 'bg-rose-50 text-rose-800 border-rose-200';
@@ -335,7 +342,7 @@ export default function FinanceLoansTab({
         </div>
 
         {/* Estado vacío */}
-        {!loading && !error && visibleLenders.length === 0 ? (
+        {!loading && !error && visibleFilteredLoans.length === 0 ? (
           <div className="px-6 py-14 text-center space-y-2">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 text-stone-400 flex items-center justify-center mx-auto">
               <HandCoins size={22} />
@@ -354,6 +361,116 @@ export default function FinanceLoansTab({
                 ? 'Usa "+ Aporte de Socio" cuando tú o un socio inyecten capital al negocio sin obligación de devolverlo.'
                 : 'Cuando alguien preste dinero al negocio o pague una compra por ti, regístralo aquí para llevar el control exacto.'}
             </p>
+          </div>
+        ) : subTab === 'settled' ? (
+          /* ─── TABLA COMPACTA ALUNA PARA HISTORIAL DE LIQUIDADOS ─── */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 text-[10px] font-black uppercase tracking-wider">
+                  <th className="px-5 py-3">Acreedor</th>
+                  <th className="px-4 py-3">Recibido</th>
+                  <th className="px-4 py-3">Destino / Motivo</th>
+                  <th className="px-4 py-3 text-right">Capital</th>
+                  <th className="px-4 py-3 text-right">Intereses</th>
+                  <th className="px-4 py-3 text-right">Total Devuelto</th>
+                  <th className="px-5 py-3 text-right">Detalle</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {visibleFilteredLoans.map(loan => {
+                  const isExpanded = expandedPayments.has(loan.id);
+                  const totalReturned = Number(loan.principalPaid || loan.amount || 0) + Number(loan.interestPaid || 0);
+                  const lastPaidDate = loan.payments?.[0]?.paid_on;
+
+                  return (
+                    <React.Fragment key={loan.id}>
+                      <tr className="hover:bg-stone-50/70 transition-colors">
+                        <td className="px-5 py-3 whitespace-nowrap">
+                          <span className="font-black text-stone-900 block">{loan.lender}</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
+                            ✓ Saldado{lastPaidDate ? ` · ${dateLabel(lastPaidDate)}` : ''}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[11px] text-stone-500 whitespace-nowrap">
+                          {dateLabel(loan.received_on)}
+                        </td>
+                        <td className="px-4 py-3 max-w-xs">
+                          <span className="font-bold text-stone-800 block truncate">
+                            {loan.description || (loan.destination === 'pocket' ? `Entró a ${loan.account_name}` : `Compra directa (${loan.expense_category})`)}
+                          </span>
+                          <span className="text-[10px] text-stone-400 block truncate">
+                            {loan.destination === 'pocket'
+                              ? `🏦 ${loan.account_name || 'Bolsillo'}`
+                              : `🛒 ${loan.expense_category || 'Compra directa'}`}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right font-bold text-stone-700 tabular-nums whitespace-nowrap">
+                          {money(loan.amount)}
+                        </td>
+                        <td className="px-4 py-3 text-right text-stone-500 tabular-nums whitespace-nowrap">
+                          {money(loan.interestPaid || 0)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-black text-emerald-700 tabular-nums whitespace-nowrap">
+                          {money(totalReturned)}
+                        </td>
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => togglePayments(loan.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] cursor-pointer"
+                          >
+                            Abonos ({loan.payments.length})
+                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                          </button>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-stone-50/70">
+                          <td colSpan="7" className="px-5 py-3">
+                            <div className="space-y-2 max-w-2xl">
+                              <div className="flex items-center justify-between text-[11px] text-stone-500">
+                                <span className="font-black uppercase tracking-wider text-stone-400">
+                                  Abonos registrados ({loan.payments.length})
+                                </span>
+                                <ReceiptLink url={loan.receipt_url} />
+                              </div>
+                              {loan.payments.length === 0 ? (
+                                <p className="text-xs text-stone-400">Sin abonos detallados.</p>
+                              ) : (
+                                loan.payments.map(p => (
+                                  <div
+                                    key={p.id}
+                                    className="rounded-xl bg-white border border-stone-200/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-stone-800">{dateLabel(p.paid_on)}</span>
+                                      <span className="text-stone-500"> · Desde {p.account_name}</span>
+                                      <span className="text-stone-400">
+                                        {' '}
+                                        (Cap: {money(p.principal)} · Int: {money(p.interest)})
+                                      </span>
+                                      {p.notes && <span className="text-stone-600"> — {p.notes}</span>}
+                                    </div>
+                                    <div className="flex items-center gap-2.5">
+                                      <ReceiptLink url={p.receipt_url} />
+                                      <span className="font-black text-emerald-700 tabular-nums">
+                                        {money(Number(p.principal) + Number(p.interest))}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
