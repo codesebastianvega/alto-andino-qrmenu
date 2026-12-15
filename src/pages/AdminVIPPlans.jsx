@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
+import { supabase } from '../config/supabase';
 import {
   Ticket,
   Users,
@@ -28,7 +29,7 @@ import {
 
 export default function AdminVIPPlans() {
   const promoData = useAdminPromotionsData();
-  const { restaurantSettings, categories = [] } = useMenuData();
+  const { restaurantSettings, allCategories = [] } = useMenuData();
   const { customers, loading: crmLoading, refresh: refreshCRM } = useCRM();
 
   const [sectionTab, setSectionTab] = useState('plans'); // 'plans' | 'crm' | 'config'
@@ -37,6 +38,24 @@ export default function AdminVIPPlans() {
   const [crmSearch, setCrmSearch] = useState('');
   const [prefillCustomer, setPrefillCustomer] = useState(null);
   const [createTrigger, setCreateTrigger] = useState(0);
+  const [adminProducts, setAdminProducts] = useState([]);
+
+  useEffect(() => {
+    const bid = promoData.activeBrandId;
+    if (!bid) return;
+    let cancelled = false;
+    supabase
+      .from('products')
+      .select('id, name, price, cost, category_id, is_active, is_addon, config_options')
+      .eq('brand_id', bid)
+      .order('name', { ascending: true })
+      .then(({ data, error }) => {
+        if (!cancelled && !error && Array.isArray(data)) {
+          setAdminProducts(data);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [promoData.activeBrandId]);
 
   const configuredPlans = useMemo(
     () => getConfiguredMealPlans(restaurantSettings),
@@ -267,8 +286,8 @@ export default function AdminVIPPlans() {
           <MealPlansAdminSection
             brandId={promoData.activeBrandId}
             brandSlug={promoData.activeBrand?.slug || promoData.brandFromContext?.slug || 'boku-bento'}
-            allProducts={promoData.allProducts}
-            categories={categories}
+            allProducts={adminProducts.length > 0 ? adminProducts : promoData.allProducts}
+            categories={promoData.allCategories?.length ? promoData.allCategories : allCategories}
             currentLocation={promoData.locations?.find(l => l.is_main) || promoData.locations?.[0] || null}
             crmByPhone={crmByPhone}
             modeFilter={modeFilter}

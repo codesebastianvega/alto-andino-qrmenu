@@ -26,22 +26,36 @@ export default function PlanTierDesignerModal({
 }) {
   const activeProducts = useMemo(
     () =>
-      (allProducts || []).filter(
-        p => p && !p.is_addon && p.is_active !== false && p.category_id
-      ),
+      (allProducts || [])
+        .map(p => ({
+          ...p,
+          category_id: p.category_id || p.categoryId || p._supabase?.category_id || null,
+          cost: Number(p.cost ?? p._supabase?.cost ?? 0),
+          price: Number(p.price ?? p._supabase?.price ?? 0),
+          config_options: p.config_options || p.configOptions || p._supabase?.config_options || {}
+        }))
+        .filter(p => p && !p.is_addon && p.is_active !== false && p.category_id),
     [allProducts]
   );
 
   const groupedCategories = useMemo(() => {
-    const validCats = (categories || []).filter(c => c && c.id && c.id !== 'especiales-del-dia');
-    return validCats
-      .map(cat => ({
-        ...cat,
-        products: activeProducts
-          .filter(p => p.category_id === cat.id)
-          .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0))
-      }))
+    const validCats = (categories || []).filter(c => c && c.id && c.id !== 'especiales-del-dia' && c.slug !== 'especiales-del-dia');
+    const matchedIds = new Set();
+    const groups = validCats
+      .map(cat => {
+        const prods = activeProducts
+          .filter(p => p.category_id === cat.id || (cat.slug && p.category_id === cat.slug))
+          .sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+        prods.forEach(p => matchedIds.add(p.id));
+        return { ...cat, products: prods };
+      })
       .filter(cat => cat.products.length > 0);
+
+    const unmatched = activeProducts.filter(p => !matchedIds.has(p.id));
+    if (unmatched.length > 0) {
+      groups.push({ id: '__otros__', name: 'Otros platos activos', products: unmatched });
+    }
+    return groups;
   }, [categories, activeProducts]);
 
   const [form, setForm] = useState({
@@ -128,7 +142,9 @@ export default function PlanTierDesignerModal({
     const clientDeliveryValuePerDay = form.includes_delivery ? (Number(form.delivery_fee) || 5000) : 0;
     const ownerDeliveryCostPerDay = form.includes_delivery ? Math.max(0, Number(form.owner_delivery_cost) || 0) : 0;
 
-    const regularTotalValue = credits * (avgRegularPrice + clientDeliveryValuePerDay);
+    const regularDishesTotal = credits * avgRegularPrice;
+    const regularDeliveryTotal = credits * clientDeliveryValuePerDay;
+    const regularTotalValue = regularDishesTotal + regularDeliveryTotal;
     const clientSavings = regularTotalValue - planPrice;
     const discountPct = regularTotalValue > 0 ? ((regularTotalValue - planPrice) / regularTotalValue) * 100 : 0;
     const isOverpriced = planPrice > credits * (maxRegularPrice + clientDeliveryValuePerDay) && planPrice > 0;
@@ -177,6 +193,10 @@ export default function PlanTierDesignerModal({
       avgRegularPrice,
       maxRegularPrice,
       coveredValue,
+      regularDishesTotal,
+      regularDeliveryTotal,
+      clientDeliveryValuePerDay,
+      ownerDeliveryCostPerDay,
       regularTotalValue,
       clientSavings,
       discountPct,
@@ -536,10 +556,12 @@ export default function PlanTierDesignerModal({
                   <input
                     type="number"
                     step="500"
-                    value={finance.pricePerCredit}
+                    value={finance.pricePerCredit === 0 ? '' : finance.pricePerCredit}
                     onChange={e => handlePricePerCreditChange(e.target.value)}
+                    placeholder="13000"
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-emerald-800"
                   />
+                  <span className="text-[10px] text-stone-400 block mt-0.5">Lo que paga el cliente por día.</span>
                 </div>
                 <div>
                   <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
@@ -548,10 +570,12 @@ export default function PlanTierDesignerModal({
                   <input
                     type="number"
                     step="1000"
-                    value={form.plan_price}
+                    value={form.plan_price === 0 ? '' : form.plan_price}
                     onChange={e => setForm(prev => ({ ...prev, plan_price: Number(e.target.value) || 0 }))}
+                    placeholder="130000"
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-stone-900"
                   />
+                  <span className="text-[10px] text-stone-400 block mt-0.5">Total prepagado hoy.</span>
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
@@ -559,7 +583,7 @@ export default function PlanTierDesignerModal({
                   </label>
                   <input
                     type="number"
-                    value={finance.coveredValue}
+                    value={finance.coveredValue === 0 ? '' : finance.coveredValue}
                     disabled={selectedProducts.length > 0}
                     onChange={e => setForm(prev => ({ ...prev, bowl_value: Number(e.target.value) || 0 }))}
                     className={`w-full px-3 py-2 rounded-xl border text-sm font-bold ${
@@ -568,6 +592,9 @@ export default function PlanTierDesignerModal({
                         : 'bg-white border-stone-300 text-stone-900'
                     }`}
                   />
+                  <span className="text-[10px] text-stone-400 block mt-0.5">
+                    {selectedProducts.length > 0 ? 'Auto según plato más alto marcado.' : 'Tope que descuenta 1 crédito.'}
+                  </span>
                 </div>
               </div>
 
@@ -585,6 +612,11 @@ export default function PlanTierDesignerModal({
                     <option value="no">Aparte (el cliente paga su envío)</option>
                     <option value="yes">Incluido ($0 para el cliente)</option>
                   </select>
+                  <span className="text-[10px] text-stone-400 block mt-0.5">
+                    {form.includes_delivery
+                      ? 'El cliente no paga domicilio; se suma a su ahorro.'
+                      : 'No afecta tu margen; el envío se cobra aparte.'}
+                  </span>
                 </div>
                 {form.includes_delivery ? (
                   <div>
@@ -594,11 +626,14 @@ export default function PlanTierDesignerModal({
                     <input
                       type="number"
                       step="500"
-                      value={form.owner_delivery_cost}
+                      value={form.owner_delivery_cost === 0 ? '' : form.owner_delivery_cost}
                       onChange={e => setForm(prev => ({ ...prev, owner_delivery_cost: Number(e.target.value) || 0 }))}
-                      placeholder="Ej: 3000 (0 si es zona gratis)"
+                      placeholder="0 (ej. 4000 si pagas domiciliario)"
                       className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs font-bold"
                     />
+                    <span className="text-[10px] text-amber-700/80 block mt-0.5">
+                      Se resta de tu ganancia neta para no inflar el margen.
+                    </span>
                   </div>
                 ) : (
                   <div>
@@ -608,10 +643,14 @@ export default function PlanTierDesignerModal({
                     <input
                       type="number"
                       step="500"
-                      value={form.delivery_fee}
+                      value={form.delivery_fee === 0 ? '' : form.delivery_fee}
                       onChange={e => setForm(prev => ({ ...prev, delivery_fee: Number(e.target.value) || 0 }))}
+                      placeholder="5000"
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
                     />
+                    <span className="text-[10px] text-stone-400 block mt-0.5">
+                      Lo que normalmente cuesta el envío aparte.
+                    </span>
                   </div>
                 )}
               </div>
@@ -702,11 +741,11 @@ export default function PlanTierDesignerModal({
                   <span className="font-black uppercase tracking-wider text-stone-500">
                     Lo que dejas de recibir (= Ahorro del cliente)
                   </span>
-                  {finance.discountPct > 0 && !finance.isOverpriced && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-black text-[10px]">
-                      -{finance.discountPct.toFixed(1)}%
-                    </span>
-                  )}
+                  <span className={`px-2 py-0.5 rounded-full font-black text-[10px] ${
+                    form.includes_delivery ? 'bg-sky-100 text-sky-800' : 'bg-stone-100 text-stone-600'
+                  }`}>
+                    {form.includes_delivery ? '🛵 Con Domicilio' : '📦 Solo Platos'}
+                  </span>
                 </div>
 
                 {finance.isOverpriced ? (
@@ -717,13 +756,26 @@ export default function PlanTierDesignerModal({
                     </span>
                   </div>
                 ) : (
-                  <div className="flex items-baseline justify-between pt-0.5">
-                    <span className="text-xs text-stone-500">
-                      Carta regular ({finance.credits}×): <strong>{formatCOP(finance.regularTotalValue)}</strong>
-                    </span>
-                    <span className="text-sm font-black text-emerald-700">
-                      Ahorra {formatCOP(Math.max(0, finance.clientSavings))}
-                    </span>
+                  <div className="space-y-1 pt-1 text-xs">
+                    <div className="flex items-center justify-between text-stone-500">
+                      <span>Platos en carta ({finance.credits}× {formatCOP(finance.avgRegularPrice)})</span>
+                      <span className="font-bold text-stone-700 tabular-nums">{formatCOP(finance.regularDishesTotal)}</span>
+                    </div>
+                    {form.includes_delivery && (
+                      <div className="flex items-center justify-between text-sky-700">
+                        <span>+ Envíos gratis incluidos ({finance.credits}× {formatCOP(finance.clientDeliveryValuePerDay)})</span>
+                        <span className="font-bold tabular-nums">+{formatCOP(finance.regularDeliveryTotal)}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between pt-1.5 border-t border-stone-100">
+                      <span className="font-bold text-stone-700">
+                        Total regular: {formatCOP(finance.regularTotalValue)}
+                      </span>
+                      <span className="text-sm font-black text-emerald-700 tabular-nums">
+                        Ahorra {formatCOP(Math.max(0, finance.clientSavings))}
+                        {finance.discountPct > 0 ? ` (-${finance.discountPct.toFixed(0)}%)` : ''}
+                      </span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -743,6 +795,23 @@ export default function PlanTierDesignerModal({
                   </p>
                 ) : (
                   <>
+                    <div className="rounded-xl bg-stone-50 border border-stone-200/80 px-3 py-2 text-[11px] space-y-1 tabular-nums">
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>Ingreso del plan</span>
+                        <span className="font-bold text-stone-900">+{formatCOP(finance.planPrice)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>Insumos ({finance.credits}× peor caso: {finance.worstDish?.name})</span>
+                        <span className="font-bold text-rose-600">-{formatCOP(finance.credits * finance.worstDishCost)}</span>
+                      </div>
+                      {form.includes_delivery && (
+                        <div className="flex items-center justify-between text-amber-800">
+                          <span>Costo tus envíos ({finance.credits}× {formatCOP(finance.ownerDeliveryCostPerDay)})</span>
+                          <span className="font-bold">-{formatCOP(finance.totalOwnerDeliveryCost)}</span>
+                        </div>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className={`rounded-xl p-2.5 border ${
                         finance.worstCaseTotalProfit <= 0
