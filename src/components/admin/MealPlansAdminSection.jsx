@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../config/supabase';
 import { formatCOP } from '../../utils/money';
 import { toast } from '../Toast';
-import AddressInputWithMap from '../delivery/AddressInputWithMap';
+import PlanTierDesignerModal from './PlanTierDesignerModal';
 import {
   MEAL_PLAN_TEMPLATES,
   DEFAULT_PROGRAM_CONFIG,
@@ -501,6 +501,7 @@ export default function MealPlansAdminSection({
   const openEditTierModal = (tier) => {
     setEditingTierId(tier.id);
     setTierForm({
+      ...tier,
       label: tier.label || '',
       short_label: tier.short_label || '',
       total_credits: Number(tier.total_credits) || 5,
@@ -509,14 +510,29 @@ export default function MealPlansAdminSection({
       validity_days: Number(tier.validity_days) || 15,
       includes_delivery: Boolean(tier.includes_delivery),
       delivery_fee: Number(tier.delivery_fee) || 0,
-      coverage_type: tier.coverage_type || 'categories',
+      owner_delivery_cost: Number(tier.owner_delivery_cost || 0),
+      allow_split_payment: Boolean(tier.allow_split_payment),
+      split_surcharge_pct: Number(tier.split_surcharge_pct ?? 5),
+      allow_upgrade_outside: tier.allow_upgrade_outside !== false,
+      eligible_product_ids: Array.isArray(tier.eligible_product_ids) ? tier.eligible_product_ids : [],
       eligible_category_ids: Array.isArray(tier.eligible_category_ids) ? tier.eligible_category_ids : [],
-      linked_product_id: tier.linked_product_id || programConfig.linked_product_id || '',
-      included_toppings_count: tier.included_toppings_count ?? programConfig.included_toppings_count ?? 5,
       badge: tier.badge || '',
       description: tier.description || ''
     });
     setShowTierModal(true);
+  };
+
+  const handleSaveDesignerTier = async (newTier) => {
+    const nextTiers = editingTierId
+      ? activeTiers.map(t => (t.id === editingTierId ? newTier : t))
+      : [...activeTiers, newTier];
+
+    const nextProg = { ...programConfig, tiers: nextTiers };
+    const ok = await persistMealPlansConcept(plans, nextProg);
+    if (ok) {
+      toast.success(editingTierId ? '✅ Paquete actualizado' : '🎉 Nuevo paquete agregado al catálogo');
+      setShowTierModal(false);
+    }
   };
 
   const handleSaveTier = async (e) => {
@@ -1330,8 +1346,19 @@ export default function MealPlansAdminSection({
         </div>
       )}
 
-      {/* MODAL CREAR / EDITAR PAQUETE DEL CATÁLOGO (TIER CRUD) */}
-      {showTierModal && (
+      {/* DISEÑADOR FINANCIERO DE PAQUETES (2 COLUMNAS + COSTOS REALES DE RECETA) */}
+      <PlanTierDesignerModal
+        isOpen={showTierModal}
+        onClose={() => setShowTierModal(false)}
+        editingTierId={editingTierId}
+        initialTier={tierForm}
+        allProducts={allProducts}
+        categories={categories}
+        saving={saving}
+        onSave={handleSaveDesignerTier}
+      />
+
+      {false && showTierModal && (
         <div className="fixed inset-0 z-[210] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
