@@ -110,7 +110,7 @@ export default function AdminVIPPlans() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:px-8 w-full space-y-5 animate-in fade-in duration-200">
+    <div className="p-4 sm:p-6 lg:px-8 max-w-[1360px] mx-auto space-y-5 animate-in fade-in duration-200">
       {/* Cabecera limpia y compacta */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-stone-200/80">
         <div>

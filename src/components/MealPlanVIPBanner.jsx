@@ -693,6 +693,24 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                 </div>
               </div>
 
+              {!authUser?.email && (
+                <div className="rounded-2xl bg-amber-50 border border-amber-200/90 p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-amber-950">🔐 Vincula tu cuenta Google</p>
+                    <p className="text-[11px] text-amber-800/90 leading-snug mt-0.5">
+                      Protege tus créditos y sincroniza tu dirección de entrega con el restaurante.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                  >
+                    Google
+                  </button>
+                </div>
+              )}
+
               <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-stone-200/90 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">

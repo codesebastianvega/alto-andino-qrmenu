@@ -270,6 +270,26 @@ export default function MealPlansAdminSection({
     }
   };
 
+  const handleTogglePausePlan = async (plan) => {
+    const nextStatus = plan.status === 'paused' ? 'active' : 'paused';
+    const updated = plans.map(p => {
+      if ((p.id || p.code) !== (plan.id || plan.code)) return p;
+      return {
+        ...p,
+        status: nextStatus,
+        paused_at: nextStatus === 'paused' ? new Date().toISOString() : null
+      };
+    });
+    const ok = await persistMealPlansConcept(updated, programConfig);
+    if (ok) {
+      toast.success(
+        nextStatus === 'paused'
+          ? `⏸️ Plan de ${plan.customer_name} pausado (conserva sus créditos)`
+          : `▶️ Plan de ${plan.customer_name} reactivado`
+      );
+    }
+  };
+
   const handleQuickSoupChange = async (plan, nextSoupPref) => {
     const nextNotes =
       nextSoupPref === 'sin_sopa'
@@ -507,6 +527,7 @@ export default function MealPlansAdminSection({
       validity_days: Number(tierForm.validity_days) || 15,
       includes_delivery: Boolean(tierForm.includes_delivery),
       delivery_fee: tierForm.includes_delivery ? 0 : (Number(tierForm.delivery_fee) || 5000),
+      included_category_id: tierForm.included_category_id || '',
       badge:
         tierForm.badge.trim() ||
         `${tierForm.total_credits} ${programConfig.credit_unit_plural || 'Créditos'}`,
@@ -713,19 +734,25 @@ export default function MealPlansAdminSection({
                 const hasGpsPin = Boolean(plan.default_coords?.lat && plan.default_coords?.lng);
                 const currentTier = activeTiers.find(t => t.id === plan.template_id);
                 const isPaid = plan.payment_status !== 'pending';
+                const isPaused = plan.status === 'paused';
+                const hasGoogleLinked = Boolean(plan.customer_email && String(plan.customer_email).includes('@'));
 
                 return (
                   <div
                     key={plan.id || plan.code}
-                    className="rounded-2xl bg-white border border-stone-200/80 hover:border-stone-300 p-4 transition-colors grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"
+                    className={`rounded-2xl bg-white border p-4 transition-colors grid grid-cols-1 lg:grid-cols-12 gap-4 items-center ${
+                      isPaused ? 'border-amber-200 bg-amber-50/20 opacity-85' : 'border-stone-200/80 hover:border-stone-300'
+                    }`}
                   >
-                    {/* ZONA 1 (5 cols): Identidad limpia + Plan + CRM en 1 línea */}
+                    {/* ZONA 1 (5 cols): Identidad limpia + Estado Google/GPS + CRM en 1 línea */}
                     <div className="lg:col-span-5 flex items-start gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-xl bg-stone-900 text-white font-black text-xs flex items-center justify-center shrink-0">
+                      <div className={`w-10 h-10 rounded-xl font-black text-xs flex items-center justify-center shrink-0 ${
+                        isPaused ? 'bg-amber-200 text-amber-900' : 'bg-stone-900 text-white'
+                      }`}>
                         {initials}
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <h3 className="text-sm font-black text-stone-900 truncate">
                             {plan.customer_name}
                           </h3>
@@ -735,6 +762,11 @@ export default function MealPlansAdminSection({
                           <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${modeBadge.cls}`}>
                             {modeBadge.label}
                           </span>
+                          {isPaused && (
+                            <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-900">
+                              ⏸️ Pausado
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleTogglePaymentStatus(plan)}
@@ -749,14 +781,17 @@ export default function MealPlansAdminSection({
                           </button>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-stone-500">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-stone-500">
                           <span className="font-mono">{plan.customer_phone}</span>
-                          {plan.default_address && (
-                            <span className="truncate max-w-[200px]">• {plan.default_address}</span>
-                          )}
-                          {plan.default_time && (
-                            <span className="text-stone-400">({plan.default_time})</span>
-                          )}
+                          <span
+                            title={hasGoogleLinked ? `Cuenta Google: ${plan.customer_email}` : 'El cliente aún no vincula su cuenta Google'}
+                            className={`text-[10px] font-bold ${hasGoogleLinked ? 'text-emerald-700' : 'text-stone-400'}`}
+                          >
+                            • {hasGoogleLinked ? '🟢 Google activo' : '⚪ Sin activar'}
+                          </span>
+                          <span className={`text-[10px] font-bold ${hasGpsPin ? 'text-emerald-700' : 'text-stone-400'}`}>
+                            • {hasGpsPin ? `📍 ${plan.default_address || 'GPS confirmado'}` : (plan.default_address || 'Sin dirección')}
+                          </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-stone-500">
@@ -868,6 +903,19 @@ export default function MealPlansAdminSection({
 
                       <button
                         type="button"
+                        onClick={() => handleTogglePausePlan(plan)}
+                        className={`px-2.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                          isPaused
+                            ? 'bg-amber-100 hover:bg-amber-200 text-amber-900'
+                            : 'bg-stone-100 hover:bg-stone-200 text-stone-600'
+                        }`}
+                        title={isPaused ? 'Reactivar plan pausado' : 'Pausar plan temporalmente (conserva créditos)'}
+                      >
+                        {isPaused ? '▶' : '⏸'}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => openEditModal(plan)}
                         className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 transition-colors cursor-pointer"
                         title="Editar plan y logística"
@@ -893,8 +941,8 @@ export default function MealPlansAdminSection({
       ) : (
         /* PESTAÑA 2: CONFIGURADOR MULTI-NEGOCIO DEL ADD-ON Y CRUD DE PLANES/PRECIOS */
         <div className="p-5 sm:p-6 space-y-6 bg-stone-50/50">
-          {/* Bloque 1: Identidad del Programa y Plato Vinculado */}
-          <form onSubmit={handleSaveProgramSettings} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs">
+          {/* Bloque 1: Identidad del Programa y Reglas de Canje */}
+          <form onSubmit={handleSaveProgramSettings} className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs max-w-5xl">
             <div className="flex items-center justify-between border-b border-stone-100 pb-3">
               <div>
                 <h3 className="text-sm sm:text-base font-black text-stone-900 flex items-center gap-2">
@@ -956,24 +1004,6 @@ export default function MealPlansAdminSection({
 
               <div>
                 <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                  Plato / Armador DIY Vinculado
-                </label>
-                <select
-                  value={programConfig.linked_product_id || ''}
-                  onChange={e => setProgramConfig(prev => ({ ...prev, linked_product_id: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-stone-50"
-                >
-                  {(allProducts || []).map(prod => (
-                    <option key={prod.id} value={prod.id}>
-                      {prod.config_options?.is_diy ? '✨ [DIY] ' : ''}
-                      {prod.name} ({formatCOP(prod.price)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
                   Valor Base Cubierto por Crédito ($)
                 </label>
                 <input
@@ -984,19 +1014,59 @@ export default function MealPlansAdminSection({
                 />
               </div>
 
-              <div>
-                <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                  Toppings / Verduras Gratis Incluidos
-                </label>
+              {/* Switch Opcional: Modalidad Arma tu Plato (DIY) libre */}
+              <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl bg-stone-50 border border-stone-200 px-3.5 py-2.5">
+                <div>
+                  <span className="text-xs font-black text-stone-800 block">
+                    ✨ Permitir también "Arma tu Plato (DIY)" con créditos
+                  </span>
+                  <span className="text-[11px] text-stone-500 block">
+                    Actívalo si tu carta tiene un armador libre (ej. Arma tu Bowl) para que tus suscriptores no se aburran.
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  min="1"
-                  max="12"
-                  value={programConfig.included_toppings_count ?? 5}
-                  onChange={e => setProgramConfig(prev => ({ ...prev, included_toppings_count: Number(e.target.value) }))}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                  type="checkbox"
+                  checked={programConfig.allow_diy_product !== false}
+                  onChange={e => setProgramConfig(prev => ({ ...prev, allow_diy_product: e.target.checked }))}
+                  className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
                 />
               </div>
+
+              {programConfig.allow_diy_product !== false && (
+                <>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
+                      Plato / Armador DIY Vinculado
+                    </label>
+                    <select
+                      value={programConfig.linked_product_id || ''}
+                      onChange={e => setProgramConfig(prev => ({ ...prev, linked_product_id: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-stone-50"
+                    >
+                      {(allProducts || []).map(prod => (
+                        <option key={prod.id} value={prod.id}>
+                          {prod.config_options?.is_diy ? '✨ [DIY] ' : ''}
+                          {prod.name} ({formatCOP(prod.price)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
+                      Toppings Gratis Incluidos
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="12"
+                      value={programConfig.included_toppings_count ?? 5}
+                      onChange={e => setProgramConfig(prev => ({ ...prev, included_toppings_count: Number(e.target.value) }))}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
+                    />
+                  </div>
+                </>
+              )}
 
               {/* Selector de Elegibilidad de Carta + Pago Híbrido */}
               <div className="sm:col-span-3 pt-3 border-t border-stone-100 space-y-2.5">
@@ -1145,10 +1215,10 @@ export default function MealPlansAdminSection({
               <div>
                 <h3 className="text-base font-black text-stone-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-emerald-600" />
-                  {editingPlanId ? 'Editar Tiquetera y Punto GPS de Entrega' : 'Crear Nueva Tiquetera de Suscriptor'}
+                  {editingPlanId ? 'Editar Miembro VIP' : 'Nuevo Miembro VIP'}
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Configura los créditos, el paquete y marca en el mapa el punto exacto para el domiciliario.
+                  Asigna un paquete del catálogo a este cliente. Las reglas de créditos, tope y envío se heredan del paquete.
                 </p>
               </div>
               <button
@@ -1231,132 +1301,98 @@ export default function MealPlansAdminSection({
                 </div>
               </div>
 
-              {/* Selección de Plan y Créditos */}
-              <div className="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 space-y-3">
+              {/* Selección de Plan (100% consistente con el catálogo — sin contradicciones) */}
+              {(() => {
+                const selectedTier = activeTiers.find(t => t.id === form.template_id) || activeTiers[0] || null;
+                const eligibleCatNames = (categories || [])
+                  .filter(c => (programConfig?.eligible_category_ids || []).includes(c.id))
+                  .map(c => c.name);
+                const coveredVal = Number(selectedTier?.bowl_value ?? form.bowl_value ?? programConfig?.default_unit_value ?? 0);
+                const creditsVal = Number(selectedTier?.total_credits ?? form.total_credits ?? 5);
+                const deliveryIncluded = selectedTier ? Boolean(selectedTier.includes_delivery) : Boolean(form.includes_delivery);
+                const deliveryFeeVal = deliveryIncluded ? 0 : Number(selectedTier?.delivery_fee ?? form.delivery_fee ?? 0);
+
+                return (
+                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
+                        Paquete del Catálogo *
+                      </label>
+                      <select
+                        value={form.template_id}
+                        onChange={e => handleFormTemplateSelect(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
+                      >
+                        {activeTiers.map(tpl => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.label} — {formatCOP(tpl.plan_price)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {/* Resumen claro en español humano (heredado del paquete) */}
+                    <div className="rounded-xl bg-white border border-stone-200/90 p-3 space-y-2 text-xs">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="rounded-lg bg-stone-50 p-2">
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Créditos</span>
+                          <span className="text-sm font-black text-stone-900">{creditsVal}</span>
+                        </div>
+                        <div className="rounded-lg bg-stone-50 p-2">
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Cubre hasta</span>
+                          <span className="text-sm font-black text-emerald-700">{formatCOP(coveredVal)}</span>
+                        </div>
+                        <div className="rounded-lg bg-stone-50 p-2">
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Domicilio</span>
+                          <span className="text-sm font-black text-stone-900">
+                            {deliveryIncluded ? 'Incluido ($0)' : formatCOP(deliveryFeeVal)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-stone-600 leading-relaxed">
+                        Cada crédito descuenta hasta <strong>{formatCOP(coveredVal)}</strong> en 1 plato de:{' '}
+                        <strong>
+                          {eligibleCatNames.length > 0
+                            ? eligibleCatNames.join(', ')
+                            : 'Platos principales de la carta'}
+                        </strong>
+                        . Si el cliente elige un plato más caro o extras, paga solo la diferencia.
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Entrega habitual (Opcional — SIN GPS obligatorio del admin) */}
+              <div className="p-4 rounded-2xl bg-stone-50/70 border border-stone-200/80 space-y-3">
                 <div>
-                  <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                    Paquete / Modalidad Elegida
-                  </label>
-                  <select
-                    value={form.template_id}
-                    onChange={e => handleFormTemplateSelect(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
-                  >
-                    {activeTiers.map(tpl => (
-                      <option key={tpl.id} value={tpl.id}>
-                        {tpl.label} — {formatCOP(tpl.plan_price)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                      Total Almuerzos
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={form.total_credits}
-                      onChange={e => setForm(prev => ({ ...prev, total_credits: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                      Valor Cubierto/Plato
-                    </label>
-                    <input
-                      type="number"
-                      value={form.bowl_value}
-                      onChange={e => setForm(prev => ({ ...prev, bowl_value: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                      Modalidad Envío
-                    </label>
-                    <select
-                      value={form.includes_delivery ? 'yes' : 'no'}
-                      onChange={e =>
-                        setForm(prev => ({
-                          ...prev,
-                          includes_delivery: e.target.value === 'yes',
-                          delivery_fee: e.target.value === 'yes' ? 0 : 5000
-                        }))
-                      }
-                      className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
-                    >
-                      <option value="yes">Incluido ($0)</option>
-                      <option value="no">Aparte ($5.000)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="pt-1 border-t border-stone-200/70">
-                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                    Modalidad de Entrada / Sopa del Suscriptor
-                  </label>
-                  <select
-                    value={form.soup_preference || 'flexible'}
-                    onChange={e => {
-                      const val = e.target.value;
-                      setForm(prev => ({
-                        ...prev,
-                        soup_preference: val,
-                        dietary_notes:
-                          val === 'sin_sopa'
-                            ? 'Sin sopa • 1 Base + 1 Proteína + 5 Verduras/Toppings + Semillas + Salsa'
-                            : 'Con Sopa del Día o Fruta • 1 Base + 1 Proteína + 5 Toppings + Semillas + Salsa'
-                      }));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-black text-stone-900"
-                  >
-                    <option value="flexible">
-                      🥣 Flexible: Con Sopa del Día / Fruta o Solo Bowl (El cliente elige cada día)
-                    </option>
-                    <option value="con_sopa">
-                      🍲 Almuerzo Completo (Siempre incluye Sopa del Día o Fruta)
-                    </option>
-                    <option value="sin_sopa">
-                      🥗 Línea Fit Sin Sopa (Solo Bowl: Base + Proteína + 5 Verduras/Toppings)
-                    </option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Dirección con Mapa Interactivo y Pin Exacto */}
-              <div className="p-3.5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-black uppercase text-emerald-950 flex items-center gap-1.5">
+                  <label className="text-[11px] font-black uppercase text-stone-700 flex items-center gap-1.5">
                     <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    Ubicación Exacta de Entrega (Pin en Mapa para el Domiciliario)
+                    Datos de Entrega Habitual (Opcional)
                   </label>
+                  <p className="text-[11px] text-stone-500 mt-0.5">
+                    Solo de referencia. Cuando el cliente pida desde su celular con su Link VIP, él mismo confirmará su ubicación exacta.
+                  </p>
                 </div>
 
-                <AddressInputWithMap
-                  value={form.default_address}
-                  onChange={addr => setForm(prev => ({ ...prev, default_address: addr }))}
-                  currentLocation={currentLocation}
-                  initialCoords={form.default_coords}
-                  onLocationSelect={locInfo => {
-                    if (locInfo?.coords) {
-                      setForm(prev => ({
-                        ...prev,
-                        default_coords: locInfo.coords
-                      }));
-                    }
-                  }}
-                  placeholder="Escribe el barrio/dirección o toca 'Mapa' para poner el pin exacto"
-                />
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Dirección o Barrio Habitual
+                  </label>
+                  <input
+                    type="text"
+                    value={form.default_address}
+                    onChange={e => setForm(prev => ({ ...prev, default_address: e.target.value }))}
+                    placeholder="Ej: Cra 10 # 5-20, Barrio San Pablo"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"
+                  />
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                      Detalles Casa / Apto / Referencia
+                      Referencia (Apto / Portón)
                     </label>
                     <input
                       type="text"
@@ -1368,13 +1404,13 @@ export default function MealPlansAdminSection({
                   </div>
                   <div>
                     <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
-                      Hora Programada Diaria
+                      Hora Habitual (Opcional)
                     </label>
                     <input
                       type="text"
                       value={form.default_time}
                       onChange={e => setForm(prev => ({ ...prev, default_time: e.target.value }))}
-                      placeholder="Ej: 2:30 PM"
+                      placeholder="Ej: 12:30 PM"
                       className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"
                     />
                   </div>
@@ -1392,9 +1428,9 @@ export default function MealPlansAdminSection({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs shadow-md cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs shadow-sm cursor-pointer transition-colors"
                 >
-                  {saving ? 'Guardando...' : 'Guardar Tiquetera y Ubicación'}
+                  {saving ? 'Guardando...' : editingPlanId ? 'Guardar Cambios' : 'Crear Miembro VIP'}
                 </button>
               </div>
             </form>
@@ -1505,6 +1541,28 @@ export default function MealPlansAdminSection({
                   />
                 </div>
               </div>
+
+              {/* Simulador en vivo de Ahorro Real del Cliente */}
+              {(() => {
+                const creds = Math.max(1, Number(tierForm.total_credits) || 1);
+                const price = Number(tierForm.plan_price) || 0;
+                const covered = Number(tierForm.bowl_value) || 0;
+                const unitCost = Math.round(price / creds);
+                const regularTotal = creds * covered + (tierForm.includes_delivery ? creds * 5000 : 0);
+                const clientSavings = Math.max(0, regularTotal - price);
+                return (
+                  <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3 py-2 text-[11px] flex items-center justify-between gap-2">
+                    <span className="text-emerald-900 font-semibold">
+                      Precio/día: <strong>{formatCOP(unitCost)}</strong>
+                    </span>
+                    <span className="text-emerald-800 font-black">
+                      {clientSavings > 0
+                        ? `💚 Cliente ahorra ${formatCOP(clientSavings)} vs pedir diario`
+                        : 'Ajusta el precio para mostrar ahorro vs pedir diario'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
