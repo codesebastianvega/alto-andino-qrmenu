@@ -117,35 +117,20 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
         }
       }
 
-      let finalPrice = basePrice;
-      let originalPrice = null;
-      let productSubcategory = product.subcategory;
-
+      // Precio y modificadores para la versión ESPECIAL DEL DÍA (solo se aplican en la sección de Especiales del Día)
+      let specialFinalPrice = basePrice;
+      let specialOriginalPrice = null;
       if (isScheduledSpecial) {
-        // Plato Estrella del Día (Single Source of Truth: el precio tachado SIEMPRE viene de basePrice / products.price)
         const itemCustom = customPrices[product.id];
         const customPromo = itemCustom && Number(itemCustom.promo_price) > 0 ? Number(itemCustom.promo_price) : 0;
-
-        finalPrice = customPromo > 0 ? customPromo : (promoPrice > 0 ? promoPrice : basePrice);
-        originalPrice = basePrice > finalPrice ? basePrice : null;
-        productSubcategory = specialLabel;
+        specialFinalPrice = customPromo > 0 ? customPromo : (promoPrice > 0 ? promoPrice : basePrice);
+        specialOriginalPrice = basePrice > specialFinalPrice ? basePrice : null;
       } else if (isSecondarySpecial) {
-        // Opción adicional de almuerzo del día (tachado siempre desde basePrice / products.price)
         const itemCustom = customPrices[product.id];
         if (itemCustom && Number(itemCustom.promo_price) > 0) {
-          finalPrice = Number(itemCustom.promo_price);
-          originalPrice = basePrice > finalPrice ? basePrice : null;
-        } else {
-          finalPrice = basePrice;
-          originalPrice = null;
+          specialFinalPrice = Number(itemCustom.promo_price);
+          specialOriginalPrice = basePrice > specialFinalPrice ? basePrice : null;
         }
-        if (catSlug === specialCategorySlug) {
-          productSubcategory = 'Más Opciones del Día';
-        }
-      } else {
-        // Plato regular del catálogo: mantiene su precio de base de datos
-        finalPrice = basePrice;
-        originalPrice = null;
       }
 
       // Stock portions
@@ -158,32 +143,34 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
         if (portionsMap.has(product.id)) finalAvailablePortions = portionsMap.get(product.id);
       }
 
-      // Modifiers: EXCLUSIVAMENTE los grupos configurados por el Admin en el producto en base de datos,
-      // más cualquier inclusión explícita marcada HOY en DailySpecialModal (custom_includes)
-      let itemModifierGroups = Array.isArray(product.modifier_groups) ? [...product.modifier_groups] : [];
+      const baseModifierGroups = Array.isArray(product.modifier_groups) ? [...product.modifier_groups] : [];
+      let specialModifierGroups = [...baseModifierGroups];
       if (isSpecialToday && customIncludes[product.id]) {
         const inc = customIncludes[product.id];
         if (inc.soup_included && soupIncludedModId) {
-          itemModifierGroups = itemModifierGroups.filter(id => id !== soupExtraModId);
-          if (!itemModifierGroups.includes(soupIncludedModId)) itemModifierGroups.push(soupIncludedModId);
+          specialModifierGroups = specialModifierGroups.filter(id => id !== soupExtraModId);
+          if (!specialModifierGroups.includes(soupIncludedModId)) specialModifierGroups.push(soupIncludedModId);
         } else if (inc.soup_extra && soupExtraModId) {
-          itemModifierGroups = itemModifierGroups.filter(id => id !== soupIncludedModId);
-          if (!itemModifierGroups.includes(soupExtraModId)) itemModifierGroups.push(soupExtraModId);
+          specialModifierGroups = specialModifierGroups.filter(id => id !== soupIncludedModId);
+          if (!specialModifierGroups.includes(soupExtraModId)) specialModifierGroups.push(soupExtraModId);
         }
         if (inc.drink_included && drinkIncludedModId) {
-          if (!itemModifierGroups.includes(drinkIncludedModId)) itemModifierGroups.push(drinkIncludedModId);
+          if (!specialModifierGroups.includes(drinkIncludedModId)) specialModifierGroups.push(drinkIncludedModId);
         }
       }
 
-      const normalizedProduct = {
+      const isNativeSpecialCategory = Boolean(specialCategorySlug && catSlug === specialCategorySlug);
+      const regularNormalizedProduct = {
         id: product.id,
         name: product.name,
         is_active: product.is_active ?? true,
-        price: finalPrice,
-        original_price: originalPrice,
-        is_bento_del_dia: isScheduledSpecial,
-        is_daily_special: isSpecialToday,
-        daily_special_label: isScheduledSpecial ? specialLabel : (isSecondarySpecial ? 'Opción del Día' : null),
+        price: isNativeSpecialCategory && isSpecialToday ? specialFinalPrice : basePrice,
+        original_price: isNativeSpecialCategory && isSpecialToday ? specialOriginalPrice : null,
+        is_bento_del_dia: isNativeSpecialCategory && isScheduledSpecial,
+        is_daily_special: isNativeSpecialCategory && isSpecialToday,
+        daily_special_label: isNativeSpecialCategory
+          ? (isScheduledSpecial ? specialLabel : (isSecondarySpecial ? 'Opción del Día' : null))
+          : null,
         desc: product.description || '',
         description: product.description || '',
         tags: product.tags || [],
@@ -194,12 +181,14 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
         image_url: product.image_url,
         recipe_id: product.recipe_id,
         variants: product.variants || [],
-        modifierGroups: itemModifierGroups,
+        modifierGroups: isNativeSpecialCategory && isSpecialToday ? specialModifierGroups : baseModifierGroups,
         configOptions: product.config_options || {},
         is_upsell: product.is_upsell || false,
         requires_kitchen: product.requires_kitchen ?? true,
         station: product.station || (product.requires_kitchen === false ? 'none' : 'kitchen'),
-        subcategory: productSubcategory,
+        subcategory: isNativeSpecialCategory && isSpecialToday
+          ? (isScheduledSpecial ? specialLabel : 'Más Opciones del Día')
+          : product.subcategory,
         categorySlug: catSlug,
         categoryId: product.category_id,
         categoryName: cat?.name || product.categories?.name,
@@ -213,19 +202,24 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
       if (product.is_addon !== true) {
         if (isVisibleInRegularCatalog) {
           if (!grouped[catSlug]) grouped[catSlug] = [];
-          grouped[catSlug].push(normalizedProduct);
+          grouped[catSlug].push(regularNormalizedProduct);
         }
 
-        // Si este plato fue seleccionado como almuerzo especial y su categoría nativa no es la categoría de almuerzos,
-        // también lo presentamos en la categoría destacada (física o virtual 'especiales-del-dia'):
+        // Si este plato fue prestado como almuerzo especial desde otra categoría (ej. BOKU Bowls),
+        // en su categoría nativa queda intacto (subcategoría y precio normal) y aquí se proyecta en Especiales del Día:
         if (specialCategorySlug && catSlug !== specialCategorySlug && isSpecialToday) {
           if (!grouped[specialCategorySlug]) grouped[specialCategorySlug] = [];
           grouped[specialCategorySlug].push({
-            ...normalizedProduct,
+            ...regularNormalizedProduct,
             is_active: true,
             stock_status: 'in',
+            price: specialFinalPrice,
+            original_price: specialOriginalPrice,
+            modifierGroups: specialModifierGroups,
             subcategory: isScheduledSpecial ? specialLabel : 'Más Opciones del Día',
             is_bento_del_dia: isScheduledSpecial,
+            is_daily_special: true,
+            daily_special_label: isScheduledSpecial ? specialLabel : 'Opción del Día',
             categorySlug: specialCategorySlug,
             categoryId: specialCategoryId,
             categoryName: specialCategoryName

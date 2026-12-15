@@ -317,8 +317,9 @@ export default function ProductSection({
   // ── Handle Spotlight Split (1 Hero on the left, 4 on the right in 2x2 grid) ──
   if (variant === "spotlight-split" && count > 0) {
     const allAvailableItems = (grouped ? grouped.flatMap(g => g.items) : filtered).map(attachSchedule);
-    const heroItem = allAvailableItems.find(it => it.is_daily_special || it.is_bento_del_dia)
+    const heroItem = allAvailableItems.find(it => it.is_bento_del_dia)
       || (heroId ? allAvailableItems.find(it => it.id === heroId) : null)
+      || allAvailableItems.find(it => it.is_daily_special)
       || allAvailableItems[0];
     const otherItems = allAvailableItems.filter(it => it.id !== heroItem?.id);
 
