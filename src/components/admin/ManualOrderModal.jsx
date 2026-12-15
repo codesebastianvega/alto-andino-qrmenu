@@ -1216,6 +1216,79 @@ export default function ManualOrderModal({
                     </div>
                   </div>
                 )}
+
+                {/* Pastilla automática de Plan VIP / Fiado detectado para este cliente */}
+                {matchedVipPlan && (() => {
+                  const vMode = getPlanMode(matchedVipPlan);
+                  const isFiadoMode = vMode === PLAN_MODES.FIADO_MARGIN_FLOOR || vMode === PLAN_MODES.FIADO_TOPE;
+                  const currDebt = Number(matchedFiadoUsage?.fiadoCurrentDebt || 0);
+                  const limit = Number(matchedVipPlan.credit_limit || 0);
+                  const remaining = limit > 0 ? Math.max(0, limit - currDebt) : null;
+                  const overLimit = limit > 0 && currDebt >= limit;
+                  const modeLabel =
+                    vMode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                      ? '💚 Fiado VIP Margen'
+                      : vMode === PLAN_MODES.FIADO_TOPE
+                      ? '🤝 Fiado con Tope'
+                      : vMode === PLAN_MODES.PREPAID_WALLET
+                      ? '💳 Billetera Prepago'
+                      : '🎟️ Tiquetera VIP';
+
+                  return (
+                    <div
+                      className={`mt-2 p-2.5 rounded-xl border text-[11px] flex flex-wrap items-center justify-between gap-2 ${
+                        overLimit
+                          ? 'bg-rose-50 border-rose-200 text-rose-900'
+                          : 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                      }`}
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-black flex items-center gap-1.5">
+                          <span>{modeLabel}</span>
+                          {matchedVipPlan.code && (
+                            <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-white/80 border border-black/10">
+                              #{matchedVipPlan.code}
+                            </span>
+                          )}
+                        </div>
+                        {isFiadoMode ? (
+                          <div className="text-[10px] text-neutral-700 tabular-nums">
+                            Lleva fiado: <strong className="text-rose-700">{formatCOP(currDebt)}</strong>
+                            {limit > 0 && (
+                              <>
+                                {' · '}
+                                {overLimit ? (
+                                  <strong className="text-rose-700">⚠️ Tope {formatCOP(limit)} alcanzado</strong>
+                                ) : (
+                                  <>
+                                    Le quedan <strong className="text-emerald-800">{formatCOP(remaining)}</strong> de {formatCOP(limit)}
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-neutral-700">
+                            Cliente VIP activo en el sistema.
+                          </div>
+                        )}
+                      </div>
+
+                      {isFiadoMode && (isPaid || pendingType !== 'fiado') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsPaid(false);
+                            setPendingType('fiado');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[10px] cursor-pointer transition-colors shrink-0"
+                        >
+                          Usar Fiado VIP →
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Timing Box: Immediate vs Scheduled */}
@@ -1848,47 +1921,86 @@ export default function ManualOrderModal({
                           <Icon icon="heroicons:information-circle" className="text-base text-amber-700" />
                           <span>Cuenta por cobrar a: {customerName.trim() || 'Cliente'}</span>
                         </div>
-                        {matchedVipPlan && getPlanMode(matchedVipPlan) === PLAN_MODES.FIADO_MARGIN_FLOOR && orderItems.length > 0 && (() => {
+                        {matchedVipPlan && getPlanMode(matchedVipPlan) === PLAN_MODES.FIADO_MARGIN_FLOOR && (() => {
+                          const currDebt = Number(matchedFiadoUsage?.fiadoCurrentDebt || 0);
+                          const limit = Number(matchedVipPlan.credit_limit || 0);
                           const normalizedCart = orderItems.map(it => ({
                             productId: it.product?.id,
                             name: it.product?.name,
                             qty: it.qty,
                             unitPrice: Number(it.originalUnitPrice ?? it.unitPrice ?? it.product?.price ?? 0)
                           }));
-                          const mEval = evaluateFiadoMarginFloorCart(matchedVipPlan, normalizedCart, vipCostMap, {
-                            currentDebt: matchedFiadoUsage?.fiadoCurrentDebt ?? 0
-                          });
+                          const mEval = orderItems.length > 0
+                            ? evaluateFiadoMarginFloorCart(matchedVipPlan, normalizedCart, vipCostMap, {
+                                currentDebt: currDebt
+                              })
+                            : null;
+                          const projectedDebt = currDebt + (mEval ? mEval.vipTotal : itemsSubtotal);
+                          const remainingAfter = limit > 0 ? Math.max(0, limit - projectedDebt) : null;
+                          const isOverLimit = limit > 0 && projectedDebt > limit;
+
                           return (
-                            <div className="p-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-950 text-[11px] space-y-1.5">
+                            <div className={`p-2.5 rounded-lg border text-[11px] space-y-1.5 ${
+                              isOverLimit
+                                ? 'bg-rose-50 border-rose-300 text-rose-950'
+                                : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                            }`}>
                               <div className="flex items-center justify-between font-black">
                                 <span>💚 Fiado VIP Margen (#{matchedVipPlan.code})</span>
-                                <span className="text-emerald-700">
-                                  Ganancia neta: +{formatCOP(mEval.totalNetProfit)}
+                                {mEval && (
+                                  <span className="text-emerald-700">
+                                    Ganancia neta: +{formatCOP(mEval.totalNetProfit)}
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Estado de deuda y cupo */}
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-neutral-700 bg-white/70 rounded-md px-2 py-1 border border-black/5 tabular-nums">
+                                <span>
+                                  Debe hoy: <strong className="text-rose-700">{formatCOP(currDebt)}</strong>
                                 </span>
+                                {limit > 0 ? (
+                                  isOverLimit ? (
+                                    <span className="font-black text-rose-700">
+                                      ⚠️ Con este pedido supera tope ({formatCOP(projectedDebt)} / {formatCOP(limit)})
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      Saldo disponible tras pedido: <strong className="text-emerald-800">{formatCOP(remainingAfter)}</strong> / {formatCOP(limit)}
+                                    </span>
+                                  )
+                                ) : (
+                                  <span className="text-neutral-500">Sin tope de cupo</span>
+                                )}
                               </div>
-                              <div className="flex items-center justify-between text-[10px] text-neutral-600 tabular-nums">
-                                <span>Carta: {formatCOP(mEval.regularTotal)} → VIP: <strong className="text-neutral-900">{formatCOP(mEval.vipTotal)}</strong></span>
-                                <span>Costo recetas: <strong>{formatCOP(mEval.totalRealCost)}</strong></span>
-                              </div>
-                              {mEval.totalDiscount > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOrderItems(prev => prev.map((it, idx) => {
-                                      const det = mEval.itemDetails[idx];
-                                      if (!det) return it;
-                                      return {
-                                        ...it,
-                                        originalUnitPrice: it.originalUnitPrice ?? it.unitPrice,
-                                        unitPrice: det.vipUnit
-                                      };
-                                    }));
-                                    toast.success(`💚 Tarifa VIP aplicada (${formatCOP(mEval.vipTotal)} · Ganancia +${formatCOP(mEval.totalNetProfit)})`);
-                                  }}
-                                  className="w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11px] cursor-pointer transition-colors"
-                                >
-                                  Aplicar precios VIP al pedido ({formatCOP(mEval.vipTotal)})
-                                </button>
+
+                              {mEval && (
+                                <>
+                                  <div className="flex items-center justify-between text-[10px] text-neutral-600 tabular-nums">
+                                    <span>Carta: {formatCOP(mEval.regularTotal)} → VIP: <strong className="text-neutral-900">{formatCOP(mEval.vipTotal)}</strong></span>
+                                    <span>Costo recetas: <strong>{formatCOP(mEval.totalRealCost)}</strong></span>
+                                  </div>
+                                  {mEval.totalDiscount > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOrderItems(prev => prev.map((it, idx) => {
+                                          const det = mEval.itemDetails[idx];
+                                          if (!det) return it;
+                                          return {
+                                            ...it,
+                                            originalUnitPrice: it.originalUnitPrice ?? it.unitPrice,
+                                            unitPrice: det.vipUnit
+                                          };
+                                        }));
+                                        toast.success(`💚 Tarifa VIP aplicada (${formatCOP(mEval.vipTotal)} · Ganancia +${formatCOP(mEval.totalNetProfit)})`);
+                                      }}
+                                      className="w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11px] cursor-pointer transition-colors"
+                                    >
+                                      Aplicar precios VIP al pedido ({formatCOP(mEval.vipTotal)})
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </div>
                           );
