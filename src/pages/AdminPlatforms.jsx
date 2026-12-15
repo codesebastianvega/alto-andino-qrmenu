@@ -383,6 +383,7 @@ export default function AdminPlatforms() {
 
   const globalPlatformMetrics = useMemo(() => {
     const pendingBatches = weeklyBatches.filter(b => b.status !== 'reconciled');
+    const pendingGrossTotal = pendingBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
     const pendingNetTotal = pendingBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
     const currentWeekNet = weeklyBatches
       .filter(b => b.isCurrentWeek)
@@ -390,13 +391,16 @@ export default function AdminPlatforms() {
     const currentWeekOrders = weeklyBatches
       .filter(b => b.isCurrentWeek)
       .reduce((s, b) => s + (b.orders?.length || 0), 0);
+    const historicalGross = weeklyBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
     const historicalNet = weeklyBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
     const historicalComm = weeklyBatches.reduce((s, b) => s + (Number(b.commissionTotal) || 0), 0);
     return {
+      pendingGrossTotal,
       pendingNetTotal,
       pendingBatchesCount: pendingBatches.length,
       currentWeekNet,
       currentWeekOrders,
+      historicalGross,
       historicalNet,
       historicalComm,
     };
@@ -648,24 +652,44 @@ export default function AdminPlatforms() {
         </div>
       </div>
 
-      {/* Franja de 3 KPIs de Dinero Vivo */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+      {/* Franja de 4 KPIs de Dinero Vivo (Bruto Facturado vs Posible Neto Estimado) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className={`rounded-2xl bg-white border p-4 ${
-          globalPlatformMetrics.pendingNetTotal > 0 ? 'border-orange-200' : 'border-stone-200/90'
+          globalPlatformMetrics.pendingGrossTotal > 0 ? 'border-orange-200' : 'border-stone-200/90'
         }`}>
           <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
-            Por Cobrar en Apps (En Tránsito)
+            Facturado Pendiente (Bruto)
           </span>
           <div className="flex items-baseline justify-between mt-1">
-            <span className={`text-2xl font-black tabular-nums ${
-              globalPlatformMetrics.pendingNetTotal > 0 ? 'text-orange-600' : 'text-emerald-700'
-            }`}>
-              {formatCOP(globalPlatformMetrics.pendingNetTotal)}
+            <span className="text-2xl font-black text-stone-900 tabular-nums">
+              {formatCOP(globalPlatformMetrics.pendingGrossTotal)}
             </span>
             <span className="text-xs font-semibold text-stone-500">
-              {globalPlatformMetrics.pendingBatchesCount} lote(s) pend.
+              {globalPlatformMetrics.pendingBatchesCount} lote(s)
             </span>
           </div>
+          <p className="text-[10px] text-stone-400 mt-0.5">
+            Valor total de pedidos aún sin conciliar
+          </p>
+        </div>
+
+        <div className={`rounded-2xl bg-white border p-4 ${
+          globalPlatformMetrics.pendingNetTotal > 0 ? 'border-emerald-200 bg-emerald-50/30' : 'border-stone-200/90'
+        }`}>
+          <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 block">
+            Posible Ingreso Neto (Est.)
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="text-2xl font-black text-emerald-700 tabular-nums">
+              ~{formatCOP(globalPlatformMetrics.pendingNetTotal)}
+            </span>
+            <span className="text-[11px] font-bold text-orange-700">
+              Tras tasa est.
+            </span>
+          </div>
+          <p className="text-[10px] text-stone-500 mt-0.5">
+            Se ajusta al peso real cuando te consignen
+          </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
@@ -678,12 +702,12 @@ export default function AdminPlatforms() {
                 <span className="text-xl font-black text-stone-900 tabular-nums">
                   {formatCOP(globalPlatformMetrics.currentWeekNet)}
                 </span>
-                <span className="text-xs font-semibold text-stone-500">
-                  {globalPlatformMetrics.currentWeekOrders} ped. · {primaryBatchWindow.window.rangeLabel}
+                <span className="text-[11px] font-semibold text-stone-500">
+                  {globalPlatformMetrics.currentWeekOrders} ped.
                 </span>
               </div>
-              <p className="text-[11px] font-semibold text-emerald-700 mt-0.5">
-                Pago estimado: {primaryBatchWindow.window.payoutLabel}
+              <p className="text-[10px] font-semibold text-emerald-700 mt-0.5 truncate">
+                {primaryBatchWindow.window.rangeLabel} · Pago {primaryBatchWindow.window.payoutLabel}
               </p>
             </div>
           ) : (
@@ -693,16 +717,19 @@ export default function AdminPlatforms() {
 
         <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
           <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
-            Histórico Neto en Apps
+            Histórico en Apps
           </span>
           <div className="flex items-baseline justify-between mt-1">
-            <span className="text-2xl font-black text-emerald-700 tabular-nums">
-              {formatCOP(globalPlatformMetrics.historicalNet)}
+            <span className="text-2xl font-black text-stone-900 tabular-nums">
+              {formatCOP(globalPlatformMetrics.historicalGross)}
             </span>
-            <span className="text-xs font-semibold text-rose-600 tabular-nums">
-              Comis: -{formatCOP(globalPlatformMetrics.historicalComm)}
+            <span className="text-[11px] font-bold text-emerald-700 tabular-nums">
+              ~{formatCOP(globalPlatformMetrics.historicalNet)} neto
             </span>
           </div>
+          <p className="text-[10px] font-semibold text-rose-600 mt-0.5 tabular-nums">
+            Comisiones est.: -{formatCOP(globalPlatformMetrics.historicalComm)}
+          </p>
         </div>
       </div>
 
@@ -1336,49 +1363,47 @@ export default function AdminPlatforms() {
                   </div>
                 </div>
 
-                {/* Franja de Dinero Vivo (4 métricas reales) */}
+                {/* Franja de Dinero Vivo (4 métricas reales: Bruto vs Posible Neto) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div className={`rounded-2xl p-3 border ${
-                    stats.pendingNetTotal > 0 ? 'bg-orange-50/70 border-orange-200' : 'bg-stone-50 border-stone-200/80'
+                    stats.pendingGrossTotal > 0 ? 'bg-orange-50/70 border-orange-200' : 'bg-stone-50 border-stone-200/80'
                   }`}>
-                    <span className="text-[9px] font-black uppercase text-stone-500 block">Por Cobrar Hoy</span>
-                    <span className={`text-base font-black tabular-nums block mt-0.5 ${
-                      stats.pendingNetTotal > 0 ? 'text-orange-700' : 'text-emerald-700'
-                    }`}>
-                      {formatCOP(stats.pendingNetTotal)}
+                    <span className="text-[9px] font-black uppercase text-stone-500 block">Por Cobrar (Bruto)</span>
+                    <span className="text-base font-black text-stone-900 tabular-nums block mt-0.5">
+                      {formatCOP(stats.pendingGrossTotal)}
                     </span>
                     <span className="text-[10px] text-stone-500">
                       {stats.pendingBatchesCount} lote(s) pend.
                     </span>
                   </div>
 
+                  <div className="rounded-2xl p-3 border bg-emerald-50/60 border-emerald-200/80">
+                    <span className="text-[9px] font-black uppercase text-emerald-800 block">Posible Neto Est.</span>
+                    <span className="text-base font-black text-emerald-800 tabular-nums block mt-0.5">
+                      ~{formatCOP(stats.pendingNetTotal)}
+                    </span>
+                    <span className="text-[10px] text-emerald-900/70">
+                      Estimado tras tasa
+                    </span>
+                  </div>
+
                   <div className="rounded-2xl p-3 border bg-stone-50 border-stone-200/80">
                     <span className="text-[9px] font-black uppercase text-stone-500 block">Lote Actual</span>
                     <span className="text-base font-black text-stone-900 tabular-nums block mt-0.5">
-                      {formatCOP(stats.currentWeekNet)}
+                      {formatCOP(stats.currentWeekGross)}
                     </span>
                     <span className="text-[10px] text-stone-500">
                       {stats.currentWeekOrders} pedido(s)
                     </span>
                   </div>
 
-                  <div className="rounded-2xl p-3 border bg-emerald-50/60 border-emerald-200/80">
-                    <span className="text-[9px] font-black uppercase text-emerald-800 block">Histórico Neto</span>
-                    <span className="text-base font-black text-emerald-800 tabular-nums block mt-0.5">
-                      {formatCOP(stats.historicalNetTotal)}
-                    </span>
-                    <span className="text-[10px] text-emerald-900/70">
-                      {stats.historicalOrdersCount} ped. ({formatCOP(stats.historicalGrossTotal)} br.)
-                    </span>
-                  </div>
-
                   <div className="rounded-2xl p-3 border bg-rose-50/50 border-rose-200/70">
-                    <span className="text-[9px] font-black uppercase text-rose-700 block">Comisiones</span>
+                    <span className="text-[9px] font-black uppercase text-rose-700 block">Comisiones Est.</span>
                     <span className="text-base font-black text-rose-700 tabular-nums block mt-0.5">
                       -{formatCOP(stats.historicalCommissionTotal)}
                     </span>
                     <span className="text-[10px] text-rose-700/70">
-                      Acumulado app
+                      {stats.historicalOrdersCount} ped. hist.
                     </span>
                   </div>
                 </div>

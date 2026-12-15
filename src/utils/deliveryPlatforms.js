@@ -443,6 +443,7 @@ export function computePlatformStats(platform, batches = []) {
   const pendingBatches = platBatches.filter(b => b.status !== 'reconciled');
   const currentWeekBatch = platBatches.find(b => b.isCurrentWeek) || null;
 
+  const pendingGrossTotal = pendingBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
   const pendingNetTotal = pendingBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
   const historicalGrossTotal = platBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
   const historicalNetTotal = platBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
@@ -455,6 +456,7 @@ export function computePlatformStats(platform, batches = []) {
       : null;
 
   return {
+    pendingGrossTotal,
     pendingNetTotal,
     pendingBatchesCount: pendingBatches.length,
     currentWeekNet: currentWeekBatch ? currentWeekBatch.estimatedNetTotal : 0,

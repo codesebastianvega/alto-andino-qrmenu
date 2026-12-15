@@ -103,6 +103,7 @@ export default function AdminFinance() {
         name: plat.name,
         emoji: plat.emoji || '🛵',
         color: plat.color || '#FF441F',
+        pendingGrossTotal: st.pendingGrossTotal,
         pendingNetTotal: st.pendingNetTotal,
         pendingBatchesCount: st.pendingBatchesCount,
         nextPayoutLabel: st.nextPayoutLabel,

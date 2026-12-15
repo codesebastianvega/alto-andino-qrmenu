@@ -11,6 +11,10 @@ export default function FinancePocketsGrid({
   onDeletePocket,
   onCountCash,
 }) {
+  const totalPlatformsGross = (platformPockets || []).reduce(
+    (s, p) => s + (Number(p.pendingGrossTotal) || 0),
+    0
+  );
   const totalPlatformsPending = (platformPockets || []).reduce(
     (s, p) => s + (Number(p.pendingNetTotal) || 0),
     0
@@ -132,7 +136,7 @@ export default function FinancePocketsGrid({
               </span>
             </div>
             <span className="text-xs font-black text-orange-700 tabular-nums">
-              Total en tránsito: $ {totalPlatformsPending.toLocaleString('es-CO')}
+              Bruto: $ {totalPlatformsGross.toLocaleString('es-CO')} · Posible neto: ~$ {totalPlatformsPending.toLocaleString('es-CO')}
             </span>
           </div>
 
@@ -162,12 +166,17 @@ export default function FinancePocketsGrid({
                   <h4 className="text-xs font-black text-gray-800">
                     {plat.name} <span className="font-semibold text-gray-400">→ {plat.defaultAccountName}</span>
                   </h4>
-                  <div className="text-xl font-black text-orange-700 mt-1 tabular-nums">
-                    $ {Number(plat.pendingNetTotal || 0).toLocaleString('es-CO')}
+                  <div className="flex items-baseline justify-between gap-2 mt-1 tabular-nums">
+                    <span className="text-xl font-black text-gray-900">
+                      $ {Number(plat.pendingGrossTotal || 0).toLocaleString('es-CO')}
+                    </span>
+                    <span className="text-xs font-black text-emerald-700">
+                      ~$ {Number(plat.pendingNetTotal || 0).toLocaleString('es-CO')} est.
+                    </span>
                   </div>
                   <p className="text-[10px] font-semibold text-gray-500 mt-0.5">
                     {plat.pendingBatchesCount > 0
-                      ? `${plat.pendingBatchesCount} lote(s) pend. · Pago est: ${plat.nextPayoutLabel}`
+                      ? `Facturado bruto (${plat.pendingBatchesCount} lote(s)) · Pago est: ${plat.nextPayoutLabel}`
                       : 'Al día (Sin lotes pendientes)'}
                   </p>
                 </div>
