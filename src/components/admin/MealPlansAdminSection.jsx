@@ -695,12 +695,7 @@ export default function MealPlansAdminSection({
                 const currentTier = activeTiers.find(t => t.id === plan.template_id);
                 const isPaid = plan.payment_status !== 'pending';
 
-                const filteredPlans = useMemo(() => {
-    if (!modeFilter || modeFilter === 'all') return plans;
-    return plans.filter(p => getPlanMode(p) === modeFilter);
-  }, [plans, modeFilter]);
-
-  return (
+                return (
                   <div
                     key={plan.id || plan.code}
                     className="rounded-2xl bg-white border border-stone-200/90 hover:border-emerald-300/80 p-4 sm:p-5 shadow-xs transition-all grid grid-cols-1 lg:grid-cols-12 gap-4 items-center"
