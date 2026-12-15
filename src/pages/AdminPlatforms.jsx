@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useBrand } from '../context/BrandContext';
 import { formatCOP } from '../utils/money';
 import { toast } from '../components/Toast';
+import { syncCollectionToFinancials } from '../utils/customerSync';
 import {
   WEEKDAYS_ES,
   PLATFORM_PRESETS,
@@ -15,6 +16,8 @@ import {
   buildPlatformOrderTag,
   parsePlatformOrderTag,
   groupPlatformOrdersIntoBatches,
+  computePlatformStats,
+  recordPlatformDifferenceExpense,
   loadDeliveryPlatforms,
   saveDeliveryPlatforms,
 } from '../utils/deliveryPlatforms';
@@ -84,6 +87,11 @@ export default function AdminPlatforms() {
   const [legacyRappiOrders, setLegacyRappiOrders] = useState([]);
   const [expandedBatchId, setExpandedBatchId] = useState(null);
   const [migratingLegacy, setMigratingLegacy] = useState(false);
+  const [reconcilingBatch, setReconcilingBatch] = useState(null);
+  const [reconcileAmount, setReconcileAmount] = useState('');
+  const [reconcileAccount, setReconcileAccount] = useState('Nequi / Bre-B');
+  const [reconcileNotes, setReconcileNotes] = useState('');
+  const [submittingReconcile, setSubmittingReconcile] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -363,6 +371,97 @@ export default function AdminPlatforms() {
     [platformOrders, platforms]
   );
 
+  const globalPlatformMetrics = useMemo(() => {
+    const pendingBatches = weeklyBatches.filter(b => b.status !== 'reconciled');
+    const pendingNetTotal = pendingBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+    const currentWeekNet = weeklyBatches
+      .filter(b => b.isCurrentWeek)
+      .reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+    const currentWeekOrders = weeklyBatches
+      .filter(b => b.isCurrentWeek)
+      .reduce((s, b) => s + (b.orders?.length || 0), 0);
+    const historicalNet = weeklyBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+    const historicalComm = weeklyBatches.reduce((s, b) => s + (Number(b.commissionTotal) || 0), 0);
+    return {
+      pendingNetTotal,
+      pendingBatchesCount: pendingBatches.length,
+      currentWeekNet,
+      currentWeekOrders,
+      historicalNet,
+      historicalComm,
+    };
+  }, [weeklyBatches]);
+
+  const openReconcileModal = (batch) => {
+    setReconcilingBatch(batch);
+    setReconcileAmount(String(Math.round(batch.estimatedNetTotal || 0)));
+    setReconcileAccount(batch.platform?.default_account_name || financialAccounts[0] || 'Nequi / Bre-B');
+    setReconcileNotes('');
+  };
+
+  const handleConfirmReconcile = async (e) => {
+    e.preventDefault();
+    if (!reconcilingBatch || !brandId) return;
+    const actualReceived = Math.max(0, Number(String(reconcileAmount || '').replace(/\D/g, '')));
+    if (actualReceived <= 0) {
+      toast.error('Ingresa el valor real consignado por la plataforma.');
+      return;
+    }
+
+    setSubmittingReconcile(true);
+    try {
+      const pendingOrders = (reconcilingBatch.orders || []).filter(o => o.payment_status !== 'paid');
+      const todayIso = new Date().toISOString().slice(0, 10);
+
+      await Promise.all(
+        pendingOrders.map(ord => {
+          const prevNotes = String(ord.delivery_notes || '').trim();
+          const auditTag = `[CONCILIADO:${todayIso}|real:${actualReceived}]`;
+          const nextNotes = prevNotes ? `${prevNotes}\n${auditTag}` : auditTag;
+          return supabase
+            .from('orders')
+            .update({
+              payment_status: 'paid',
+              paid_amount: Number(ord.total_amount) || 0,
+              delivery_notes: nextNotes,
+            })
+            .eq('id', ord.id);
+        })
+      );
+
+      await syncCollectionToFinancials({
+        brandId,
+        customerName: reconcilingBatch.platform?.name || 'Plataforma',
+        amount: actualReceived,
+        paymentMethod: reconcileAccount,
+        notes: `Lote ${reconcilingBatch.window.rangeLabel}${reconcileNotes.trim() ? ` · ${reconcileNotes.trim()}` : ''}`,
+      });
+
+      const diff = actualReceived - Math.round(reconcilingBatch.estimatedNetTotal || 0);
+      if (diff < 0) {
+        await recordPlatformDifferenceExpense(supabase, brandId, {
+          platformName: reconcilingBatch.platform?.name || 'Plataforma',
+          rangeLabel: reconcilingBatch.window.rangeLabel,
+          diffAbs: Math.abs(diff),
+          notes: reconcileNotes.trim(),
+        });
+      }
+
+      toast.success(
+        diff < 0
+          ? `✅ Lote conciliado: +${formatCOP(actualReceived)} ingresaron a ${reconcileAccount} y ${formatCOP(Math.abs(diff))} quedaron como gasto de plataforma.`
+          : `✅ Lote conciliado: +${formatCOP(actualReceived)} ingresaron a ${reconcileAccount}.`
+      );
+      setReconcilingBatch(null);
+      await fetchAll();
+    } catch (err) {
+      console.error('Error conciliando lote:', err);
+      toast.error('No se pudo conciliar el lote.');
+    } finally {
+      setSubmittingReconcile(false);
+    }
+  };
+
   const legacyRappiDebtTotal = useMemo(
     () => legacyRappiOrders.reduce((s, o) => s + Math.max(0, (Number(o.total_amount) || 0) - (Number(o.paid_amount) || 0)), 0),
     [legacyRappiOrders]
@@ -512,45 +611,40 @@ export default function AdminPlatforms() {
         </div>
       </div>
 
-      {/* Franja de 3 KPIs */}
+      {/* Franja de 3 KPIs de Dinero Vivo */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
+        <div className={`rounded-2xl bg-white border p-4 ${
+          globalPlatformMetrics.pendingNetTotal > 0 ? 'border-orange-200' : 'border-stone-200/90'
+        }`}>
           <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
-            Plataformas Activas
+            Por Cobrar en Apps (En Tránsito)
           </span>
           <div className="flex items-baseline justify-between mt-1">
-            <span className="text-2xl font-black text-stone-900 tabular-nums">
-              {activePlatforms.length}
+            <span className={`text-2xl font-black tabular-nums ${
+              globalPlatformMetrics.pendingNetTotal > 0 ? 'text-orange-600' : 'text-emerald-700'
+            }`}>
+              {formatCOP(globalPlatformMetrics.pendingNetTotal)}
             </span>
             <span className="text-xs font-semibold text-stone-500">
-              {platforms.length} configurada(s)
+              {globalPlatformMetrics.pendingBatchesCount} lote(s) pend.
             </span>
           </div>
         </div>
 
         <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
           <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
-            Tasa Efectiva Promedio
-          </span>
-          <div className="flex items-baseline justify-between mt-1">
-            <span className="text-2xl font-black text-orange-600 tabular-nums">
-              {avgEffectiveRate}%
-            </span>
-            <span className="text-xs font-semibold text-stone-500">
-              Comisión + IVA + Ret. + Ads
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
-          <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
-            Lote Semanal en Curso
+            Lote Semana en Curso
           </span>
           {primaryBatchWindow ? (
             <div className="mt-1">
-              <p className="text-sm font-black text-stone-900 truncate">
-                {primaryBatchWindow.platform.emoji} {primaryBatchWindow.window.rangeLabel}
-              </p>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xl font-black text-stone-900 tabular-nums">
+                  {formatCOP(globalPlatformMetrics.currentWeekNet)}
+                </span>
+                <span className="text-xs font-semibold text-stone-500">
+                  {globalPlatformMetrics.currentWeekOrders} ped. · {primaryBatchWindow.window.rangeLabel}
+                </span>
+              </div>
               <p className="text-[11px] font-semibold text-emerald-700 mt-0.5">
                 Pago estimado: {primaryBatchWindow.window.payoutLabel}
               </p>
@@ -558,6 +652,20 @@ export default function AdminPlatforms() {
           ) : (
             <p className="text-xs text-stone-400 mt-1.5">Agrega tu primera plataforma para ver cortes</p>
           )}
+        </div>
+
+        <div className="rounded-2xl bg-white border border-stone-200/90 p-4">
+          <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block">
+            Histórico Neto en Apps
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="text-2xl font-black text-emerald-700 tabular-nums">
+              {formatCOP(globalPlatformMetrics.historicalNet)}
+            </span>
+            <span className="text-xs font-semibold text-rose-600 tabular-nums">
+              Comis: -{formatCOP(globalPlatformMetrics.historicalComm)}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -667,6 +775,18 @@ export default function AdminPlatforms() {
                           <span className="text-[10px] font-bold uppercase text-stone-400 block">Neto Esperado</span>
                           <span className="text-base font-black text-emerald-700">{formatCOP(batch.estimatedNetTotal)}</span>
                         </div>
+                        {batch.status !== 'reconciled' && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openReconcileModal(batch);
+                            }}
+                            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs cursor-pointer transition-colors shadow-xs"
+                          >
+                            🏦 Conciliar Pago
+                          </button>
+                        )}
                         <div className="p-1.5 rounded-lg bg-stone-100 text-stone-500">
                           {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                         </div>
@@ -1052,7 +1172,7 @@ export default function AdminPlatforms() {
             const rate = computePlatformEffectiveRate(plat);
             const sched = getPlatformScheduleSummary(plat);
             const batch = getCurrentPlatformBatchWindow(plat);
-            const example = computeSuggestedPlatformPrice(26000, rate.effectiveRatePct, plat.round_step);
+            const stats = computePlatformStats(plat, weeklyBatches);
             const isPaused = plat.is_active === false;
 
             return (
@@ -1088,7 +1208,8 @@ export default function AdminPlatforms() {
                         </span>
                       </div>
                       <p className="text-[11px] text-stone-500 mt-0.5">
-                        Modo {rate.mode === 'simple' ? 'Simple (Tasa directa)' : 'Detallado (Desglose completo)'}
+                        Tasa efectiva <strong className="text-stone-800">{rate.effectiveRatePct}%</strong> · Bolsillo:{' '}
+                        <strong className="text-stone-700">{plat.default_account_name || 'Nequi / Bre-B'}</strong>
                       </p>
                     </div>
                   </div>
@@ -1121,77 +1242,75 @@ export default function AdminPlatforms() {
                   </div>
                 </div>
 
-                {/* Tasa efectiva + Desglose */}
-                <div className="rounded-2xl bg-stone-50 border border-stone-200/80 p-3.5 space-y-2">
-                  <div className="flex items-baseline justify-between">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
-                      <Percent className="w-3.5 h-3.5 text-orange-600" />
-                      Tasa Efectiva Total
+                {/* Franja de Dinero Vivo (4 métricas reales) */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className={`rounded-2xl p-3 border ${
+                    stats.pendingNetTotal > 0 ? 'bg-orange-50/70 border-orange-200' : 'bg-stone-50 border-stone-200/80'
+                  }`}>
+                    <span className="text-[9px] font-black uppercase text-stone-500 block">Por Cobrar Hoy</span>
+                    <span className={`text-base font-black tabular-nums block mt-0.5 ${
+                      stats.pendingNetTotal > 0 ? 'text-orange-700' : 'text-emerald-700'
+                    }`}>
+                      {formatCOP(stats.pendingNetTotal)}
                     </span>
-                    <span className="text-2xl font-black text-stone-950 tabular-nums">
-                      {rate.effectiveRatePct}%
+                    <span className="text-[10px] text-stone-500">
+                      {stats.pendingBatchesCount} lote(s) pend.
                     </span>
                   </div>
 
-                  {rate.breakdown ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px]">
-                      <div className="rounded-lg bg-white border border-stone-200/70 px-2.5 py-1.5">
-                        <span className="text-[9px] font-bold uppercase text-stone-400 block">Comisión Base</span>
-                        <span className="font-black text-stone-800 tabular-nums">{rate.breakdown.baseCommissionPct}%</span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-stone-200/70 px-2.5 py-1.5">
-                        <span className="text-[9px] font-bold uppercase text-stone-400 block">IVA ({rate.breakdown.ivaOnCommissionPct}%)</span>
-                        <span className="font-black text-stone-800 tabular-nums">+{rate.breakdown.ivaEffectivePct}%</span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-stone-200/70 px-2.5 py-1.5">
-                        <span className="text-[9px] font-bold uppercase text-stone-400 block">Retenciones</span>
-                        <span className="font-black text-stone-800 tabular-nums">+{rate.breakdown.withholdingPct}%</span>
-                      </div>
-                      <div className="rounded-lg bg-white border border-stone-200/70 px-2.5 py-1.5">
-                        <span className="text-[9px] font-bold uppercase text-stone-400 block">Ads / Indirectos</span>
-                        <span className="font-black text-stone-800 tabular-nums">+{rate.breakdown.adsIndirectPct}%</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-stone-500">
-                      Tasa única directa configurada manualmente.
+                  <div className="rounded-2xl p-3 border bg-stone-50 border-stone-200/80">
+                    <span className="text-[9px] font-black uppercase text-stone-500 block">Lote Actual</span>
+                    <span className="text-base font-black text-stone-900 tabular-nums block mt-0.5">
+                      {formatCOP(stats.currentWeekNet)}
+                    </span>
+                    <span className="text-[10px] text-stone-500">
+                      {stats.currentWeekOrders} pedido(s)
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl p-3 border bg-emerald-50/60 border-emerald-200/80">
+                    <span className="text-[9px] font-black uppercase text-emerald-800 block">Histórico Neto</span>
+                    <span className="text-base font-black text-emerald-800 tabular-nums block mt-0.5">
+                      {formatCOP(stats.historicalNetTotal)}
+                    </span>
+                    <span className="text-[10px] text-emerald-900/70">
+                      {stats.historicalOrdersCount} ped. ({formatCOP(stats.historicalGrossTotal)} br.)
+                    </span>
+                  </div>
+
+                  <div className="rounded-2xl p-3 border bg-rose-50/50 border-rose-200/70">
+                    <span className="text-[9px] font-black uppercase text-rose-700 block">Comisiones</span>
+                    <span className="text-base font-black text-rose-700 tabular-nums block mt-0.5">
+                      -{formatCOP(stats.historicalCommissionTotal)}
+                    </span>
+                    <span className="text-[10px] text-rose-700/70">
+                      Acumulado app
+                    </span>
+                  </div>
+                </div>
+
+                {/* Desglose compacto de tasa + Corte + Acción directa */}
+                <div className="rounded-2xl bg-stone-50/80 border border-stone-200/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="space-y-0.5 text-stone-600">
+                    <p>
+                      <strong className="text-stone-800">{rate.effectiveRatePct}%</strong>{' '}
+                      {rate.breakdown
+                        ? `(Base ${rate.breakdown.baseCommissionPct}% + IVA ${rate.breakdown.ivaEffectivePct}% + Ret. ${rate.breakdown.withholdingPct}% + Ads ${rate.breakdown.adsIndirectPct}%)`
+                        : '(Modo Simple)'}
                     </p>
-                  )}
-                </div>
-
-                {/* Ejemplo práctico de precio sugerido */}
-                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-emerald-950 font-semibold">
-                    Ejemplo plato <strong>$26.000</strong> directo → publicar en{' '}
-                    <strong className="text-emerald-800">{formatCOP(example.suggestedPrice)}</strong>
-                  </span>
-                  <span className="text-[11px] font-black text-emerald-700 tabular-nums">
-                    Recibes {formatCOP(example.netReceived)} netos
-                  </span>
-                </div>
-
-                {/* Reglas de corte, pago y bolsillo */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
-                  <div className="flex items-start gap-2 text-stone-600">
-                    <Calendar className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-stone-800">
-                        Corte: {sched.cutoffText} · Paga: {sched.payoutText}
-                      </p>
-                      <p className="text-[11px] text-stone-500">
-                        Lote actual: {batch.rangeLabel} → Pago {batch.payoutLabel}
-                      </p>
-                    </div>
+                    <p className="text-[10px] text-stone-500">
+                      📅 Corte: {sched.cutoffText} · Paga: {sched.payoutText} · Próximo pago: <strong>{stats.nextPayoutLabel}</strong>
+                    </p>
                   </div>
-                  <div className="flex items-start gap-2 text-stone-600">
-                    <Landmark className="w-4 h-4 text-stone-400 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-bold text-stone-800">Bolsillo Destino</p>
-                      <p className="text-[11px] text-stone-500">
-                        {plat.default_account_name || 'Nequi / Bre-B'} · Redondeo {formatCOP(plat.round_step || 500)}
-                      </p>
-                    </div>
-                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('batches')}
+                    className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  >
+                    <span>Ver Lotes / Conciliar</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             );
@@ -1579,6 +1698,143 @@ export default function AdminPlatforms() {
           </div>
         </div>
       )}
+
+      {/* Modal Conciliación del Miércoles (Lote Esperado vs Consignación Real) */}
+      {reconcilingBatch && (() => {
+        const expected = Math.round(reconcilingBatch.estimatedNetTotal || 0);
+        const actual = Math.max(0, Number(String(reconcileAmount || '').replace(/\D/g, '')));
+        const diff = actual - expected;
+        return (
+          <div
+            className="fixed inset-0 z-[220] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+            onClick={() => setReconcilingBatch(null)}
+          >
+            <div
+              onClick={e => e.stopPropagation()}
+              className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-stone-200"
+            >
+              <div className="px-5 py-4 bg-stone-950 text-white flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400">
+                    🏦 Conciliación de Lote Semanal
+                  </span>
+                  <h3 className="text-base font-black mt-0.5">
+                    {reconcilingBatch.platform?.emoji} {reconcilingBatch.platform?.name} · {reconcilingBatch.window.rangeLabel}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReconcilingBatch(null)}
+                  className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmReconcile} className="p-5 space-y-4">
+                <div className="grid grid-cols-3 gap-2.5 rounded-2xl bg-stone-50 border border-stone-200 p-3 text-center tabular-nums">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-stone-400 block">Venta Bruta</span>
+                    <span className="text-sm font-black text-stone-800">{formatCOP(reconcilingBatch.grossTotal)}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-stone-400 block">Comisión Est.</span>
+                    <span className="text-sm font-black text-rose-600">-{formatCOP(reconcilingBatch.commissionTotal)}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-emerald-700 block">Neto Esperado</span>
+                    <span className="text-sm font-black text-emerald-700">{formatCOP(expected)}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Valor Real Consignado por {reconcilingBatch.platform?.name} ($)
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="100"
+                    required
+                    value={reconcileAmount}
+                    onChange={e => setReconcileAmount(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-lg font-black text-stone-900 tabular-nums"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Bolsillo Destino en Finanzas (donde cayó la plata)
+                  </label>
+                  <select
+                    value={reconcileAccount}
+                    onChange={e => setReconcileAccount(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl border border-stone-300 bg-white text-xs font-bold text-stone-900"
+                  >
+                    {Array.from(new Set([...financialAccounts, ...DEFAULT_ACCOUNTS])).map(acc => (
+                      <option key={acc} value={acc}>{acc}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                    Nota / Soporte (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={reconcileNotes}
+                    onChange={e => setReconcileNotes(e.target.value)}
+                    placeholder="Ej: Pago miércoles · Descuento pauta Ads"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-semibold"
+                  />
+                </div>
+
+                {/* Resumen de diferencia Real vs Estimado */}
+                <div className={`rounded-2xl p-3 border text-xs ${
+                  diff === 0
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : diff < 0
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-sky-50 border-sky-200 text-sky-900'
+                }`}>
+                  {diff === 0 ? (
+                    <p className="font-bold">✅ Cuadra exacto al peso. Ingresan {formatCOP(actual)} a {reconcileAccount}.</p>
+                  ) : diff < 0 ? (
+                    <p className="leading-snug">
+                      ⚠️ <strong>Diferencia de -{formatCOP(Math.abs(diff))}</strong> (Ads / multas / ajustes). Ingresarán{' '}
+                      <strong>{formatCOP(actual)}</strong> reales a <strong>{reconcileAccount}</strong> y{' '}
+                      <strong>{formatCOP(Math.abs(diff))}</strong> se registrarán automáticamente como{' '}
+                      <strong>Gasto de Plataforma / Marketing</strong> en tu P&amp;L.
+                    </p>
+                  ) : (
+                    <p className="font-bold">
+                      💚 Recibiste +{formatCOP(diff)} extra sobre lo estimado. Ingresan {formatCOP(actual)} a {reconcileAccount}.
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => setReconcilingBatch(null)}
+                    className="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-xs cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submittingReconcile}
+                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {submittingReconcile ? 'Conciliando...' : '✓ Confirmar Consignación y Cuadrar Finanzas'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

@@ -1,14 +1,20 @@
 import React from 'react';
-import { Plus, Edit2, Trash2, Calculator } from 'lucide-react';
+import { Plus, Edit2, Trash2, Calculator, ArrowRight } from 'lucide-react';
 
 export default function FinancePocketsGrid({
   accounts = [],
   cashOnHand = 0,
+  platformPockets = [],
+  onOpenPlatforms = null,
   onNewPocket,
   onEditPocket,
   onDeletePocket,
   onCountCash,
 }) {
+  const totalPlatformsPending = (platformPockets || []).reduce(
+    (s, p) => s + (Number(p.pendingNetTotal) || 0),
+    0
+  );
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -112,6 +118,64 @@ export default function FinancePocketsGrid({
           );
         })}
       </div>
+
+      {/* Bolsillos en Tránsito: Plataformas de Domicilio (se genera 1 card automática por plataforma activa) */}
+      {Array.isArray(platformPockets) && platformPockets.length > 0 && (
+        <div className="pt-2 space-y-2.5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-xs font-black uppercase text-orange-800 tracking-wider">
+                🛵 Bolsillos en Tránsito · Plataformas (Por Cobrar)
+              </h3>
+              <span className="text-[10px] font-bold text-orange-700 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded-full">
+                No líquido hasta consignación
+              </span>
+            </div>
+            <span className="text-xs font-black text-orange-700 tabular-nums">
+              Total en tránsito: $ {totalPlatformsPending.toLocaleString('es-CO')}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {platformPockets.map(plat => (
+              <div
+                key={plat.id}
+                className="p-5 rounded-3xl border border-orange-200/90 bg-orange-50/40 shadow-xs flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-orange-100 text-orange-900 border border-orange-200">
+                    {plat.emoji} En Tránsito
+                  </span>
+                  {onOpenPlatforms && (
+                    <button
+                      type="button"
+                      onClick={onOpenPlatforms}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white text-[10px] font-black transition-colors cursor-pointer"
+                    >
+                      <span>Conciliar</span>
+                      <ArrowRight size={11} />
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <h4 className="text-xs font-black text-gray-800">
+                    {plat.name} <span className="font-semibold text-gray-400">→ {plat.defaultAccountName}</span>
+                  </h4>
+                  <div className="text-xl font-black text-orange-700 mt-1 tabular-nums">
+                    $ {Number(plat.pendingNetTotal || 0).toLocaleString('es-CO')}
+                  </div>
+                  <p className="text-[10px] font-semibold text-gray-500 mt-0.5">
+                    {plat.pendingBatchesCount > 0
+                      ? `${plat.pendingBatchesCount} lote(s) pend. · Pago est: ${plat.nextPayoutLabel}`
+                      : 'Al día (Sin lotes pendientes)'}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

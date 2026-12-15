@@ -1,8 +1,14 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Wallet, TrendingUp, Users, ArrowDownRight, ArrowRightLeft, Plus, 
   FileText, RefreshCw, Calendar
 } from 'lucide-react';
+import { supabase } from '../config/supabase';
+import {
+  loadDeliveryPlatforms,
+  groupPlatformOrdersIntoBatches,
+  computePlatformStats,
+} from '../utils/deliveryPlatforms';
 import { useFinance } from '../hooks/useFinance';
 import OpeningBalanceModal from '../components/admin/finance/OpeningBalanceModal';
 import RecordExpenseModal from '../components/admin/finance/RecordExpenseModal';
@@ -73,6 +79,37 @@ export default function AdminFinance() {
   const [selectedReceivable, setSelectedReceivable] = useState(null);
   const [selectedEditReceivable, setSelectedEditReceivable] = useState(null);
   const [selectedEditExpense, setSelectedEditExpense] = useState(null);
+  const [deliveryPlatforms, setDeliveryPlatforms] = useState([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!brandId) return;
+    loadDeliveryPlatforms(supabase, brandId)
+      .then(list => {
+        if (!cancelled) setDeliveryPlatforms(list.filter(p => p && p.is_active !== false));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [brandId, orders?.length]);
+
+  const platformPockets = useMemo(() => {
+    if (!deliveryPlatforms.length) return [];
+    const validOrders = (orders || []).filter(o => o && o.status !== 'cancelled');
+    const batches = groupPlatformOrdersIntoBatches(validOrders, deliveryPlatforms);
+    return deliveryPlatforms.map(plat => {
+      const st = computePlatformStats(plat, batches);
+      return {
+        id: plat.id,
+        name: plat.name,
+        emoji: plat.emoji || '🛵',
+        color: plat.color || '#FF441F',
+        pendingNetTotal: st.pendingNetTotal,
+        pendingBatchesCount: st.pendingBatchesCount,
+        nextPayoutLabel: st.nextPayoutLabel,
+        defaultAccountName: plat.default_account_name || 'Bolsillo destino',
+      };
+    });
+  }, [deliveryPlatforms, orders]);
 
   const [periodFilter, setPeriodFilter] = useState('month'); // 'today' | '7days' | '15days' | 'month' | 'custom'
   const [customStartDate, setCustomStartDate] = useState(() => {
@@ -383,6 +420,10 @@ export default function AdminFinance() {
       <FinancePocketsGrid
         accounts={accounts}
         cashOnHand={metrics.cashOnHand}
+        platformPockets={platformPockets}
+        onOpenPlatforms={() => {
+          window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { pageId: 'platforms' } }));
+        }}
         onNewPocket={() => { setAccountToEdit(null); setShowAccountModal(true); }}
         onEditPocket={(acc) => { setAccountToEdit(acc); setShowAccountModal(true); }}
         onDeletePocket={(id) => {

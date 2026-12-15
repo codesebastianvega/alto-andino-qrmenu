@@ -436,6 +436,88 @@ export function groupPlatformOrdersIntoBatches(orders = [], platforms = [], now 
     .sort((a, b) => b.window.batchStart.getTime() - a.window.batchStart.getTime());
 }
 
+export function computePlatformStats(platform, batches = []) {
+  const platBatches = (batches || []).filter(
+    b => b.platform?.id === platform?.id || b.platform?.slug === platform?.slug
+  );
+  const pendingBatches = platBatches.filter(b => b.status !== 'reconciled');
+  const currentWeekBatch = platBatches.find(b => b.isCurrentWeek) || null;
+
+  const pendingNetTotal = pendingBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+  const historicalGrossTotal = platBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
+  const historicalNetTotal = platBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+  const historicalCommissionTotal = platBatches.reduce((s, b) => s + (Number(b.commissionTotal) || 0), 0);
+  const historicalOrdersCount = platBatches.reduce((s, b) => s + (b.orders?.length || 0), 0);
+
+  const earliestPending =
+    pendingBatches.length > 0
+      ? [...pendingBatches].sort((a, b) => a.window.payoutDate.getTime() - b.window.payoutDate.getTime())[0]
+      : null;
+
+  return {
+    pendingNetTotal,
+    pendingBatchesCount: pendingBatches.length,
+    currentWeekNet: currentWeekBatch ? currentWeekBatch.estimatedNetTotal : 0,
+    currentWeekGross: currentWeekBatch ? currentWeekBatch.grossTotal : 0,
+    currentWeekOrders: currentWeekBatch ? currentWeekBatch.orders.length : 0,
+    historicalGrossTotal,
+    historicalNetTotal,
+    historicalCommissionTotal,
+    historicalOrdersCount,
+    nextPayoutLabel: earliestPending?.window?.payoutLabel || getCurrentPlatformBatchWindow(platform).payoutLabel,
+  };
+}
+
+export async function recordPlatformDifferenceExpense(supabase, brandId, { platformName, rangeLabel, diffAbs, notes = '' }) {
+  if (!supabase || !brandId || diffAbs <= 0) return;
+  try {
+    const { data: setRows } = await supabase
+      .from('restaurant_settings')
+      .select('id, brand_concepts')
+      .eq('brand_id', brandId);
+    const primaryRow = Array.isArray(setRows) && setRows.length > 0 ? setRows[0] : null;
+    const concepts = Array.isArray(primaryRow?.brand_concepts) ? primaryRow.brand_concepts : [];
+    const existingFin = concepts.find(c => c && c.id === 'financials_config')?.data;
+    if (!existingFin) return;
+
+    const newExpense = {
+      id: `exp_plat_${Date.now()}`,
+      date: new Date().toISOString().split('T')[0],
+      created_at: new Date().toISOString(),
+      category: 'Plataformas / Marketing',
+      description: `Ajuste / Ads ${platformName} (${rangeLabel})${notes ? ` · ${notes}` : ''}`,
+      amount: Math.round(diffAbs),
+      paymentMethod: platformName,
+      isPlatformAdjustment: true,
+    };
+
+    const updatedFin = {
+      ...existingFin,
+      expenses: [newExpense, ...(Array.isArray(existingFin.expenses) ? existingFin.expenses : [])],
+    };
+
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(`aa_financials_${brandId}`, JSON.stringify(updatedFin));
+      window.dispatchEvent(new CustomEvent('aa_financials_updated', { detail: updatedFin }));
+    }
+
+    await Promise.all(
+      (setRows || []).map(row => {
+        const nextConcepts = [
+          ...(Array.isArray(row.brand_concepts) ? row.brand_concepts.filter(c => c && c.id !== 'financials_config') : []),
+          { id: 'financials_config', updated_at: new Date().toISOString(), data: updatedFin },
+        ];
+        return supabase
+          .from('restaurant_settings')
+          .update({ brand_concepts: nextConcepts, updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+      })
+    );
+  } catch (err) {
+    console.warn('[deliveryPlatforms] recordPlatformDifferenceExpense warning:', err);
+  }
+}
+
 export function getConfiguredPlatforms(restaurantSettings) {
   const concepts = Array.isArray(restaurantSettings?.brand_concepts)
     ? restaurantSettings.brand_concepts
