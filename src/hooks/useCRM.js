@@ -557,6 +557,7 @@ export function useCRM() {
       const phone = displayCustomerPhone(dc.phone);
       const normPhone = normalizePhone(dc.phone);
       const { cleanName, address, notes } = parseCustomerInfo(dc.name, '', dc.notes);
+      if (/^(rappi|uber\s*eats|didi\s*food|ifood|domicilios\.com)$/i.test(String(cleanName || '').trim())) return;
       if (!normPhone && isAnonymousCustomerName(cleanName)) return;
 
       const customerKey = normPhone ? normPhone : `name:${cleanName.toLowerCase()}`;

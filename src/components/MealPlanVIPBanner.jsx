@@ -80,6 +80,21 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
   // Modal de Login / Ver Planes para visitantes
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [modalTab, setModalTab] = useState('login'); // 'login' | 'plans'
+
+  // Deep-link directo desde CRM / WhatsApp (?open=planes o ?open=vip)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !programConfig?.is_enabled) return;
+    const params = new URLSearchParams(window.location.search);
+    const openParam = String(params.get('open') || params.get('plan') || '').toLowerCase();
+    if (openParam === 'planes' || openParam === 'vip' || openParam === 'tiquetera') {
+      if (activePlan) {
+        setShowMemberDrawer(true);
+      } else {
+        setModalTab('plans');
+        setShowAuthModal(true);
+      }
+    }
+  }, [programConfig?.is_enabled, activePlan]);
   const [includeDeliveryInPreview, setIncludeDeliveryInPreview] = useState(true);
   const [loginInput, setLoginInput] = useState('');
   const [showHistory, setShowHistory] = useState(false);

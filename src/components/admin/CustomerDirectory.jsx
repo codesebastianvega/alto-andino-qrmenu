@@ -237,7 +237,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       return `Hola ${firstName}! Hace ${customer.daysSinceLastVisit || ''} días no te preparamos${dish} en ${brandName} 😋. Hoy tenemos platos frescos listos para salir si te provoca pedir: ${publicMenuUrl}?src=reactivacion`;
     }
     if (type === 'vip_invite') {
-      return `Hola ${firstName}! ⭐ Vemos que ya llevas ${customer.ordersCount} pedidos con nosotros y te encanta${dish}. Con nuestra Tiquetera Semanal te salen más económicos todos los días. ¿Te cuento cómo funciona?`;
+      return `Hola ${firstName}! ⭐ Vemos que ya llevas ${customer.ordersCount} pedidos con nosotros y te encanta${dish}. Con nuestra Tiquetera Semanal te salen más económicos todos los días. Mira las opciones y únete directo aquí: ${publicMenuUrl}?open=planes&src=crm_vip`;
     }
     if (type === 'second_order') {
       return `Hola ${firstName}! Gracias por probar${dish} hace ${customer.daysSinceLastVisit} días en ${brandName}. Hoy tenemos el menú del día recién salido por si te provoca repetir: ${publicMenuUrl}?src=segundacompra`;
@@ -376,14 +376,15 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
   const handleGenerateAiMessage = async () => {
     if (!activeOpp || !brandId) return;
     const c = activeOpp.customer;
+    const vipJoinUrl = `${publicMenuUrl}?open=planes&src=crm_vip`;
     const toneInstruction =
       aiTone === 'vip_offer'
-        ? 'Invítalo sutilmente a probar nuestra Tiquetera / Plan Semanal para ahorrar en sus almuerzos.'
+        ? `Invítalo a unirse a nuestra Tiquetera / Planes VIP para ahorrar en sus almuerzos. NO lo invites a "ver el menú" (él ya conoce nuestra carta); dale el link DIRECTO para ver los planes y unirse: ${vipJoinUrl}`
         : aiTone === 'fiado_soft'
-        ? `Recuérdale muy amablemente su saldo fiado de ${formatCurrency(c.pendingDebt || 0)} sin sonar cobrador.`
+        ? `Recuérdale muy amablemente su saldo fiado de ${formatCurrency(c.pendingDebt || 0)} sin sonar cobrador. No incluyas link del menú.`
         : aiTone === 'reactivate'
-        ? 'Motívalo a volver a pedir hoy mencionando su plato favorito con antojo genuino.'
-        : 'Tono cálido, cercano y humano de restaurante artesanal en Colombia.';
+        ? `Motívalo a volver a pedir hoy mencionando su plato favorito con antojo genuino e incluye el link directo de la carta: ${publicMenuUrl}?src=crm_ai`
+        : `Tono cálido, cercano y humano de restaurante artesanal en Colombia. Incluye el link si aporta valor: ${publicMenuUrl}?src=crm_ai`;
 
     const prompt = `Redacta UN solo mensaje corto de WhatsApp (máximo 3-4 líneas, sin asunto ni comillas, listo para copiar y pegar) de parte del restaurante "${brandName}" para el cliente "${c.name}".
 Contexto real del cliente:
@@ -395,13 +396,14 @@ Contexto real del cliente:
 - Preferencias / alergias: ${c.preferences || 'Ninguna registrada'}
 - Notas internas: ${c.crmNotes || 'Ninguna'}
 - Deuda fiada pendiente: ${c.pendingDebt > 0 ? formatCurrency(c.pendingDebt) : 'Ninguna'}
-- Link del menú: ${publicMenuUrl}?src=crm_ai
+- Link directo para unirse a Tiquetera / Planes VIP: ${vipJoinUrl}
+- Link del menú general: ${publicMenuUrl}?src=crm_ai
 
 Objetivo y tono: ${toneInstruction}
 Reglas:
 - Español natural colombiano, cercano, breve y profesional (máximo 2 emojis).
 - Si el motivo de cancelación parece texto basura o sin sentido (ej. "Oooo"), ignóralo y habla en general del pedido anterior.
-- Incluye el link del menú solo si aporta valor para pedir hoy.
+- Si es invitación a Plan VIP / Tiquetera, usa SIEMPRE el link directo de planes (${vipJoinUrl}) y NO lo mandes a "ver el menú".
 - Devuelve ÚNICAMENTE el texto del mensaje final.`;
 
     const aiText = await generateText({
@@ -956,7 +958,7 @@ Reglas:
                     </td>
                   </tr>
                 ) : (
-                  directoryList.map(c => {
+                  directoryList.map((c, rowIdx) => {
                     const meta = getBucketMeta(c);
                     const vipLabel = getVipShortLabel(c.vipPlan);
                     const initials = String(c.name || '?')
@@ -966,6 +968,7 @@ Reglas:
                       .join('')
                       .toUpperCase();
                     const isStageOpen = openStageKey === c.key;
+                    const openUpwards = directoryList.length > 3 && rowIdx >= directoryList.length - 2;
 
                     return (
                       <tr
@@ -1020,7 +1023,11 @@ Reglas:
                           )}
 
                           {isStageOpen && (
-                            <div className="absolute left-4 top-11 z-30 w-44 rounded-2xl bg-white border border-stone-200 shadow-xl p-1.5 space-y-0.5">
+                            <div
+                              className={`absolute left-4 z-40 w-44 flex flex-col rounded-2xl bg-white border border-stone-200 shadow-xl p-1.5 gap-0.5 ${
+                                openUpwards ? 'bottom-11' : 'top-11'
+                              }`}
+                            >
                               {INLINE_STAGES.map(st => (
                                 <button
                                   key={st.id}
@@ -1030,7 +1037,7 @@ Reglas:
                                     setOpenStageKey(null);
                                     toast.success(`${c.name} clasificado como ${st.label}`);
                                   }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                                  className="block w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer"
                                 >
                                   {st.label}
                                 </button>
@@ -1043,7 +1050,7 @@ Reglas:
                                   toggleArchiveCustomer(c.key);
                                   toast.success(`${c.name} archivado`);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                className="block w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
                               >
                                 🗑️ Archivar / Prueba
                               </button>
