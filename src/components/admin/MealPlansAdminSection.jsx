@@ -48,7 +48,10 @@ export default function MealPlansAdminSection({
   crmByPhone = {},
   modeFilter = 'all',
   prefillCustomer = null,
-  onConsumePrefill = null
+  onConsumePrefill = null,
+  embeddedMode = false,
+  externalActiveTab = null,
+  createTrigger = 0
 }) {
   const [activeTab, setActiveTab] = useState('subscribers'); // 'subscribers' | 'config'
   const [plans, setPlans] = useState([]);
@@ -330,6 +333,19 @@ export default function MealPlansAdminSection({
     }
   }, [prefillCustomer, openCreateModal, onConsumePrefill]);
 
+  useEffect(() => {
+    if (externalActiveTab === 'subscribers' || externalActiveTab === 'config') {
+      setActiveTab(externalActiveTab);
+    }
+  }, [externalActiveTab]);
+
+  useEffect(() => {
+    if (createTrigger > 0) {
+      setActiveTab('subscribers');
+      openCreateModal(null);
+    }
+  }, [createTrigger, openCreateModal]);
+
   const openEditModal = (plan) => {
     setEditingPlanId(plan.id || plan.code);
     const detectedSoup = getPlanSoupMode(plan, programConfig);
@@ -548,8 +564,9 @@ export default function MealPlansAdminSection({
   }, [plans, modeFilter]);
 
   return (
-    <div className="mb-8 rounded-3xl bg-white border border-stone-200/90 shadow-sm overflow-hidden">
-      {/* Cabecera Multi-Tenant con Selector de Pestañas (CRM Suscriptores vs Configurador del Add-on) */}
+    <div className={embeddedMode ? 'rounded-3xl bg-white border border-stone-200/90 shadow-xs overflow-hidden' : 'mb-8 rounded-3xl bg-white border border-stone-200/90 shadow-sm overflow-hidden'}>
+      {/* Cabecera Multi-Tenant con Selector de Pestañas (solo en modo standalone, oculta en AdminVIPPlans para evitar doble cabecera) */}
+      {!embeddedMode && (
       <div className="bg-gradient-to-r from-[#11241C] via-[#183328] to-stone-900 p-5 sm:p-6 text-white">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -642,6 +659,7 @@ export default function MealPlansAdminSection({
           </div>
         </div>
       </div>
+      )}
 
       {/* PESTAÑA 1: TARJETAS CRM DE SUSCRIPTORES (CON JERARQUÍA VISUAL Y PIN GPS) */}
       {activeTab === 'subscribers' ? (

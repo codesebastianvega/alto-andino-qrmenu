@@ -3,7 +3,6 @@ import {
   Ticket,
   Users,
   Search,
-  Wallet,
   Crown,
   Sparkles,
   UserPlus,
@@ -11,7 +10,9 @@ import {
   Clock,
   Phone,
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Settings,
+  Plus
 } from 'lucide-react';
 import MealPlansAdminSection from '../components/admin/MealPlansAdminSection';
 import { useAdminPromotionsData } from '../hooks/promotions/useAdminPromotionsData';
@@ -30,11 +31,12 @@ export default function AdminVIPPlans() {
   const { restaurantSettings } = useMenuData();
   const { customers, loading: crmLoading, refresh: refreshCRM } = useCRM();
 
-  const [sectionTab, setSectionTab] = useState('plans'); // 'plans' | 'crm'
+  const [sectionTab, setSectionTab] = useState('plans'); // 'plans' | 'crm' | 'config'
   const [modeFilter, setModeFilter] = useState('all'); // 'all' | 'credits' | 'fiado_tope' | 'fiado_margin_floor'
   const [crmFilter, setCrmFilter] = useState('all'); // 'all' | 'debt' | 'vip'
   const [crmSearch, setCrmSearch] = useState('');
   const [prefillCustomer, setPrefillCustomer] = useState(null);
+  const [createTrigger, setCreateTrigger] = useState(0);
 
   const configuredPlans = useMemo(
     () => getConfiguredMealPlans(restaurantSettings),
@@ -129,7 +131,7 @@ export default function AdminVIPPlans() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex p-1 rounded-2xl bg-stone-100 border border-stone-200">
             <button
               type="button"
@@ -141,7 +143,7 @@ export default function AdminVIPPlans() {
               }`}
             >
               <Ticket className="w-3.5 h-3.5" />
-              Planes VIP ({kpis.totalPlans})
+              Suscriptores ({kpis.totalPlans})
             </button>
             <button
               type="button"
@@ -155,7 +157,30 @@ export default function AdminVIPPlans() {
               <Users className="w-3.5 h-3.5" />
               CRM & Cartera ({kpis.debtorsCount})
             </button>
+            <button
+              type="button"
+              onClick={() => setSectionTab('config')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+                sectionTab === 'config'
+                  ? 'bg-stone-900 text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Configurar
+            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSectionTab('plans');
+              setCreateTrigger(c => c + 1);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Miembro VIP
+          </button>
           <button
             type="button"
             onClick={refreshCRM}
@@ -216,30 +241,31 @@ export default function AdminVIPPlans() {
         </div>
       </div>
 
-      {sectionTab === 'plans' ? (
+      {sectionTab === 'plans' || sectionTab === 'config' ? (
         <div className="space-y-4">
-          {/* Filtros por modalidad de plan */}
-          <div className="flex flex-wrap items-center gap-2">
-            {[
-              { id: 'all', label: `Todos (${kpis.totalPlans})` },
-              { id: PLAN_MODES.CREDITS, label: `🎟️ Tiqueteras (${kpis.creditsCount})` },
-              { id: PLAN_MODES.FIADO_TOPE, label: `🤝 Fiado con Tope (${kpis.fiadoTopeCount})` },
-              { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `💚 Fiado VIP Margen (${kpis.fiadoMarginCount})` }
-            ].map(pill => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setModeFilter(pill.id)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer border ${
-                  modeFilter === pill.id
-                    ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
-                    : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
+          {sectionTab === 'plans' && (
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: 'all', label: `Todos (${kpis.totalPlans})` },
+                { id: PLAN_MODES.CREDITS, label: `🎟️ Tiqueteras (${kpis.creditsCount})` },
+                { id: PLAN_MODES.FIADO_TOPE, label: `🤝 Fiado con Tope (${kpis.fiadoTopeCount})` },
+                { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `💚 Fiado VIP Margen (${kpis.fiadoMarginCount})` }
+              ].map(pill => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setModeFilter(pill.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer border ${
+                    modeFilter === pill.id
+                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+                      : 'bg-white text-stone-600 border-stone-200 hover:border-stone-400'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <MealPlansAdminSection
             brandId={promoData.activeBrandId}
@@ -250,6 +276,9 @@ export default function AdminVIPPlans() {
             modeFilter={modeFilter}
             prefillCustomer={prefillCustomer}
             onConsumePrefill={() => setPrefillCustomer(null)}
+            embeddedMode={true}
+            externalActiveTab={sectionTab === 'config' ? 'config' : 'subscribers'}
+            createTrigger={createTrigger}
           />
         </div>
       ) : (

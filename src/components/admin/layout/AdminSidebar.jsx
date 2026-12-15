@@ -1,14 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Beaker, Shield, Star, Globe } from 'lucide-react';
 import {
   Icons,
   ADMIN_ROLES,
-  CARTA_ITEMS,
-  PROD_ITEMS,
-  ADMIN_ITEMS,
-  WEB_ITEMS,
-  NavSection
+  VENTAS_VIP_ITEMS,
+  MENU_PRODUCCION_ITEMS,
+  MARCA_LOCAL_ITEMS,
+  CollapsibleNavGroup
 } from './AdminNavConfig';
 
 export default function AdminSidebar({
@@ -30,10 +29,28 @@ export default function AdminSidebar({
   startTrial,
   setShowPlanSelector
 }) {
+  const [openGroups, setOpenGroups] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('aa_sidebar_groups_v1');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return { ventas_vip: true, menu_prod: false, marca_local: false };
+  });
+
+  const toggleGroup = (key) => {
+    setOpenGroups(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem('aa_sidebar_groups_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   return (
     <aside
       className={`hidden lg:flex fixed left-0 top-0 bottom-0 bg-[#0F170F] border-r border-white/5 flex-col z-50 transition-all duration-300 ${
-        isCollapsed ? 'w-20' : 'w-[240px]'
+        isCollapsed ? 'w-20' : 'w-[264px]'
       }`}
     >
       <div className="flex flex-col h-full">
@@ -45,167 +62,111 @@ export default function AdminSidebar({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto custom-scrollbar pt-5 px-4 space-y-6">
+        <div className="flex-1 overflow-y-auto custom-scrollbar pt-4 px-3.5 space-y-5">
           {ADMIN_ROLES.includes(user.role) && (
-            <div className="space-y-3">
-              <motion.button
-                whileHover={{ scale: 1.01, y: -1 }}
-                whileTap={{ scale: 0.99 }}
+            <div className="space-y-2">
+              {!isCollapsed && (
+                <div className="flex items-center justify-between px-1 pb-0.5">
+                  <span className="text-[10px] font-bold text-white/30 uppercase tracking-[0.2em]">Principal</span>
+                  <div className="h-px flex-1 bg-white/[0.07] ml-3" />
+                </div>
+              )}
+
+              {/* 1. Inteligencia (Misma geometría simétrica) */}
+              <button
+                type="button"
                 onClick={() => handleSelectPage('analytics', 'Centro de Inteligencia', 'advanced_analytics')}
-                className={`w-full group relative overflow-hidden transition-all duration-500 ${isCollapsed ? 'h-14' : 'h-[92px]'} rounded-2xl flex items-center ${
+                title={isCollapsed ? 'Inteligencia' : undefined}
+                className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                   currentPage === 'analytics'
-                    ? 'bg-white/[0.08] shadow-lg shadow-brand-primary/5'
-                    : 'bg-white/[0.02] hover:bg-white/[0.04]'
+                    ? 'bg-emerald-500/15 border-emerald-400/35 ring-1 ring-emerald-400/20 shadow-md shadow-emerald-950/30'
+                    : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                 } ${!planLoading && !can('advanced_analytics') && !isCollapsed ? 'opacity-70 grayscale-[0.4]' : ''}`}
               >
-                <div className="absolute inset-0 backdrop-blur-xl pointer-events-none" />
-                <div className={`absolute inset-0 rounded-2xl border transition-all duration-500 ${
-                  currentPage === 'analytics' ? 'border-brand-primary/30' : 'border-white/[0.05] group-hover:border-white/10'
-                }`} />
-                <div className="absolute inset-0 opacity-10 group-hover:opacity-20 transition-opacity duration-700 pointer-events-none">
-                  <motion.div
-                    animate={{ opacity: [0.03, 0.08, 0.03], scale: [1, 1.1, 1] }}
-                    transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
-                    className="absolute -top-1/2 -left-1/2 w-[200%] h-[200%] bg-[radial-gradient(circle_at_center,_var(--color-brand-primary)_0%,_transparent_60%)] opacity-[0.05]"
-                  />
-                </div>
-                <motion.div
-                  initial={{ x: '-100%' }}
-                  animate={{ x: '200%' }}
-                  transition={{ duration: 6, repeat: Infinity, repeatDelay: 5, ease: 'easeInOut' }}
-                  className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent skew-x-[-25deg] pointer-events-none"
-                />
-                <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.08] group-hover:opacity-[0.14] transition-opacity duration-500">
-                  <svg width="100%" height="100%" viewBox="0 0 120 40" preserveAspectRatio="none">
-                    <motion.path
-                      d="M0 30 Q 15 35, 30 20 T 60 25 T 90 15 T 120 22"
-                      fill="none"
-                      stroke="var(--color-brand-primary)"
-                      strokeWidth="1.2"
-                      initial={{ pathLength: 0 }}
-                      animate={{ pathLength: 1 }}
-                      transition={{ duration: 4, repeat: Infinity, ease: 'linear' }}
-                    />
-                  </svg>
-                </div>
-
-                <div className={`relative z-10 flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-5 gap-4'}`}>
-                  <div className="relative group/icon flex shrink-0 items-center justify-center">
-                    <div
-                      className={`w-11 h-11 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center transition-all duration-500 relative ${
-                        currentPage === 'analytics'
-                          ? 'bg-brand-primary/20 text-brand-primary'
-                          : 'bg-white/5 text-white/40 group-hover:text-white/80 group-hover:bg-white/10'
-                      }`}
-                      style={currentPage === 'analytics' ? { boxShadow: '0 0 20px -5px var(--color-brand-primary)' } : {}}
-                    >
-                      <div className={`absolute inset-0 rounded-full border transition-colors duration-500 ${
-                        currentPage === 'analytics' ? 'border-brand-primary/40' : 'border-white/[0.08]'
-                      }`} />
-                      <Icons.Strategy />
-                    </div>
-                    <div className="absolute -top-0.5 -right-0.5 flex h-3 w-3">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-primary opacity-60"></span>
-                      <span className="relative inline-flex rounded-full h-3 w-3 bg-brand-primary shadow-[0_0_10px_var(--color-brand-primary)] border border-[#0d0d0d]"></span>
-                    </div>
+                <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 relative ${
+                    currentPage === 'analytics' ? 'bg-emerald-400/25 text-emerald-300' : 'bg-emerald-500/10 text-emerald-400/80 group-hover:text-emerald-300'
+                  }`}>
+                    <Icons.Strategy />
+                    <span className="absolute -top-0.5 -right-0.5 flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 border border-[#0F170F]"></span>
+                    </span>
                   </div>
-
                   {!isCollapsed && (
                     <div className="text-left flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <p className={`text-[14px] font-bold leading-none tracking-tight transition-colors duration-300 ${
-                          currentPage === 'analytics' ? 'text-white' : 'text-white/60 group-hover:text-white'
-                        }`}>
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'analytics' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>
                           Inteligencia
                         </p>
                         {!planLoading && !can('advanced_analytics') && (
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-amber-500/60 shrink-0">
+                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-amber-500/70 shrink-0">
                             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                           </svg>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 mt-2.5">
-                        <div className="h-[2px] w-8 rounded-full overflow-hidden bg-white/10 relative">
-                          <motion.div
-                            animate={{ x: ['-100%', '100%'] }}
-                            transition={{ duration: 4, repeat: Infinity, ease: 'linear' }}
-                            className="absolute inset-0 w-1/2 bg-brand-primary/80"
-                          />
-                        </div>
-                        <p className={`text-[9px] font-medium uppercase tracking-[0.2em] transition-colors duration-300 truncate ${
-                          currentPage === 'analytics' ? 'text-white/80' : 'text-white/30 group-hover:text-white/50'
-                        }`}>
-                          Análisis
-                        </p>
-                      </div>
+                      <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Análisis & Métricas</p>
                     </div>
                   )}
                 </div>
-              </motion.button>
+              </button>
 
-              {/* Finanzas & Contabilidad Card */}
+              {/* 2. Finanzas (Misma geometría simétrica) */}
               <button
+                type="button"
                 onClick={() => handleSelectPage('finance', 'Finanzas & Contabilidad')}
-                className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-10' : 'h-11'} rounded-xl border border-white/5 flex items-center ${
+                title={isCollapsed ? 'Finanzas' : undefined}
+                className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                   currentPage === 'finance'
-                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 shadow-md shadow-emerald-950/20'
-                    : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10 text-white/60 hover:text-white'
+                    ? 'bg-teal-500/15 border-teal-400/35 ring-1 ring-teal-400/20 shadow-md shadow-teal-950/30'
+                    : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                 }`}
               >
-                <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${currentPage === 'finance' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    currentPage === 'finance' ? 'bg-teal-400/25 text-teal-300' : 'bg-teal-500/10 text-teal-400/80 group-hover:text-teal-300'
+                  }`}>
                     <Icons.Finance />
                   </div>
                   {!isCollapsed && (
-                    <div className="text-left flex-1 flex items-center justify-between">
-                      <p className={`text-[12px] font-bold leading-none ${currentPage === 'finance' ? 'text-white' : 'text-white/60'}`}>
-                        Finanzas
-                      </p>
-                      <span className="text-[9px] font-black tracking-wider uppercase px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        PRO
-                      </span>
+                    <div className="text-left flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'finance' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>
+                          Finanzas
+                        </p>
+                        <span className="text-[9px] font-black tracking-wider uppercase px-1.5 py-0.5 rounded-md bg-teal-500/20 text-teal-300 border border-teal-500/30 shrink-0">
+                          PRO
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Caja, P&L & Cartera</p>
                     </div>
                   )}
                 </div>
               </button>
 
-              {/* Carta & Opciones Card */}
+              {/* 3. Carta & Opciones (Acceso rápido simétrico siempre a 1 clic) */}
               <button
+                type="button"
                 onClick={() => handleSelectPage('live_menu', 'Carta & Opciones')}
-                className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-10' : 'h-11'} rounded-xl border border-white/5 flex items-center ${
+                title={isCollapsed ? 'Carta & Opciones' : undefined}
+                className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                   currentPage === 'live_menu'
-                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300 shadow-md shadow-emerald-950/20'
-                    : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10 text-white/60 hover:text-white'
+                    ? 'bg-amber-500/15 border-amber-400/35 ring-1 ring-amber-400/20 shadow-md shadow-amber-950/30'
+                    : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                 }`}
               >
-                <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${currentPage === 'live_menu' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    currentPage === 'live_menu' ? 'bg-amber-400/25 text-amber-300' : 'bg-amber-500/10 text-amber-400/80 group-hover:text-amber-300'
+                  }`}>
                     <Icons.LiveMenu />
                   </div>
                   {!isCollapsed && (
-                    <div className="text-left flex-1">
-                      <p className={`text-[12px] font-bold leading-none ${currentPage === 'live_menu' ? 'text-white' : 'text-white/60'}`}>Carta & Opciones</p>
-                    </div>
-                  )}
-                </div>
-              </button>
-
-              {/* Campañas & Descuentos Card */}
-              <button
-                onClick={() => handleSelectPage('promotions', 'Campañas & Descuentos')}
-                className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-10' : 'h-11'} rounded-xl border border-white/5 flex items-center ${
-                  currentPage === 'promotions'
-                    ? 'bg-rose-500/15 border-rose-500/30 text-rose-300 shadow-md shadow-rose-950/20'
-                    : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10 text-white/60 hover:text-white'
-                }`}
-              >
-                <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${currentPage === 'promotions' ? 'bg-rose-500/20 text-rose-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
-                    <Icons.Promotions />
-                  </div>
-                  {!isCollapsed && (
-                    <div className="text-left flex-1">
-                      <p className={`text-[12px] font-bold leading-none ${currentPage === 'promotions' ? 'text-white' : 'text-white/60'}`}>Campañas & Descuentos</p>
+                    <div className="text-left flex-1 min-w-0">
+                      <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'live_menu' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>
+                        Carta & Opciones
+                      </p>
+                      <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Control Rápido en Vivo</p>
                     </div>
                   )}
                 </div>
@@ -213,31 +174,35 @@ export default function AdminSidebar({
             </div>
           )}
 
-          {/* 2. SECCION OPERACION */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              {!isCollapsed && <span className="text-[10px] font-bold text-white/20 uppercase tracking-[0.2em]">Operación</span>}
-              <div className="h-px flex-1 bg-white/5 ml-3" />
-            </div>
+          {/* 2. SECCION OPERACION (Misma geometría exacta: h-[52px], w-8 h-8, border-white/[0.08]) */}
+          <div className="space-y-2">
+            {!isCollapsed && (
+              <div className="flex items-center justify-between px-1 pb-0.5">
+                <span className="text-[10px] font-bold text-white/30 uppercase tracking-[0.2em]">Operación</span>
+                <div className="h-px flex-1 bg-white/[0.07] ml-3" />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2">
               {user.role !== 'kitchen' && (
                 <button
+                  type="button"
                   onClick={() => handleSelectPage('orders', 'Pedidos')}
-                  className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-12' : 'h-14'} rounded-xl border border-white/5 flex items-center ${
+                  title={isCollapsed ? 'Pedidos' : undefined}
+                  className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                     currentPage === 'orders'
-                      ? 'bg-gradient-to-r from-blue-900/40 to-blue-950/40 border-blue-500/20 ring-1 ring-blue-500/20 shadow-lg shadow-blue-950/40'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10'
+                      ? 'bg-blue-500/15 border-blue-400/35 ring-1 ring-blue-400/20 shadow-md shadow-blue-950/30'
+                      : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                   }`}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${currentPage === 'orders' ? 'bg-blue-400/20 text-blue-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                  <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${currentPage === 'orders' ? 'bg-blue-400/25 text-blue-300' : 'bg-blue-500/10 text-blue-400/80 group-hover:text-blue-300'}`}>
                       <Icons.Orders />
                     </div>
                     {!isCollapsed && (
-                      <div className="text-left flex-1">
-                        <p className={`text-[13px] font-bold leading-none ${currentPage === 'orders' ? 'text-white' : 'text-white/60'}`}>Pedidos</p>
-                        <p className="text-[9px] text-white/30 font-medium mt-1">Gestión en Vivo</p>
+                      <div className="text-left flex-1 min-w-0">
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'orders' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Pedidos</p>
+                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Gestión en Vivo</p>
                       </div>
                     )}
                   </div>
@@ -246,35 +211,37 @@ export default function AdminSidebar({
 
               {user.role !== 'waiter' && (
                 <button
-                  onClick={() => handleSelectPage('kitchen', 'Cocina', 'kitchen_display')}
-                  className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-12' : 'h-14'} rounded-xl border border-white/5 flex items-center ${
-                    currentPage === 'kitchen'
-                      ? 'bg-gradient-to-r from-orange-900/40 to-orange-950/40 border-orange-500/20 ring-1 ring-orange-500/20 shadow-lg shadow-orange-950/40'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10'
+                  type="button"
+                  onClick={() => handleSelectPage('kitchen', 'Cocina & Barra', 'kitchen_display')}
+                  title={isCollapsed ? 'Cocina & Barra' : undefined}
+                  className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
+                    currentPage === 'kitchen' || currentPage === 'bar'
+                      ? 'bg-orange-500/15 border-orange-400/35 ring-1 ring-orange-400/20 shadow-md shadow-orange-950/30'
+                      : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                   } ${!planLoading && !can('kitchen_display') ? 'opacity-70 grayscale-[0.4]' : ''}`}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${currentPage === 'kitchen' ? 'bg-orange-400/20 text-orange-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                  <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${currentPage === 'kitchen' || currentPage === 'bar' ? 'bg-orange-400/25 text-orange-300' : 'bg-orange-500/10 text-orange-400/80 group-hover:text-orange-300'}`}>
                       <div className="relative">
                         <Icons.Kitchen />
                         {!planLoading && can('kitchen_display') && (newOrdersCount + preparingOrdersCount) > 0 && <span className="absolute -top-1 -right-1 w-2 h-2 bg-orange-500 rounded-full animate-ping" />}
                       </div>
                     </div>
                     {!isCollapsed && (
-                      <div className="text-left flex-1 flex justify-between items-center pr-1">
-                        <div>
+                      <div className="text-left flex-1 flex justify-between items-center min-w-0 pr-0.5">
+                        <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <p className={`text-[13px] font-bold leading-none ${currentPage === 'kitchen' ? 'text-white' : 'text-white/60'}`}>Cocina</p>
+                            <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'kitchen' || currentPage === 'bar' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Cocina & Barra</p>
                             {!planLoading && !can('kitchen_display') && (
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-amber-500">
+                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-amber-500 shrink-0">
                                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                               </svg>
                             )}
                           </div>
-                          <p className="text-[9px] text-white/30 font-medium mt-1">Pantalla de Producción</p>
+                          <p className="text-[10px] text-white/40 font-medium mt-1 truncate">KDS Cocina · BDS Barra</p>
                         </div>
                         {!planLoading && can('kitchen_display') && (newOrdersCount > 0 || preparingOrdersCount > 0) && (
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 shrink-0">
                             {newOrdersCount > 0 && (
                               <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} className="bg-blue-500 text-white text-[10px] font-black h-4 px-1.5 flex items-center justify-center rounded-sm shadow-sm">
                                 {newOrdersCount}
@@ -293,58 +260,25 @@ export default function AdminSidebar({
                 </button>
               )}
 
-              {user.role !== 'waiter' && (
-                <button
-                  onClick={() => handleSelectPage('bar', 'Barra (BDS)', 'bar_display')}
-                  className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-12' : 'h-14'} rounded-xl border border-white/5 flex items-center ${
-                    currentPage === 'bar'
-                      ? 'bg-gradient-to-r from-cyan-900/40 to-cyan-950/40 border-cyan-500/20 ring-1 ring-cyan-500/20 shadow-lg shadow-cyan-950/40'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10'
-                  } ${!planLoading && !can('bar_display') ? 'opacity-70 grayscale-[0.4]' : ''}`}
-                >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${currentPage === 'bar' ? 'bg-cyan-400/20 text-cyan-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
-                      <div className="relative">
-                        <Icons.Bar />
-                        {!planLoading && can('bar_display') && (newOrdersCount + preparingOrdersCount) > 0 && <span className="absolute -top-1 -right-1 w-2 h-2 bg-cyan-400 rounded-full animate-ping" />}
-                      </div>
-                    </div>
-                    {!isCollapsed && (
-                      <div className="text-left flex-1 flex justify-between items-center pr-1">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <p className={`text-[13px] font-bold leading-none ${currentPage === 'bar' ? 'text-white' : 'text-white/60'}`}>Barra (BDS)</p>
-                            {!planLoading && !can('bar_display') && (
-                              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" className="text-amber-500">
-                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                              </svg>
-                            )}
-                          </div>
-                          <p className="text-[9px] text-white/30 font-medium mt-1">Coctelería & Bebidas</p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </button>
-              )}
-
               {user.role !== 'kitchen' && (
                 <button
+                  type="button"
                   onClick={() => handleSelectPage('waiter', 'Toma de Pedidos')}
-                  className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-12' : 'h-14'} rounded-xl border border-white/5 flex items-center ${
+                  title={isCollapsed ? 'Toma de Pedidos' : undefined}
+                  className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                     currentPage === 'waiter'
-                      ? 'bg-gradient-to-r from-emerald-900/40 to-emerald-950/40 border-emerald-500/20 ring-1 ring-emerald-500/20 shadow-lg shadow-emerald-950/40'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10'
+                      ? 'bg-emerald-500/15 border-emerald-400/35 ring-1 ring-emerald-400/20 shadow-md shadow-emerald-950/30'
+                      : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                   }`}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${currentPage === 'waiter' ? 'bg-emerald-400/20 text-emerald-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                  <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${currentPage === 'waiter' ? 'bg-emerald-400/25 text-emerald-300' : 'bg-emerald-500/10 text-emerald-400/80 group-hover:text-emerald-300'}`}>
                       <Icons.Waiter />
                     </div>
                     {!isCollapsed && (
-                      <div className="text-left flex-1">
-                        <p className={`text-[13px] font-bold leading-none ${currentPage === 'waiter' ? 'text-white' : 'text-white/60'}`}>Toma de Pedidos</p>
-                        <p className="text-[9px] text-white/30 font-medium mt-1">POS / Modo Mesero</p>
+                      <div className="text-left flex-1 min-w-0">
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'waiter' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Toma de Pedidos</p>
+                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">POS / Modo Mesero</p>
                       </div>
                     )}
                   </div>
@@ -353,21 +287,23 @@ export default function AdminSidebar({
 
               {(ADMIN_ROLES.includes(user.role) || user.role === 'cashier') && (
                 <button
+                  type="button"
                   onClick={() => handleSelectPage('operations', 'Turno & Caja')}
-                  className={`w-full group relative overflow-hidden transition-all duration-300 ${isCollapsed ? 'h-12' : 'h-14'} rounded-xl border border-white/5 flex items-center ${
+                  title={isCollapsed ? 'Turno & Caja' : undefined}
+                  className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                     currentPage === 'operations'
-                      ? 'bg-gradient-to-r from-violet-900/40 to-violet-950/40 border-violet-500/20 ring-1 ring-violet-500/20 shadow-lg shadow-violet-950/40'
-                      : 'bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/10'
+                      ? 'bg-violet-500/15 border-violet-400/35 ring-1 ring-violet-400/20 shadow-md shadow-violet-950/30'
+                      : 'bg-white/[0.03] border-white/[0.08] hover:bg-white/[0.06] hover:border-white/15'
                   }`}
                 >
-                  <div className={`flex items-center ${isCollapsed ? 'justify-center w-full' : 'px-4 gap-3'}`}>
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${currentPage === 'operations' ? 'bg-violet-400/20 text-violet-400' : 'bg-white/5 text-white/40 group-hover:text-white'}`}>
+                  <div className={`flex items-center w-full ${isCollapsed ? 'justify-center' : 'px-3 gap-3'}`}>
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${currentPage === 'operations' ? 'bg-violet-400/25 text-violet-300' : 'bg-violet-500/10 text-violet-400/80 group-hover:text-violet-300'}`}>
                       <Icons.Cash />
                     </div>
                     {!isCollapsed && (
-                      <div className="text-left flex-1">
-                        <p className={`text-[13px] font-bold leading-none ${currentPage === 'operations' ? 'text-white' : 'text-white/60'}`}>Turno & Caja</p>
-                        <p className="text-[9px] text-white/30 font-medium mt-1">Caja & Turno en Vivo</p>
+                      <div className="text-left flex-1 min-w-0">
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'operations' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Turno & Caja</p>
+                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Caja & Turno en Vivo</p>
                       </div>
                     )}
                   </div>
@@ -376,18 +312,58 @@ export default function AdminSidebar({
             </div>
           </div>
 
-          {ADMIN_ROLES.includes(user.role) && (
-            <NavSection title="Administración de Carta" items={CARTA_ITEMS.filter(item => item.id !== 'boku_flyer' || activeBrand?.slug === 'boku-bento')} current={currentPage} onSelect={handleSelectPage} collapsed={isCollapsed} userRole={user.role} planLoading={planLoading} can={can} missingAlerts={missingAlerts} />
-          )}
-          {(ADMIN_ROLES.includes(user.role) || user.role === 'kitchen') && (
-            <NavSection title="Producción e Inventario" items={PROD_ITEMS} current={currentPage} onSelect={handleSelectPage} collapsed={isCollapsed} userRole={user.role} planLoading={planLoading} can={can} missingAlerts={missingAlerts} />
-          )}
-          {ADMIN_ROLES.includes(user.role) && (
-            <>
-              <NavSection title="Administración de Staff & Locales" items={ADMIN_ITEMS} current={currentPage} onSelect={handleSelectPage} collapsed={isCollapsed} userRole={user.role} planLoading={planLoading} can={can} missingAlerts={missingAlerts} />
-              <NavSection title="Presencia Web" items={WEB_ITEMS} current={currentPage} onSelect={handleSelectPage} collapsed={isCollapsed} userRole={user.role} planLoading={planLoading} can={can} missingAlerts={missingAlerts} />
-            </>
-          )}
+          <div className="space-y-1.5 pt-1">
+            {ADMIN_ROLES.includes(user.role) && (
+              <CollapsibleNavGroup
+                groupKey="ventas_vip"
+                title="Ventas, VIP & Canales"
+                items={VENTAS_VIP_ITEMS}
+                current={currentPage}
+                onSelect={handleSelectPage}
+                collapsed={isCollapsed}
+                userRole={user.role}
+                planLoading={planLoading}
+                can={can}
+                missingAlerts={missingAlerts}
+                isOpen={Boolean(openGroups.ventas_vip)}
+                onToggle={toggleGroup}
+              />
+            )}
+
+            {(ADMIN_ROLES.includes(user.role) || user.role === 'kitchen') && (
+              <CollapsibleNavGroup
+                groupKey="menu_prod"
+                title="Menú & Producción"
+                items={MENU_PRODUCCION_ITEMS}
+                current={currentPage}
+                onSelect={handleSelectPage}
+                collapsed={isCollapsed}
+                userRole={user.role}
+                planLoading={planLoading}
+                can={can}
+                missingAlerts={missingAlerts}
+                isOpen={Boolean(openGroups.menu_prod)}
+                onToggle={toggleGroup}
+              />
+            )}
+
+            {ADMIN_ROLES.includes(user.role) && (
+              <CollapsibleNavGroup
+                groupKey="marca_local"
+                title="Marca, Difusión & Local"
+                items={MARCA_LOCAL_ITEMS}
+                current={currentPage}
+                onSelect={handleSelectPage}
+                collapsed={isCollapsed}
+                userRole={user.role}
+                planLoading={planLoading}
+                can={can}
+                missingAlerts={missingAlerts}
+                isOpen={Boolean(openGroups.marca_local)}
+                onToggle={toggleGroup}
+              />
+            )}
+          </div>
 
           {/* SECCIÓN: CUENTA Y EXTRAS */}
           <div className="pt-2 pb-6">
@@ -402,12 +378,25 @@ export default function AdminSidebar({
               {ADMIN_ROLES.includes(user.role) && (
                 <button
                   type="button"
-                  onClick={() => handleSelectPage('aluna_lab')}
-                  className={`group relative mb-3 flex w-full items-center gap-3 overflow-hidden rounded-2xl border px-3 py-3 text-left transition-all duration-300 ${currentPage === 'aluna_lab' ? 'border-emerald-300/50 bg-emerald-400/15' : 'border-emerald-300/20 bg-white/[0.04] hover:border-emerald-300/50 hover:bg-white/[0.08]'} shadow-[0_0_26px_rgba(52,211,153,0.08)]`}
+                  onClick={() => handleSelectPage('aluna_lab', 'Aluna Lab')}
+                  title={isCollapsed ? 'Aluna Lab' : undefined}
+                  className={`group relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[12.5px] font-bold transition-all duration-200 border cursor-pointer ${
+                    isCollapsed ? 'justify-center px-0' : ''
+                  } ${
+                    currentPage === 'aluna_lab'
+                      ? 'border-violet-400/35 bg-violet-500/15 text-white ring-1 ring-violet-400/20'
+                      : 'border-white/[0.08] bg-white/[0.03] text-white/70 hover:text-white hover:bg-white/[0.06] hover:border-white/15'
+                  }`}
                 >
-                  <span className="absolute inset-0 bg-gradient-to-r from-emerald-400/10 via-cyan-300/5 to-violet-400/10 opacity-70" />
-                  <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-300/20 bg-emerald-300/10 text-emerald-200 shadow-[0_0_18px_rgba(52,211,153,0.18)]"><Beaker size={17} /></span>
-                  {!isCollapsed ? <span className="relative min-w-0"><span className="flex items-center gap-2 text-[13px] font-black text-white">Aluna Lab <span className="rounded-full bg-violet-400/15 px-1.5 py-0.5 text-[8px] uppercase tracking-wider text-violet-200">Beta</span></span><span className="mt-0.5 block text-[9px] font-medium text-white/35">Canvas gastronómico</span></span> : null}
+                  <Beaker className={`shrink-0 w-4 h-4 ${currentPage === 'aluna_lab' ? 'text-violet-300' : 'text-emerald-400/80 group-hover:text-emerald-300'}`} />
+                  {!isCollapsed && (
+                    <span className="flex-1 flex items-center justify-between min-w-0">
+                      <span className="truncate">Aluna Lab</span>
+                      <span className="rounded-md bg-violet-500/20 border border-violet-400/30 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-violet-300 shrink-0">
+                        Beta
+                      </span>
+                    </span>
+                  )}
                 </button>
               )}
               {user?.role === 'superadmin' && (

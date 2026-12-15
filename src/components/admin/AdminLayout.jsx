@@ -35,8 +35,7 @@ const AdminTables = lazy(() => import('../../pages/AdminTables'));
 const AdminDeliveryDrivers = lazy(() => import('../../pages/AdminDeliveryDrivers'));
 const AdminOrders = lazy(() => import('../../pages/AdminOrders'));
 const AdminOperations = lazy(() => import('../../pages/AdminOperations'));
-const AdminKitchen = lazy(() => import('../../pages/AdminKitchen'));
-const AdminBar = lazy(() => import('../../pages/AdminBar'));
+const AdminKitchenBarHub = lazy(() => import('../../pages/AdminKitchenBarHub'));
 const AdminDashboard = lazy(() => import('../../pages/AdminDashboard'));
 const AdminAnalytics = lazy(() => import('../../pages/AdminAnalytics'));
 const AdminFinance = lazy(() => import('../../pages/AdminFinance'));
@@ -46,8 +45,7 @@ const AdminWaiter = lazy(() => import('../../pages/AdminWaiter'));
 const AdminStaff = lazy(() => import('../../pages/AdminStaff'));
 const AdminSedes = lazy(() => import('../../pages/AdminSedes'));
 const AdminWebContent = lazy(() => import('../../pages/AdminWebContent'));
-const AdminMenuPrint = lazy(() => import('../../pages/AdminMenuPrint'));
-const AdminBokuFlyer = lazy(() => import('../../pages/AdminBokuFlyer'));
+const AdminPrintAndFlyerHub = lazy(() => import('../../pages/AdminPrintAndFlyerHub'));
 const AdminBusinessProfile = lazy(() => import('../../pages/AdminBusinessProfile'));
 const AdminProfile = lazy(() => import('../../pages/AdminProfile'));
 const AlunaLab = lazy(() => import('../../pages/AlunaLab'));
@@ -341,7 +339,7 @@ export default function AdminLayout() {
         setShowPlanSelector={setShowPlanSelector}
       />
 
-      <main className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-300 ${isCollapsed ? 'lg:ml-20' : 'lg:ml-[240px]'} pb-[72px] lg:pb-0`}>
+      <main className={`flex-1 flex flex-col min-w-0 w-full transition-all duration-300 ${isCollapsed ? 'lg:ml-20' : 'lg:ml-[264px]'} pb-[72px] lg:pb-0`}>
         <header className="h-16 bg-white border-b border-gray-200/60 sticky top-0 z-40 flex items-center justify-between px-4 lg:px-8 shadow-sm shadow-black/[0.02]">
           <div className="flex items-center gap-3 lg:gap-6">
             <div className="hidden lg:block"><ContextBreadcrumb onNavigate={handleSelectPage} /></div>
@@ -421,14 +419,14 @@ export default function AdminLayout() {
             {currentPage === 'experiences' && <AdminExperiences />}
             {currentPage === 'recipes' && <AdminRecipes />}
             {currentPage === 'modifier_groups' && <AdminModifierGroups />}
-            {currentPage === 'menu_print' && <AdminMenuPrint />}
-            {currentPage === 'boku_flyer' && <AdminBokuFlyer />}
+            {currentPage === 'menu_print' && <AdminPrintAndFlyerHub initialTab="menu_print" />}
+            {currentPage === 'boku_flyer' && <AdminPrintAndFlyerHub initialTab="boku_flyer" />}
             {currentPage === 'inventory' && <AdminModifiers />}
             {currentPage === 'tables' && <AdminTables />}
             {currentPage === 'delivery_drivers' && <AdminDeliveryDrivers />}
             {currentPage === 'orders' && <AdminOrders />}
-            {currentPage === 'kitchen' && <AdminKitchen />}
-            {currentPage === 'bar' && <AdminBar />}
+            {currentPage === 'kitchen' && <AdminKitchenBarHub initialTab="kitchen" />}
+            {currentPage === 'bar' && <AdminKitchenBarHub initialTab="bar" />}
             {currentPage === 'settings' && <AdminSettings />}
             {currentPage === 'staff' && <AdminStaff />}
             {currentPage === 'sedes' && <AdminSedes />}

@@ -213,6 +213,28 @@ export const WEB_ITEMS = [
   { id: 'web', label: 'Páginas y Web', Icon: Icons.Web, roles: ADMIN_ROLES, feature: 'landing_page' },
 ];
 
+export const VENTAS_VIP_ITEMS = [
+  { id: 'vip_plans', label: 'Planes VIP & Fiados', Icon: Icons.VipPlans, roles: ADMIN_ROLES },
+  { id: 'promotions', label: 'Campañas & Descuentos', Icon: Icons.Promotions, roles: ADMIN_ROLES },
+];
+
+export const MENU_PRODUCCION_ITEMS = [
+  { id: 'products', label: 'Carta Principal', Icon: Icons.Products, roles: ADMIN_ROLES },
+  { id: 'categories', label: 'Categorías', Icon: Icons.Categories, roles: ADMIN_ROLES },
+  { id: 'modifier_groups', label: 'Extras y Opciones', Icon: Icons.Modifiers, roles: ADMIN_ROLES },
+  { id: 'recipes', label: 'Recetas', Icon: Icons.Recipes, roles: [...ADMIN_ROLES, 'kitchen'], feature: 'inventory' },
+  { id: 'inventory', label: 'Inventario', Icon: Icons.Modifiers, roles: [...ADMIN_ROLES, 'kitchen'], feature: 'inventory' },
+];
+
+export const MARCA_LOCAL_ITEMS = [
+  { id: 'boku_flyer', label: 'Flyer & Carta Impresa', Icon: Icons.Print, roles: ADMIN_ROLES, activeIds: ['boku_flyer', 'menu_print'] },
+  { id: 'tables', label: 'Mesas y QRs', Icon: Icons.Tables, roles: ADMIN_ROLES, feature: 'table_management' },
+  { id: 'delivery_drivers', label: 'Domiciliarios', Icon: Icons.Delivery, roles: ADMIN_ROLES },
+  { id: 'web', label: 'Páginas y Web', Icon: Icons.Web, roles: ADMIN_ROLES, feature: 'landing_page' },
+  { id: 'business_profile', label: 'Perfil Comercial', Icon: Icons.Business, roles: ADMIN_ROLES },
+  { id: 'settings', label: 'Ajustes de Operación', Icon: Icons.Settings, roles: ADMIN_ROLES },
+];
+
 export const ALL_NAV_ITEMS = [
   ...WEB_ITEMS,
   ...CARTA_ITEMS,
@@ -221,6 +243,109 @@ export const ALL_NAV_ITEMS = [
   ...OPERACION_ITEMS,
   ...ESTRATEGIA_ITEMS
 ];
+
+export function CollapsibleNavGroup({
+  groupKey,
+  title,
+  items,
+  current,
+  onSelect,
+  collapsed,
+  userRole,
+  planLoading,
+  can,
+  missingAlerts = {},
+  isOpen,
+  onToggle
+}) {
+  const allowed = items.filter(item => !item.roles || item.roles.includes(userRole));
+  if (allowed.length === 0) return null;
+
+  const hasActiveChild = allowed.some(item =>
+    item.id === current || (Array.isArray(item.activeIds) && item.activeIds.includes(current))
+  );
+  const expanded = collapsed ? true : (isOpen || hasActiveChild);
+
+  return (
+    <div className="py-1">
+      {!collapsed ? (
+        <button
+          type="button"
+          onClick={() => onToggle(groupKey)}
+          className={`w-full flex items-center justify-between px-3 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-widest transition-colors cursor-pointer ${
+            hasActiveChild ? 'text-emerald-300/90' : 'text-white/35 hover:text-white/70'
+          }`}
+        >
+          <span className="truncate">{title}</span>
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`shrink-0 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+          >
+            <polyline points="6 9 12 15 18 9" />
+          </svg>
+        </button>
+      ) : (
+        <div className="h-px bg-white/5 mx-2 my-3" />
+      )}
+
+      {expanded && (
+        <div className="space-y-0.5 px-1 mt-1">
+          {allowed.map((item) => {
+            const Icon = item.Icon || Icons[item.id.charAt(0).toUpperCase() + item.id.slice(1)];
+            const isActive =
+              current === item.id ||
+              (Array.isArray(item.activeIds) && item.activeIds.includes(current));
+            const isLocked = !planLoading && item.feature && !can(item.feature);
+            const hasAlert = missingAlerts[item.id] && !isActive;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item.id, item.label, item.feature)}
+                title={collapsed ? item.label : undefined}
+                className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[12.5px] font-medium transition-all duration-150 relative cursor-pointer ${
+                  collapsed ? 'justify-center px-0' : ''
+                } ${
+                  isActive
+                    ? 'bg-emerald-500/15 text-white border border-emerald-500/25 shadow-sm'
+                    : 'text-white/50 hover:text-white/90 hover:bg-white/5 border border-transparent'
+                } ${isLocked ? 'opacity-60 grayscale-[0.5]' : ''}`}
+              >
+                <span className={`shrink-0 ${isActive ? 'text-emerald-400' : ''}`}>
+                  <Icon />
+                </span>
+                {!collapsed && (
+                  <span className="flex-1 flex items-center justify-between min-w-0">
+                    <span className="truncate whitespace-nowrap">{item.label}</span>
+                    {hasAlert && (
+                      <span className="flex h-2 w-2 relative shrink-0">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
+                      </span>
+                    )}
+                    {isLocked && (
+                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-amber-500/80 shrink-0">
+                        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                      </svg>
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NavSection({ title, items, current, onSelect, collapsed, userRole, planLoading, can, missingAlerts = {} }) {
   const allowed = items.filter(item => !item.roles || item.roles.includes(userRole));
