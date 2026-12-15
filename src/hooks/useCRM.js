@@ -434,11 +434,16 @@ export function useCRM() {
       if (dc.id) dbCustById.set(dc.id, dc);
     });
 
-    // Process orders to build customer profiles (excluding discarded & test cancelled orders)
+    // Process orders to build customer profiles (excluding discarded, test cancelled & delivery platform accounts)
     orders.forEach(order => {
       if (discardedSet.has(order.id)) return;
       const cancelReasonLower = String(order.cancellation_reason || '').toLowerCase();
       if (order.status === 'cancelled' && /(prueba|test|descartad)/i.test(cancelReasonLower)) {
+        return;
+      }
+      const payLower = String(order.payment_method || '').toLowerCase();
+      const notesLower = String(order.delivery_notes || '').toLowerCase();
+      if (payLower.startsWith('plataforma:') || notesLower.includes('[plat|')) {
         return;
       }
 
@@ -454,6 +459,10 @@ export function useCRM() {
       );
 
       const normName = cleanName?.trim().toLowerCase();
+      // Excluir cuentas de plataformas de domicilio (Rappi, Uber Eats, DiDi) del CRM de personas
+      if (/^(rappi|uber\s*eats|didi\s*food|ifood|domicilios\.com)$/i.test(normName || '')) {
+        return;
+      }
       // Ignorar nombres genéricos de pruebas o placeholders si no hay teléfono
       if (!normPhone && isAnonymousCustomerName(cleanName)) {
         return;
@@ -814,15 +823,6 @@ export function useCRM() {
         customer.avgDaysBetweenOrders = null;
       }
 
-      // Enfriamiento real: superó 1.8x su ritmo normal (mínimo 10d) o lleva >= 21d
-      customer.isCoolingDown =
-        customer.ordersCount > 0 &&
-        (
-          (customer.avgDaysBetweenOrders !== null &&
-            customer.daysSinceLastVisit >= Math.max(10, Math.round(customer.avgDaysBetweenOrders * 1.8))) ||
-          customer.daysSinceLastVisit >= 21
-        );
-
       // Deuda fiada real pendiente
       customer.pendingDebt = (customer.orderHistory || []).reduce((sum, o) => {
         if (!o || o.status === 'cancelled') return sum;
@@ -833,14 +833,61 @@ export function useCRM() {
         if (!isUnpaid) return sum;
         return sum + Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0));
       }, 0);
+    });
 
-      // ¿Requiere acción de venta/reactivación hoy?
+    // ─── MEDIANA DE RECOMPRA DEL NEGOCIO (CALIBRA EL SEMÁFORO SIN "21 DÍAS" QUEMADOS) ───
+    const cadences = processedCustomers
+      .filter(c => !c.isArchived && c.avgDaysBetweenOrders !== null)
+      .map(c => c.avgDaysBetweenOrders)
+      .sort((a, b) => a - b);
+    const businessMedianCadence =
+      cadences.length > 0 ? cadences[Math.floor(cadences.length / 2)] : 7;
+
+    processedCustomers.forEach(customer => {
+      customer.businessMedianCadence = businessMedianCadence;
+      const d = customer.daysSinceLastVisit ?? 0;
+
+      if (customer.hasCancelled && (customer.ordersCount === 0 || customer.lastOrderStatus === 'cancelled')) {
+        customer.healthBucket = 'friction';
+        customer.isCoolingDown = false;
+      } else if (customer.ordersCount >= 2) {
+        const r = customer.avgDaysBetweenOrders || businessMedianCadence;
+        const coolingStart = Math.max(7, Math.round(r * 1.5));
+        const riskStart = Math.max(18, Math.round(r * 2.5));
+        if (d <= coolingStart) {
+          customer.healthBucket = 'active';
+          customer.isCoolingDown = false;
+        } else if (d <= riskStart) {
+          customer.healthBucket = 'cooling';
+          customer.isCoolingDown = true;
+        } else {
+          customer.healthBucket = 'at_risk';
+          customer.isCoolingDown = true;
+        }
+      } else if (customer.ordersCount === 1) {
+        const windowEnd = Math.max(12, Math.round(businessMedianCadence * 2));
+        if (d <= 3) {
+          customer.healthBucket = 'active';
+          customer.isCoolingDown = false;
+        } else if (d <= windowEnd) {
+          customer.healthBucket = 'second_order';
+          customer.isCoolingDown = false;
+        } else {
+          customer.healthBucket = 'at_risk';
+          customer.isCoolingDown = true;
+        }
+      } else {
+        customer.healthBucket = 'contact';
+        customer.isCoolingDown = false;
+      }
+
       const recentlyContacted = customer.daysSinceLastContact !== null && customer.daysSinceLastContact < 7;
       customer.needsActionToday =
         !recentlyContacted &&
         Boolean(
-          customer.hasCancelled ||
-          customer.isCoolingDown ||
+          customer.healthBucket === 'friction' ||
+          customer.healthBucket === 'cooling' ||
+          customer.healthBucket === 'second_order' ||
           (customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7)
         );
     });
@@ -931,6 +978,7 @@ export function useCRM() {
       repeatCustomersCount,
       coolingCount,
       repeatRatePct,
+      businessMedianCadence: activeCustomers[0]?.businessMedianCadence || 7,
       toReactivateCount,
       totalFiadoDebt,
       fiadoCustomersCount,

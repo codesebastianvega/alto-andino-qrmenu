@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   ChevronRight,
+  ChevronDown,
   Plus,
   X,
   Check,
@@ -12,9 +13,16 @@ import {
   Clock,
   Users,
   MessageSquare,
+  Sparkles,
+  Flame,
+  TrendingUp,
+  AlertTriangle,
+  ArrowUpDown,
+  Loader2,
 } from 'lucide-react';
 import { useCRM } from '../../hooks/useCRM';
 import { useAuth } from '../../context/AuthContext';
+import { useGemini } from '../../hooks/useGemini';
 import { supabase } from '../../config/supabase';
 import {
   getConfiguredMealPlans,
@@ -32,30 +40,92 @@ const formatCurrency = (val) =>
     maximumFractionDigits: 0,
   }).format(Number(val || 0));
 
-function getStageMeta(customer) {
-  if (customer.segment === 'friccion' || customer.hasCancelled) {
-    return { label: 'Cancelado', dot: 'bg-rose-500', text: 'text-rose-700' };
+function getPublicMenuUrl(activeBrand) {
+  if (activeBrand?.custom_domain) {
+    const clean = String(activeBrand.custom_domain).replace(/^https?:\/\//i, '').replace(/\/$/, '');
+    return `https://${clean}`;
   }
-  if (customer.isCoolingDown || customer.segment === 'dormido' || customer.segment === 'perdido') {
-    return { label: 'Enfriándose', dot: 'bg-amber-400', text: 'text-amber-800' };
+  const slug = activeBrand?.slug || '';
+  const origin =
+    typeof window !== 'undefined' && !/localhost|127\.0\.0\.1/i.test(window.location.hostname)
+      ? window.location.origin
+      : 'https://aluna-qrmenu.vercel.app';
+  return slug ? `${origin}/${slug}` : origin;
+}
+
+function getBucketMeta(customer) {
+  const b = customer.healthBucket;
+  if (b === 'friction') {
+    return {
+      label: 'Cancelado',
+      dot: 'bg-rose-500',
+      pill: 'bg-rose-50 text-rose-800 border-rose-200',
+      avatar: 'bg-rose-50 text-rose-700 border-rose-200',
+    };
   }
-  if (customer.ordersCount >= 2) {
-    return { label: 'Recurrente', dot: 'bg-emerald-500', text: 'text-emerald-800' };
+  if (b === 'active') {
+    return {
+      label: customer.ordersCount >= 2 ? 'Activo al día' : 'Reciente',
+      dot: 'bg-emerald-500',
+      pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      avatar: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    };
   }
-  if (customer.ordersCount === 1) {
-    return { label: '1ra compra', dot: 'bg-sky-500', text: 'text-sky-800' };
+  if (b === 'second_order') {
+    return {
+      label: 'Ventana 2da compra',
+      dot: 'bg-sky-500',
+      pill: 'bg-sky-50 text-sky-800 border-sky-200',
+      avatar: 'bg-sky-50 text-sky-800 border-sky-200',
+    };
   }
-  return { label: 'Contacto', dot: 'bg-stone-300', text: 'text-stone-500' };
+  if (b === 'cooling') {
+    return {
+      label: 'Enfriándose',
+      dot: 'bg-amber-500',
+      pill: 'bg-amber-50 text-amber-900 border-amber-200',
+      avatar: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  if (b === 'at_risk') {
+    return {
+      label: 'En riesgo',
+      dot: 'bg-orange-500',
+      pill: 'bg-orange-50 text-orange-800 border-orange-200',
+      avatar: 'bg-orange-50 text-orange-800 border-orange-200',
+    };
+  }
+  return {
+    label: 'Contacto',
+    dot: 'bg-stone-400',
+    pill: 'bg-stone-100 text-stone-600 border-stone-200',
+    avatar: 'bg-stone-100 text-stone-700 border-stone-200',
+  };
 }
 
 function getVipShortLabel(plan) {
   if (!plan) return null;
   const mode = getPlanMode(plan);
-  if (mode === PLAN_MODES.FIADO_MARGIN_FLOOR) return 'Fiado VIP';
-  if (mode === PLAN_MODES.FIADO_TOPE) return 'Fiado Tope';
-  if (mode === PLAN_MODES.PREPAID_WALLET) return 'Prepago';
-  return 'Tiquetera';
+  if (mode === PLAN_MODES.FIADO_MARGIN_FLOOR) return '💚 Fiado VIP';
+  if (mode === PLAN_MODES.FIADO_TOPE) return '🤝 Fiado Tope';
+  if (mode === PLAN_MODES.PREPAID_WALLET) return '💳 Prepago';
+  return '🎟️ Tiquetera';
 }
+
+const INLINE_STAGES = [
+  { id: 'vip', label: '⭐ VIP' },
+  { id: 'frecuente', label: '🟢 Frecuente' },
+  { id: 'nuevo', label: '🌱 Nuevo' },
+  { id: 'dormido', label: '🟡 Enfriándose' },
+  { id: 'perdido', label: '🔴 En riesgo' },
+];
+
+const AI_TONES = [
+  { id: 'friendly', label: 'Cercano' },
+  { id: 'reactivate', label: 'Invitar a volver' },
+  { id: 'vip_offer', label: 'Ofrecer Plan VIP' },
+  { id: 'fiado_soft', label: 'Cobro amable' },
+];
 
 export default function CustomerDirectory({ isStandalonePage = false }) {
   const {
@@ -74,20 +144,24 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
   } = useCRM();
 
   const { activeBrand } = useAuth();
+  const { generateText, loading: aiLoading } = useGemini();
   const brandId = activeBrand?.id;
   const brandName = activeBrand?.name || 'Nuestro Restaurante';
 
-  // 3 vistas editoriales con propósito único: Panorama | Directorio | Oportunidades
+  // 3 vistas principales: Panorama | Directorio | Oportunidades
   const [activeView, setActiveView] = useState(isStandalonePage ? 'overview' : 'directory');
-  const [dirTab, setDirTab] = useState('all'); // 'all' | 'recurring' | 'first_time' | 'cooling' | 'fiado' | 'vip_candidates' | 'archived'
+  const [dirTab, setDirTab] = useState('all'); // 'all' | 'active' | 'second_order' | 'cooling' | 'at_risk' | 'fiado' | 'vip_candidates' | 'archived'
+  const [sortBy, setSortBy] = useState('ltv_desc'); // 'ltv_desc' | 'orders_desc' | 'recent' | 'oldest' | 'debt_desc' | 'name_asc'
   const [searchTerm, setSearchTerm] = useState('');
+  const [openStageKey, setOpenStageKey] = useState(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [vipPlans, setVipPlans] = useState([]);
 
-  // Inbox de Oportunidades (Maestro-Detalle)
+  // Inbox de Oportunidades (Sin scroll encerrado + IA)
   const [inboxFilter, setInboxFilter] = useState('pending'); // 'pending' | 'all'
   const [selectedOppKey, setSelectedOppKey] = useState(null);
   const [draftMessage, setDraftMessage] = useState('');
+  const [aiTone, setAiTone] = useState('friendly');
 
   // Modal Nuevo Cliente
   const [showNewModal, setShowNewModal] = useState(false);
@@ -121,7 +195,6 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
     };
   }, [brandId]);
 
-  // Enriquecer clientes con Plan VIP (fuente única de verdad)
   const enrichList = useMemo(() => {
     return (list) =>
       (list || []).map(c => {
@@ -144,38 +217,38 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
   const enrichedActive = useMemo(() => enrichList(customers), [enrichList, customers]);
   const enrichedArchived = useMemo(() => enrichList(archivedCustomers), [enrichList, archivedCustomers]);
 
-  // Generador de guion exacto multi-tenant
+  const publicMenuUrl = useMemo(() => getPublicMenuUrl(activeBrand), [activeBrand]);
+
+  // Guion base limpio con URL pública real (siempre editable y mejorable con IA)
   const buildScript = (customer, type = 'general') => {
     const firstName = customer.name?.split(' ')[0] || 'Hola';
-    const baseUrl = `${window.location.origin}/${activeBrand?.slug || ''}`;
     const dish =
       customer.favoriteProduct && customer.favoriteProduct !== 'Sin preferencia'
         ? ` tu ${customer.favoriteProduct}`
         : ' tus platos favoritos';
 
     if (type === 'birthday') {
-      return `¡Feliz cumpleaños ${firstName}! 🎂 Todo el equipo de ${brandName} te desea un día increíble. Queremos celebrarlo contigo con un detalle especial en tu próximo pedido: ${baseUrl}?src=cumpleanos`;
+      return `¡Feliz cumpleaños ${firstName}! 🎂 Todo el equipo de ${brandName} te desea un día increíble. Queremos celebrarlo contigo con un detalle especial en tu próximo pedido: ${publicMenuUrl}?src=cumpleanos`;
     }
     if (type === 'recovery') {
-      const reason = customer.lastCancellationReason ? ` ("${customer.lastCancellationReason}")` : '';
-      return `Hola ${firstName}, te saludamos de ${brandName}. Queremos pedirte disculpas por el inconveniente con tu pedido${reason}. Nos encantaría compensarte en tu próxima orden de${dish}: ${baseUrl}?src=recuperacion`;
+      return `Hola ${firstName}, te saludamos de ${brandName}. Queremos pedirte disculpas por el inconveniente con tu pedido anterior. Nos encantaría compensarte en tu próxima orden de${dish}: ${publicMenuUrl}?src=recuperacion`;
     }
     if (type === 'reactivate') {
-      return `Hola ${firstName}! Hace ${customer.daysSinceLastVisit || ''} días no te preparamos${dish} en ${brandName}. Hoy tenemos platos frescos listos para salir si te provoca pedir: ${baseUrl}?src=reactivacion`;
+      return `Hola ${firstName}! Hace ${customer.daysSinceLastVisit || ''} días no te preparamos${dish} en ${brandName} 😋. Hoy tenemos platos frescos listos para salir si te provoca pedir: ${publicMenuUrl}?src=reactivacion`;
     }
     if (type === 'vip_invite') {
-      return `Hola ${firstName}! Vemos que ya llevas ${customer.ordersCount} pedidos con nosotros y te encanta${dish}. Con nuestra Tiquetera Semanal te salen más económicos todos los días. ¿Te cuento cómo funciona?`;
+      return `Hola ${firstName}! ⭐ Vemos que ya llevas ${customer.ordersCount} pedidos con nosotros y te encanta${dish}. Con nuestra Tiquetera Semanal te salen más económicos todos los días. ¿Te cuento cómo funciona?`;
     }
     if (type === 'second_order') {
-      return `Hola ${firstName}! Gracias por probar${dish} hace ${customer.daysSinceLastVisit} días en ${brandName}. Hoy tenemos el menú del día recién salido por si quieres repetir: ${baseUrl}?src=segundacompra`;
+      return `Hola ${firstName}! Gracias por probar${dish} hace ${customer.daysSinceLastVisit} días en ${brandName}. Hoy tenemos el menú del día recién salido por si te provoca repetir: ${publicMenuUrl}?src=segundacompra`;
     }
     if (type === 'fiado') {
-      return `Hola ${firstName}! Te compartimos tu resumen de cuenta en ${brandName}: tienes un saldo pendiente de ${formatCurrency(customer.pendingDebt || 0)}. ¡Muchas gracias por tu apoyo!`;
+      return `Hola ${firstName}! Te compartimos tu resumen de cuenta en ${brandName}: tienes un saldo pendiente de ${formatCurrency(customer.pendingDebt || 0)}. ¡Muchas gracias por tu apoyo! 🤝`;
     }
-    return `Hola ${firstName}! Te saludamos de ${brandName}. Te compartimos nuestra carta de hoy por si te provoca pedir: ${baseUrl}?src=crm`;
+    return `Hola ${firstName}! Te saludamos de ${brandName}. Te compartimos nuestra carta de hoy por si te provoca pedir: ${publicMenuUrl}?src=crm`;
   };
 
-  // Oportunidades priorizadas para la Bandeja (Inbox)
+  // Oportunidades priorizadas según el semáforo de ritmo real
   const opportunities = useMemo(() => {
     const list = [];
     enrichedActive.forEach(c => {
@@ -189,33 +262,45 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
           customer: c,
           priority: 1,
           type: 'birthday',
-          tag: c.daysUntilBirthday === 0 ? 'Cumple hoy' : `Cumple en ${c.daysUntilBirthday}d`,
-          dot: 'bg-amber-400',
+          tag: c.daysUntilBirthday === 0 ? '🎂 Cumple hoy' : `🎂 En ${c.daysUntilBirthday}d`,
+          pill: 'bg-amber-50 text-amber-900 border-amber-200',
           summary: `Cumpleaños próximo · Favorito: ${c.favoriteProduct || '—'}`,
           contactedToday,
           contactedRecently,
         });
-      } else if (c.hasCancelled || c.segment === 'friccion') {
+      } else if (c.healthBucket === 'friction') {
         list.push({
           id: `${c.key}__recovery`,
           customer: c,
           priority: 2,
           type: 'recovery',
-          tag: 'Cancelación',
-          dot: 'bg-rose-500',
+          tag: '🚨 Cancelado',
+          pill: 'bg-rose-50 text-rose-800 border-rose-200',
           summary: c.lastCancellationReason ? `Motivo: ${c.lastCancellationReason}` : 'Pedido cancelado sin seguimiento',
           contactedToday,
           contactedRecently,
         });
-      } else if (c.isCoolingDown) {
+      } else if (c.healthBucket === 'cooling') {
         list.push({
           id: `${c.key}__reactivate`,
           customer: c,
           priority: 3,
           type: 'reactivate',
-          tag: c.avgDaysBetweenOrders ? `Pide c/${c.avgDaysBetweenOrders}d` : `Hace ${c.daysSinceLastVisit}d`,
-          dot: 'bg-amber-500',
-          summary: `Lleva ${c.daysSinceLastVisit}d sin pedir (${c.ordersCount} pedidos)`,
+          tag: c.avgDaysBetweenOrders ? `🟡 Pide c/${c.avgDaysBetweenOrders}d` : `🟡 Hace ${c.daysSinceLastVisit}d`,
+          pill: 'bg-amber-50 text-amber-900 border-amber-200',
+          summary: `Enfriándose · lleva ${c.daysSinceLastVisit}d sin pedir (${c.ordersCount} pedidos)`,
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (c.healthBucket === 'second_order') {
+        list.push({
+          id: `${c.key}__second_order`,
+          customer: c,
+          priority: 4,
+          type: 'second_order',
+          tag: `🔵 2da compra (${c.daysSinceLastVisit}d)`,
+          pill: 'bg-sky-50 text-sky-800 border-sky-200',
+          summary: `Ventana ideal para repetir · probó ${c.favoriteProduct || 'tu carta'}`,
           contactedToday,
           contactedRecently,
         });
@@ -223,23 +308,23 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
         list.push({
           id: `${c.key}__vip_invite`,
           customer: c,
-          priority: 4,
+          priority: 5,
           type: 'vip_invite',
-          tag: 'Candidato VIP',
-          dot: 'bg-emerald-500',
+          tag: `⭐ Candidato VIP`,
+          pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
           summary: `${c.ordersCount} pedidos (${formatCurrency(c.ltv)}) sin tiquetera`,
           contactedToday,
           contactedRecently,
         });
-      } else if (c.ordersCount === 1 && c.daysSinceLastVisit >= 4 && c.daysSinceLastVisit <= 18) {
+      } else if (c.healthBucket === 'at_risk') {
         list.push({
-          id: `${c.key}__second_order`,
+          id: `${c.key}__at_risk`,
           customer: c,
-          priority: 5,
-          type: 'second_order',
-          tag: '1ra compra',
-          dot: 'bg-sky-500',
-          summary: `Pidió hace ${c.daysSinceLastVisit}d · momento ideal para 2da compra`,
+          priority: 6,
+          type: 'reactivate',
+          tag: `🔴 Hace ${c.daysSinceLastVisit}d`,
+          pill: 'bg-orange-50 text-orange-800 border-orange-200',
+          summary: `En riesgo · ${c.ordersCount} pedidos · favorito: ${c.favoriteProduct || '—'}`,
           contactedToday,
           contactedRecently,
         });
@@ -247,10 +332,10 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
         list.push({
           id: `${c.key}__fiado`,
           customer: c,
-          priority: 6,
+          priority: 7,
           type: 'fiado',
-          tag: `Fiado ${formatCurrency(c.pendingDebt)}`,
-          dot: 'bg-stone-700',
+          tag: `🤝 Fiado ${formatCurrency(c.pendingDebt)}`,
+          pill: 'bg-amber-50 text-amber-900 border-amber-200',
           summary: `Saldo pendiente hace ${c.daysSinceLastVisit} días`,
           contactedToday,
           contactedRecently,
@@ -279,29 +364,74 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
     return visibleOpportunities.find(o => o.id === selectedOppKey) || visibleOpportunities[0];
   }, [visibleOpportunities, selectedOppKey]);
 
-  // Sincronizar el borrador editable cuando cambia la oportunidad seleccionada
   useEffect(() => {
     if (activeOpp) {
       setDraftMessage(buildScript(activeOpp.customer, activeOpp.type));
     } else {
       setDraftMessage('');
     }
-  }, [activeOpp?.id, activeBrand?.slug, brandName]);
+  }, [activeOpp?.id, publicMenuUrl, brandName]);
 
-  // Conteos limpios para Panorama y Directorio
+  // Redacción inteligente con IA (Aluna / Gemini)
+  const handleGenerateAiMessage = async () => {
+    if (!activeOpp || !brandId) return;
+    const c = activeOpp.customer;
+    const toneInstruction =
+      aiTone === 'vip_offer'
+        ? 'Invítalo sutilmente a probar nuestra Tiquetera / Plan Semanal para ahorrar en sus almuerzos.'
+        : aiTone === 'fiado_soft'
+        ? `Recuérdale muy amablemente su saldo fiado de ${formatCurrency(c.pendingDebt || 0)} sin sonar cobrador.`
+        : aiTone === 'reactivate'
+        ? 'Motívalo a volver a pedir hoy mencionando su plato favorito con antojo genuino.'
+        : 'Tono cálido, cercano y humano de restaurante artesanal en Colombia.';
+
+    const prompt = `Redacta UN solo mensaje corto de WhatsApp (máximo 3-4 líneas, sin asunto ni comillas, listo para copiar y pegar) de parte del restaurante "${brandName}" para el cliente "${c.name}".
+Contexto real del cliente:
+- Pedidos completados: ${c.ordersCount} (total gastado: ${formatCurrency(c.ltv)})
+- Plato favorito: ${c.favoriteProduct || 'No registrado'}
+- Último pedido hace: ${c.daysSinceLastVisit ?? 0} días
+- Ritmo habitual: ${c.avgDaysBetweenOrders ? `pide cada ${c.avgDaysBetweenOrders} días` : 'aún sin ritmo definido'}
+- Situación actual: ${activeOpp.summary}
+- Preferencias / alergias: ${c.preferences || 'Ninguna registrada'}
+- Notas internas: ${c.crmNotes || 'Ninguna'}
+- Deuda fiada pendiente: ${c.pendingDebt > 0 ? formatCurrency(c.pendingDebt) : 'Ninguna'}
+- Link del menú: ${publicMenuUrl}?src=crm_ai
+
+Objetivo y tono: ${toneInstruction}
+Reglas:
+- Español natural colombiano, cercano, breve y profesional (máximo 2 emojis).
+- Si el motivo de cancelación parece texto basura o sin sentido (ej. "Oooo"), ignóralo y habla en general del pedido anterior.
+- Incluye el link del menú solo si aporta valor para pedir hoy.
+- Devuelve ÚNICAMENTE el texto del mensaje final.`;
+
+    const aiText = await generateText({
+      brandId,
+      prompt,
+      actionType: 'crm_whatsapp_message',
+    });
+
+    if (aiText && aiText.trim()) {
+      setDraftMessage(aiText.trim().replace(/^["«]|["»]$/g, ''));
+      toast.success('✨ Mensaje redactado con IA');
+    } else {
+      toast.error('No se pudo conectar con la IA en este momento. Puedes editar el mensaje manualmente.');
+    }
+  };
+
+  // Conteos reales por semáforo de ritmo
   const counts = useMemo(() => {
-    const recurring = enrichedActive.filter(c => c.ordersCount >= 2 && !c.isCoolingDown).length;
-    const firstTime = enrichedActive.filter(c => c.ordersCount === 1 && !c.isCoolingDown).length;
-    const cooling = enrichedActive.filter(c => c.isCoolingDown).length;
-    const other = Math.max(0, enrichedActive.length - recurring - firstTime - cooling);
+    const active = enrichedActive.filter(c => c.healthBucket === 'active').length;
+    const secondOrder = enrichedActive.filter(c => c.healthBucket === 'second_order').length;
+    const cooling = enrichedActive.filter(c => c.healthBucket === 'cooling').length;
+    const atRisk = enrichedActive.filter(c => c.healthBucket === 'at_risk' || c.healthBucket === 'friction').length;
     const fiado = enrichedActive.filter(c => c.pendingDebt > 0).length;
     const vipCandidates = enrichedActive.filter(c => !c.vipPlan && c.ordersCount >= 3).length;
     return {
       total: enrichedActive.length,
-      recurring,
-      firstTime,
+      active,
+      secondOrder,
       cooling,
-      other,
+      atRisk,
       fiado,
       vipCandidates,
       archived: enrichedArchived.length,
@@ -317,27 +447,32 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
 
   const maxTopLtv = top5Customers[0]?.ltv || 1;
 
-  // Filtrado del Directorio
+  // Filtrado + Ordenamiento real del Directorio
   const directoryList = useMemo(() => {
     const base = dirTab === 'archived' ? enrichedArchived : enrichedActive;
     const q = searchTerm.trim().toLowerCase();
-    return base
-      .filter(c => {
-        if (dirTab === 'recurring' && c.ordersCount < 2) return false;
-        if (dirTab === 'first_time' && c.ordersCount !== 1) return false;
-        if (dirTab === 'cooling' && !c.isCoolingDown) return false;
-        if (dirTab === 'fiado' && !(c.pendingDebt > 0)) return false;
-        if (dirTab === 'vip_candidates' && (Boolean(c.vipPlan) || c.ordersCount < 3)) return false;
-        if (!q) return true;
-        return `${c.name || ''} ${c.phone || ''} ${c.address || ''} ${c.favoriteProduct || ''} ${(c.tags || []).join(' ')}`
-          .toLowerCase()
-          .includes(q);
-      })
-      .sort((a, b) => {
-        if (dirTab === 'fiado') return (b.pendingDebt || 0) - (a.pendingDebt || 0);
-        return (b.ltv || 0) - (a.ltv || 0) || new Date(b.lastVisit) - new Date(a.lastVisit);
-      });
-  }, [enrichedActive, enrichedArchived, dirTab, searchTerm]);
+    const filtered = base.filter(c => {
+      if (dirTab === 'active' && c.healthBucket !== 'active') return false;
+      if (dirTab === 'second_order' && c.healthBucket !== 'second_order') return false;
+      if (dirTab === 'cooling' && c.healthBucket !== 'cooling') return false;
+      if (dirTab === 'at_risk' && c.healthBucket !== 'at_risk' && c.healthBucket !== 'friction') return false;
+      if (dirTab === 'fiado' && !(c.pendingDebt > 0)) return false;
+      if (dirTab === 'vip_candidates' && (Boolean(c.vipPlan) || c.ordersCount < 3)) return false;
+      if (!q) return true;
+      return `${c.name || ''} ${c.phone || ''} ${c.address || ''} ${c.favoriteProduct || ''} ${(c.tags || []).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'orders_desc') return (b.ordersCount || 0) - (a.ordersCount || 0);
+      if (sortBy === 'recent') return new Date(b.lastVisit || 0) - new Date(a.lastVisit || 0);
+      if (sortBy === 'oldest') return (b.daysSinceLastVisit || 0) - (a.daysSinceLastVisit || 0);
+      if (sortBy === 'debt_desc') return (b.pendingDebt || 0) - (a.pendingDebt || 0);
+      if (sortBy === 'name_asc') return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+      return (b.ltv || 0) - (a.ltv || 0);
+    });
+  }, [enrichedActive, enrichedArchived, dirTab, searchTerm, sortBy]);
 
   const openWhatsApp = (customer, text, contactType = 'general', e = null) => {
     if (e) e.stopPropagation();
@@ -391,26 +526,32 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
   if (loading) {
     return (
       <div className="bg-white rounded-3xl border border-stone-200/80 p-16 text-center space-y-3 animate-pulse">
-        <Users className="w-8 h-8 text-stone-300 mx-auto" />
-        <p className="text-xs font-semibold text-stone-400">Cargando clientes...</p>
+        <Users className="w-8 h-8 text-emerald-600/40 mx-auto" />
+        <p className="text-xs font-bold text-stone-400">Cargando clientes de {brandName}...</p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 pb-16">
-      {/* ─── CABECERA MINIMALISTA (1 SOLA FILA LIMPIA) ─── */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-5 pb-16">
+      {/* ─── CABECERA ALUNA ─── */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-black text-stone-900 tracking-tight">Clientes</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-black text-[#1C2B1E] tracking-tight">
+              Clientes (CRM)
+            </h1>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
+              Ritmo negocio: c/{stats.businessMedianCadence || 7}d
+            </span>
+          </div>
           <p className="text-xs text-stone-500 mt-0.5">
-            Retención, historial y mensajes listos para vender por WhatsApp.
+            Retención real de {brandName}, clasificación directa y mensajes asistidos con IA.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Segmented Control Editorial */}
-          <div className="inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200/70">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200/80">
             {[
               { id: 'overview', label: 'Panorama' },
               { id: 'directory', label: 'Directorio', count: counts.total },
@@ -420,20 +561,20 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveView(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
                   activeView === tab.id
-                    ? 'bg-white text-stone-900 shadow-2xs'
-                    : 'text-stone-500 hover:text-stone-900'
+                    ? 'bg-[#1C2B1E] text-white shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.count !== undefined && (
                   <span
                     className={`text-[10px] font-black px-1.5 py-0.2 rounded-full tabular-nums ${
-                      tab.highlight
+                      tab.highlight && activeView !== tab.id
                         ? 'bg-emerald-600 text-white'
                         : activeView === tab.id
-                        ? 'bg-stone-100 text-stone-700'
+                        ? 'bg-white/20 text-white'
                         : 'text-stone-400'
                     }`}
                   >
@@ -447,7 +588,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
           <button
             type="button"
             onClick={() => setShowNewModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-2xs transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> Nuevo cliente
           </button>
@@ -455,40 +596,44 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       </header>
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* VISTA 1: PANORAMA (JERARQUÍA LIMPIA, CERO SOPA DE CAJAS)                */}
+      {/* VISTA 1: PANORAMA ALUNA (JERARQUÍA + AYUDAS VISUALES EQUILIBRADAS)      */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {activeView === 'overview' && (
         <div className="space-y-5">
-          {/* Hero de Retención (1 sola tarjeta limpia con barra segmentada proporcional) */}
-          <section className="bg-white rounded-3xl border border-stone-200/80 p-6 sm:p-8 space-y-6">
+          <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 px-4 py-2.5 text-xs text-[#1C2B1E]">
+            💡 <strong>Cómo lee Aluna tus clientes:</strong> No usamos una regla genérica de 21 días. Medimos el ritmo real de tu restaurante (hoy cada <strong>~{stats.businessMedianCadence || 7} días</strong>) y el ritmo propio de cada cliente para avisarte justo cuando se empieza a enfriar o cuando está en su ventana de 2da compra.
+          </div>
+
+          {/* Hero de Retención + 4 Tarjetas de Semáforo con Color Semántico */}
+          <section className="bg-white rounded-3xl border border-stone-200/90 p-6 space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400 block">
-                  Tasa de Recompra
+                <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 block">
+                  Salud de Retención
                 </span>
                 <div className="flex items-baseline gap-3 mt-1">
-                  <span className="text-4xl sm:text-5xl font-black text-stone-900 tracking-tight tabular-nums">
+                  <span className="text-4xl sm:text-5xl font-black text-[#1C2B1E] tracking-tight tabular-nums">
                     {stats.repeatRatePct || 0}%
                   </span>
-                  <span className="text-xs font-medium text-stone-500">
-                    {stats.repeatCustomersCount || 0} de {stats.buyersCount || 0} compradores volvieron a pedir
+                  <span className="text-xs font-semibold text-stone-500">
+                    de recompra ({stats.repeatCustomersCount || 0} de {stats.buyersCount || 0} clientes volvieron a pedir)
                   </span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-6 sm:divide-x sm:divide-stone-200/80">
-                <div className="sm:pl-0">
-                  <span className="text-[11px] font-medium text-stone-400 block">Clientes activos</span>
+              <div className="grid grid-cols-3 gap-5 sm:divide-x sm:divide-stone-200/80">
+                <div>
+                  <span className="text-[11px] font-bold text-stone-400 block">Clientes humanos</span>
                   <span className="text-lg font-black text-stone-900 tabular-nums">{counts.total}</span>
                 </div>
-                <div className="sm:pl-6">
-                  <span className="text-[11px] font-medium text-stone-400 block">Ventas acumuladas</span>
-                  <span className="text-lg font-black text-stone-900 tabular-nums">
+                <div className="sm:pl-5">
+                  <span className="text-[11px] font-bold text-stone-400 block">Ventas directas</span>
+                  <span className="text-lg font-black text-emerald-700 tabular-nums">
                     {formatCurrency(stats.totalLTV)}
                   </span>
                 </div>
-                <div className="sm:pl-6">
-                  <span className="text-[11px] font-medium text-stone-400 block">Cartera fiada</span>
+                <div className="sm:pl-5">
+                  <span className="text-[11px] font-bold text-stone-400 block">Cartera fiada</span>
                   <span className={`text-lg font-black tabular-nums ${stats.totalFiadoDebt > 0 ? 'text-rose-600' : 'text-stone-900'}`}>
                     {formatCurrency(stats.totalFiadoDebt)}
                   </span>
@@ -496,70 +641,101 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
               </div>
             </div>
 
-            {/* Barra Horizontal Segmentada Proporcional */}
-            <div className="space-y-3">
-              <div className="h-3 w-full rounded-full bg-stone-100 overflow-hidden flex gap-0.5">
-                {[
-                  { id: 'recurring', val: counts.recurring, cls: 'bg-emerald-500' },
-                  { id: 'first_time', val: counts.firstTime, cls: 'bg-sky-500' },
-                  { id: 'cooling', val: counts.cooling, cls: 'bg-amber-400' },
-                  { id: 'other', val: counts.other, cls: 'bg-stone-300' },
-                ].map(seg => {
-                  const pct = counts.total > 0 ? (seg.val / counts.total) * 100 : 0;
-                  if (pct <= 0) return null;
-                  return (
-                    <div
-                      key={seg.id}
-                      style={{ width: `${pct}%` }}
-                      className={`h-full transition-all ${seg.cls}`}
-                    />
-                  );
-                })}
-              </div>
+            {/* Barra proporcional */}
+            <div className="h-3 w-full rounded-full bg-stone-100 overflow-hidden flex gap-0.5">
+              {[
+                { id: 'active', val: counts.active, cls: 'bg-emerald-500' },
+                { id: 'second_order', val: counts.secondOrder, cls: 'bg-sky-500' },
+                { id: 'cooling', val: counts.cooling, cls: 'bg-amber-400' },
+                { id: 'at_risk', val: counts.atRisk, cls: 'bg-rose-500' },
+              ].map(seg => {
+                const pct = counts.total > 0 ? (seg.val / counts.total) * 100 : 0;
+                if (pct <= 0) return null;
+                return <div key={seg.id} style={{ width: `${pct}%` }} className={`h-full ${seg.cls}`} />;
+              })}
+            </div>
 
-              {/* Leyenda limpia y clickeable */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                  {[
-                    { id: 'recurring', label: 'Recurrentes', count: counts.recurring, dot: 'bg-emerald-500' },
-                    { id: 'first_time', label: '1ra compra', count: counts.firstTime, dot: 'bg-sky-500' },
-                    { id: 'cooling', label: 'Enfriándose', count: counts.cooling, dot: 'bg-amber-400' },
-                    { id: 'fiado', label: 'Con fiado', count: counts.fiado, dot: 'bg-rose-500' },
-                  ].map(item => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => goToDirectoryFilter(item.id)}
-                      className="inline-flex items-center gap-2 text-xs text-stone-600 hover:text-stone-900 transition-colors cursor-pointer group"
-                    >
-                      <span className={`w-2 h-2 rounded-full ${item.dot}`} />
-                      <span className="font-medium group-hover:underline">{item.label}</span>
-                      <span className="font-black text-stone-900 tabular-nums">{item.count}</span>
-                    </button>
-                  ))}
-                </div>
-                <span className="text-[11px] text-stone-400">
-                  Haz clic en cualquier grupo para filtrarlo en el directorio
-                </span>
-              </div>
+            {/* 4 Mini-tarjetas visuales clickeables con ícono y apoyo visual */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  id: 'active',
+                  icon: Flame,
+                  label: 'Activos al día',
+                  count: counts.active,
+                  hint: 'Dentro de su ritmo normal',
+                  cardCls: 'bg-emerald-50/50 border-emerald-200/80 hover:border-emerald-400',
+                  iconCls: 'bg-emerald-100 text-emerald-700',
+                  valCls: 'text-emerald-900',
+                },
+                {
+                  id: 'second_order',
+                  icon: TrendingUp,
+                  label: 'Ventana 2da compra',
+                  count: counts.secondOrder,
+                  hint: '4–12d tras 1er pedido',
+                  cardCls: 'bg-sky-50/50 border-sky-200/80 hover:border-sky-400',
+                  iconCls: 'bg-sky-100 text-sky-700',
+                  valCls: 'text-sky-900',
+                },
+                {
+                  id: 'cooling',
+                  icon: Clock,
+                  label: 'Enfriándose',
+                  count: counts.cooling,
+                  hint: 'Superaron 1.5× su ritmo',
+                  cardCls: 'bg-amber-50/60 border-amber-200/80 hover:border-amber-400',
+                  iconCls: 'bg-amber-100 text-amber-800',
+                  valCls: 'text-amber-950',
+                },
+                {
+                  id: 'at_risk',
+                  icon: AlertTriangle,
+                  label: 'En riesgo / Dormidos',
+                  count: counts.atRisk,
+                  hint: 'Superaron 2.5× su ritmo',
+                  cardCls: 'bg-rose-50/50 border-rose-200/80 hover:border-rose-400',
+                  iconCls: 'bg-rose-100 text-rose-700',
+                  valCls: 'text-rose-900',
+                },
+              ].map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => goToDirectoryFilter(item.id)}
+                  className={`text-left p-3.5 rounded-2xl border transition-all cursor-pointer flex items-start gap-3 ${item.cardCls}`}
+                >
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconCls}`}>
+                    <item.icon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-stone-500 block truncate">
+                      {item.label}
+                    </span>
+                    <span className={`text-xl font-black tabular-nums block leading-tight mt-0.5 ${item.valCls}`}>
+                      {item.count}
+                    </span>
+                    <span className="text-[10px] text-stone-500 block truncate mt-0.5">{item.hint}</span>
+                  </div>
+                </button>
+              ))}
             </div>
           </section>
 
-          {/* 2 Columnas equilibradas (50/50): Top 5 Clientes | Plan de Acción de Hoy */}
+          {/* 2 Columnas: Top 5 Clientes Humanos | Qué hacer hoy */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Izquierda: Top 5 Clientes */}
-            <section className="bg-white rounded-3xl border border-stone-200/80 p-6 flex flex-col justify-between space-y-5">
+            <section className="bg-white rounded-3xl border border-stone-200/90 p-6 flex flex-col justify-between space-y-5">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-black text-stone-900">Top 5 Clientes</h2>
+                  <h2 className="text-sm font-black text-[#1C2B1E]">Top 5 Clientes</h2>
                   <p className="text-xs text-stone-500 mt-0.5">
-                    Representan el <strong className="text-stone-800">{stats.top5SharePct || 0}%</strong> de tus ventas acumuladas.
+                    Tus 5 mejores personas representan el <strong className="text-stone-900">{stats.top5SharePct || 0}%</strong> de tus ventas directas.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => goToDirectoryFilter('all')}
-                  className="text-xs font-bold text-stone-500 hover:text-stone-900 cursor-pointer"
+                  className="text-xs font-black text-emerald-700 hover:text-emerald-900 cursor-pointer"
                 >
                   Ver todos →
                 </button>
@@ -567,7 +743,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
 
               {top5Customers.length === 0 ? (
                 <p className="text-xs text-stone-400 py-8 text-center">
-                  Aún no hay suficientes pedidos entregados para calcular tu Top 5.
+                  Aún no hay suficientes pedidos directos para calcular tu Top 5.
                 </p>
               ) : (
                 <div className="space-y-4">
@@ -582,28 +758,28 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-[11px] text-stone-400 w-4">{idx + 1}.</span>
-                            <span className="font-bold text-stone-900 group-hover:underline truncate">
+                            <span className="font-mono text-[11px] font-bold text-stone-400 w-4">{idx + 1}.</span>
+                            <span className="font-bold text-stone-900 group-hover:text-emerald-800 truncate">
                               {c.name}
                             </span>
                             {vipLabel ? (
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
+                              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded-md">
                                 {vipLabel}
                               </span>
                             ) : c.ordersCount >= 3 ? (
-                              <span className="text-[10px] font-medium text-stone-400">
-                                Sin plan VIP
+                              <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded-md">
+                                Candidato VIP
                               </span>
                             ) : null}
                           </div>
                           <div className="flex items-center gap-3 shrink-0 tabular-nums">
                             <span className="text-[11px] text-stone-400">{c.ordersCount} ped.</span>
-                            <span className="font-black text-stone-900">{formatCurrency(c.ltv)}</span>
+                            <span className="font-black text-[#1C2B1E]">{formatCurrency(c.ltv)}</span>
                           </div>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-stone-100 overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-stone-800 group-hover:bg-emerald-600 transition-colors"
+                            className="h-full rounded-full bg-[#2f4131] group-hover:bg-emerald-600 transition-colors"
                             style={{ width: `${barPct}%` }}
                           />
                         </div>
@@ -614,63 +790,61 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
               )}
             </section>
 
-            {/* Derecha: Plan de Acción de Hoy */}
-            <section className="bg-white rounded-3xl border border-stone-200/80 p-6 flex flex-col justify-between space-y-6">
+            <section className="bg-white rounded-3xl border border-stone-200/90 p-6 flex flex-col justify-between space-y-6">
               <div>
-                <h2 className="text-sm font-black text-stone-900">Qué hacer hoy</h2>
+                <h2 className="text-sm font-black text-[#1C2B1E]">Plan de Acción de Hoy</h2>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Resumen automático calculado con el comportamiento real de tus pedidos.
+                  Decisiones concretas basadas en tus horarios pico y comportamiento real.
                 </p>
 
-                <div className="mt-5 divide-y divide-stone-100">
-                  <div className="py-3.5 first:pt-0 flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                        Mejor momento para escribir
+                <div className="mt-4 divide-y divide-stone-100">
+                  <div className="py-3.5 first:pt-0 flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-black text-emerald-700 uppercase tracking-wider block">
+                        ⏰ Mejor momento para escribir
                       </span>
-                      <p className="text-sm font-bold text-stone-900">
+                      <p className="text-sm font-black text-stone-900 mt-0.5">
                         {stats.peakPattern?.topDaysLabel} alrededor de las {stats.peakPattern?.writeBeforeLabel}
                       </p>
                       <p className="text-xs text-stone-500">
-                        Tu pico de pedidos ocurre cerca de las {stats.peakPattern?.peakHourLabel}.
+                        Tus pedidos se concentran cerca de las {stats.peakPattern?.peakHourLabel}.
                       </p>
                     </div>
-                    <Clock className="w-4 h-4 text-stone-400 shrink-0 mt-1" />
                   </div>
 
-                  <div className="py-3.5 flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                        Candidatos a Tiquetera / VIP
+                  <div className="py-3.5 flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-black text-amber-700 uppercase tracking-wider block">
+                        ⭐ Candidatos a Plan VIP / Tiquetera
                       </span>
-                      <p className="text-sm font-bold text-stone-900">
+                      <p className="text-sm font-black text-stone-900 mt-0.5">
                         {counts.vipCandidates} cliente{counts.vipCandidates === 1 ? '' : 's'} frecuentes sin plan
                       </p>
                       <p className="text-xs text-stone-500">
-                        Ya llevan 3 o más pedidos sueltos y son ideales para ofrecerles Plan Semanal.
+                        Llevan 3+ pedidos sueltos y puedes fidelizarlos con Plan Semanal.
                       </p>
                     </div>
                     {counts.vipCandidates > 0 && (
                       <button
                         type="button"
                         onClick={() => goToDirectoryFilter('vip_candidates')}
-                        className="text-xs font-bold text-stone-700 hover:text-stone-900 shrink-0 mt-1 cursor-pointer"
+                        className="text-xs font-black text-emerald-700 hover:underline shrink-0 mt-1 cursor-pointer"
                       >
                         Ver →
                       </button>
                     )}
                   </div>
 
-                  <div className="py-3.5 last:pb-0 flex items-start justify-between gap-4">
-                    <div className="space-y-0.5">
-                      <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block">
-                        Seguimiento por WhatsApp
+                  <div className="py-3.5 last:pb-0 flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[10px] font-black text-stone-500 uppercase tracking-wider block">
+                        ✨ Mensajes asistidos con IA
                       </span>
-                      <p className="text-sm font-bold text-stone-900">
-                        {pendingOppCount} mensaje{pendingOppCount === 1 ? '' : 's'} listo{pendingOppCount === 1 ? '' : 's'} para enviar
+                      <p className="text-sm font-black text-stone-900 mt-0.5">
+                        {pendingOppCount} oportunidad{pendingOppCount === 1 ? '' : 'es'} lista{pendingOppCount === 1 ? '' : 's'} en bandeja
                       </p>
                       <p className="text-xs text-stone-500">
-                        Sin pedidos de prueba; priorizados por cumpleaños, enfriamiento y 1ra compra.
+                        Sin pruebas ni plataformas; puedes ajustar o regenerar cada texto con IA en 1 clic.
                       </p>
                     </div>
                   </div>
@@ -680,9 +854,10 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
               <button
                 type="button"
                 onClick={() => setActiveView('opportunities')}
-                className="w-full py-3 px-4 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full py-3 px-4 rounded-2xl bg-[#1C2B1E] hover:bg-[#2f4131] text-white text-xs font-black flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-2xs"
               >
-                <span>Abrir bandeja de Oportunidades ({pendingOppCount})</span>
+                <Sparkles className="w-4 h-4 text-emerald-400" />
+                <span>Abrir Bandeja de Oportunidades ({pendingOppCount})</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </section>
@@ -691,77 +866,98 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* VISTA 2: DIRECTORIO EDITORIAL (ESTILO STRIPE CUSTOMERS — 5 COLUMNAS)    */}
+      {/* VISTA 2: DIRECTORIO CON ORDENAMIENTO Y CLASIFICACIÓN INLINE             */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {activeView === 'directory' && (
-        <section className="bg-white rounded-3xl border border-stone-200/80 overflow-hidden">
-          {/* Barra superior sobria: pestañas subrayadas + buscador */}
-          <div className="px-5 pt-3 border-b border-stone-200/80 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
-              {[
-                { id: 'all', label: 'Todos', count: counts.total },
-                { id: 'recurring', label: 'Recurrentes', count: counts.recurring },
-                { id: 'first_time', label: '1ra compra', count: counts.firstTime },
-                { id: 'cooling', label: 'Enfriándose', count: counts.cooling },
-                { id: 'fiado', label: 'Con fiado', count: counts.fiado },
-                ...(counts.vipCandidates > 0 ? [{ id: 'vip_candidates', label: 'Candidatos VIP', count: counts.vipCandidates }] : []),
-                ...(counts.archived > 0 ? [{ id: 'archived', label: 'Archivados', count: counts.archived }] : []),
-              ].map(t => {
-                const active = dirTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setDirTab(t.id)}
-                    className={`pb-3 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
-                      active
-                        ? 'border-stone-900 text-stone-900'
-                        : 'border-transparent text-stone-400 hover:text-stone-700'
-                    }`}
-                  >
-                    <span>{t.label}</span>
-                    <span className={`text-[10px] tabular-nums ${active ? 'text-stone-700' : 'text-stone-400'}`}>
-                      {t.count}
-                    </span>
-                  </button>
-                );
-              })}
+        <section className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden">
+          {/* Pestañas de filtro + Buscador + Ordenar por */}
+          <div className="px-5 pt-3.5 pb-3 border-b border-stone-200/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'all', label: 'Todos', count: counts.total },
+                  { id: 'active', label: 'Activos', count: counts.active },
+                  { id: 'second_order', label: '2da compra', count: counts.secondOrder },
+                  { id: 'cooling', label: 'Enfriándose', count: counts.cooling },
+                  { id: 'at_risk', label: 'En riesgo', count: counts.atRisk },
+                  { id: 'fiado', label: 'Con fiado', count: counts.fiado },
+                  ...(counts.vipCandidates > 0 ? [{ id: 'vip_candidates', label: 'Candidatos VIP', count: counts.vipCandidates }] : []),
+                  ...(counts.archived > 0 ? [{ id: 'archived', label: 'Archivados', count: counts.archived }] : []),
+                ].map(t => {
+                  const active = dirTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDirTab(t.id)}
+                      className={`pb-2 text-xs font-black border-b-2 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                        active
+                          ? 'border-[#1C2B1E] text-[#1C2B1E]'
+                          : 'border-transparent text-stone-400 hover:text-stone-700'
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      <span className={`text-[10px] tabular-nums ${active ? 'text-emerald-700' : 'text-stone-400'}`}>
+                        {t.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="relative w-full lg:w-64 pb-3 lg:pb-2">
-              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                placeholder="Buscar nombre, teléfono o plato..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-medium text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-stone-400"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="relative flex-1 min-w-[220px] max-w-sm">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  placeholder="Buscar por nombre, teléfono, plato o etiqueta..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 placeholder:text-stone-400 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <ArrowUpDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                <select
+                  value={sortBy}
+                  onChange={e => setSortBy(e.target.value)}
+                  className="px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-bold text-stone-700 focus:outline-none cursor-pointer"
+                >
+                  <option value="ltv_desc">Orden: Mayor facturación</option>
+                  <option value="orders_desc">Orden: Más pedidos</option>
+                  <option value="recent">Orden: Última visita (reciente)</option>
+                  <option value="oldest">Orden: Más días sin pedir</option>
+                  <option value="debt_desc">Orden: Mayor deuda fiada</option>
+                  <option value="name_asc">Orden: Nombre (A–Z)</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          {/* Tabla sobria de 5 columnas */}
+          {/* Tabla limpia Aluna con clasificación directa en columna Etapa */}
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-stone-100 text-[10px] font-bold uppercase tracking-wider text-stone-400">
-                  <th className="px-6 py-3.5">Cliente</th>
-                  <th className="px-4 py-3.5">Etapa</th>
-                  <th className="px-4 py-3.5">Actividad & Favorito</th>
-                  <th className="px-4 py-3.5 text-right">Facturación</th>
-                  <th className="px-6 py-3.5 text-right">Acción</th>
+                <tr className="bg-stone-50/80 border-b border-stone-200/80 text-[10px] font-black uppercase tracking-wider text-stone-500">
+                  <th className="px-5 py-3">Cliente</th>
+                  <th className="px-4 py-3">Etapa (clic para catalogar)</th>
+                  <th className="px-4 py-3">Actividad & Favorito</th>
+                  <th className="px-4 py-3 text-right">Facturación</th>
+                  <th className="px-5 py-3 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 text-xs">
                 {directoryList.length === 0 ? (
                   <tr>
-                    <td colSpan="5" className="px-6 py-16 text-center text-stone-400 text-xs">
+                    <td colSpan="5" className="px-6 py-14 text-center text-stone-400 text-xs">
                       No hay clientes en esta vista.
                     </td>
                   </tr>
                 ) : (
                   directoryList.map(c => {
-                    const stage = getStageMeta(c);
+                    const meta = getBucketMeta(c);
                     const vipLabel = getVipShortLabel(c.vipPlan);
                     const initials = String(c.name || '?')
                       .split(/\s+/)
@@ -769,31 +965,32 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                       .map(w => w[0])
                       .join('')
                       .toUpperCase();
+                    const isStageOpen = openStageKey === c.key;
 
                     return (
                       <tr
                         key={c.key}
                         onClick={() => setSelectedCustomer(c)}
-                        className="hover:bg-stone-50/70 transition-colors cursor-pointer group"
+                        className="hover:bg-emerald-50/25 transition-colors cursor-pointer group"
                       >
                         {/* Col 1: Cliente */}
-                        <td className="px-6 py-3.5">
+                        <td className="px-5 py-3">
                           <div className="flex items-center gap-3 min-w-0">
-                            <div className="w-9 h-9 rounded-full bg-stone-100 text-stone-700 font-bold text-xs flex items-center justify-center shrink-0">
+                            <div className={`w-9 h-9 rounded-xl border font-black text-xs flex items-center justify-center shrink-0 ${meta.avatar}`}>
                               {initials || 'CL'}
                             </div>
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-stone-900 truncate max-w-[200px]">
                                   {c.name}
                                 </span>
                                 {vipLabel && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700 shrink-0">
+                                  <span className="text-[10px] font-black px-1.5 py-0.2 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
                                     {vipLabel}
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-stone-400 truncate max-w-[240px] mt-0.5">
+                              <p className="text-[11px] text-stone-400 truncate max-w-[240px]">
                                 {c.phone || 'Sin teléfono'}
                                 {c.address ? ` · ${c.address}` : ''}
                               </p>
@@ -801,49 +998,89 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                           </div>
                         </td>
 
-                        {/* Col 2: Etapa */}
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1.5 font-semibold ${stage.text}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${stage.dot}`} />
-                            {stage.label}
-                          </span>
+                        {/* Col 2: Etapa catalogable directo desde la tabla */}
+                        <td
+                          className="px-4 py-3 whitespace-nowrap relative"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setOpenStageKey(isStageOpen ? null : c.key)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${meta.pill}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
+                            <span>{meta.label}</span>
+                            <ChevronDown className="w-3 h-3 opacity-60" />
+                          </button>
+
                           {c.daysSinceLastContact !== null && (
-                            <span className="block text-[10px] text-stone-400 mt-0.5">
-                              Contactado {c.daysSinceLastContact === 0 ? 'hoy' : `hace ${c.daysSinceLastContact}d`}
+                            <span className="block text-[10px] text-emerald-700 font-semibold mt-0.5 pl-1">
+                              ✓ Contactado {c.daysSinceLastContact === 0 ? 'hoy' : `hace ${c.daysSinceLastContact}d`}
                             </span>
+                          )}
+
+                          {isStageOpen && (
+                            <div className="absolute left-4 top-11 z-30 w-44 rounded-2xl bg-white border border-stone-200 shadow-xl p-1.5 space-y-0.5">
+                              {INLINE_STAGES.map(st => (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => {
+                                    updateCustomerStage(c.key, st.id);
+                                    setOpenStageKey(null);
+                                    toast.success(`${c.name} clasificado como ${st.label}`);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-stone-700 hover:bg-stone-100 cursor-pointer"
+                                >
+                                  {st.label}
+                                </button>
+                              ))}
+                              <div className="border-t border-stone-100 my-1" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenStageKey(null);
+                                  toggleArchiveCustomer(c.key);
+                                  toast.success(`${c.name} archivado`);
+                                }}
+                                className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                🗑️ Archivar / Prueba
+                              </button>
+                            </div>
                           )}
                         </td>
 
                         {/* Col 3: Actividad & Favorito */}
-                        <td className="px-4 py-3.5">
-                          <p className="font-semibold text-stone-800 tabular-nums">
+                        <td className="px-4 py-3">
+                          <p className="font-bold text-stone-800 tabular-nums">
                             {c.ordersCount} {c.ordersCount === 1 ? 'pedido' : 'pedidos'}
                             {c.ordersCount > 0 ? ` · hace ${c.daysSinceLastVisit}d` : ''}
                             {c.avgDaysBetweenOrders ? (
                               <span className="text-stone-400 font-normal"> (c/{c.avgDaysBetweenOrders}d)</span>
                             ) : null}
                           </p>
-                          <p className="text-[11px] text-stone-400 truncate max-w-[220px] mt-0.5">
+                          <p className="text-[11px] text-stone-500 truncate max-w-[230px]">
                             {c.favoriteProduct && c.favoriteProduct !== 'Sin preferencia'
                               ? c.favoriteProduct
                               : c.preferences || 'Sin plato frecuente'}
                           </p>
                         </td>
 
-                        {/* Col 4: Facturación / Fiado */}
-                        <td className="px-4 py-3.5 text-right whitespace-nowrap tabular-nums">
-                          <span className="font-black text-stone-900 block">
+                        {/* Col 4: Facturación */}
+                        <td className="px-4 py-3 text-right whitespace-nowrap tabular-nums">
+                          <span className="font-black text-[#1C2B1E] block">
                             {formatCurrency(c.ltv)}
                           </span>
                           {c.pendingDebt > 0 && (
-                            <span className="text-[11px] font-bold text-rose-600 block mt-0.5">
+                            <span className="text-[11px] font-black text-rose-600 block">
                               Debe {formatCurrency(c.pendingDebt)}
                             </span>
                           )}
                         </td>
 
-                        {/* Col 5: Acción */}
-                        <td className="px-6 py-3.5 text-right whitespace-nowrap">
+                        {/* Col 5: Acciones */}
+                        <td className="px-5 py-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1.5">
                             {dirTab === 'archived' ? (
                               <button
@@ -852,7 +1089,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                                   e.stopPropagation();
                                   toggleArchiveCustomer(c.key);
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg border border-stone-200 hover:bg-stone-100 text-stone-700 font-semibold text-xs cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl border border-stone-200 hover:bg-stone-100 text-stone-700 font-bold text-xs cursor-pointer"
                               >
                                 Restaurar
                               </button>
@@ -862,12 +1099,12 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                                   <button
                                     type="button"
                                     onClick={(e) => openWhatsApp(c, null, c.isCoolingDown ? 'reactivate' : 'general', e)}
-                                    className="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:border-emerald-300 hover:text-emerald-700 text-stone-600 font-semibold text-xs transition-colors cursor-pointer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs transition-colors cursor-pointer"
                                   >
-                                    WhatsApp
+                                    <MessageSquare className="w-3.5 h-3.5" /> WA
                                   </button>
                                 )}
-                                <ChevronRight className="w-4 h-4 text-stone-300 group-hover:text-stone-600 transition-colors" />
+                                <ChevronRight className="w-4 h-4 text-stone-300 group-hover:text-emerald-700 transition-colors" />
                               </>
                             )}
                           </div>
@@ -883,42 +1120,42 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════════ */}
-      {/* VISTA 3: OPORTUNIDADES (BANDEJA MAESTRO-DETALLE ESTILO LINEAR INBOX)    */}
+      {/* VISTA 3: OPORTUNIDADES (ALTURA COMPLETA SIN SCROLL INTERNO + IA ALUNA)  */}
       {/* ═══════════════════════════════════════════════════════════════════════ */}
       {activeView === 'opportunities' && (
-        <section className="bg-white rounded-3xl border border-stone-200/80 overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[540px]">
-          {/* Panel Izquierdo: Lista compacta */}
-          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-stone-200/80 flex flex-col">
-            <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between gap-2">
-              <span className="text-xs font-black text-stone-900">
-                Bandeja de hoy ({visibleOpportunities.length})
-              </span>
-              <div className="inline-flex bg-stone-100 p-0.5 rounded-lg text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => setInboxFilter('pending')}
-                  className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                    inboxFilter === 'pending' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500'
-                  }`}
-                >
-                  Pendientes ({pendingOppCount})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setInboxFilter('all')}
-                  className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                    inboxFilter === 'all' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500'
-                  }`}
-                >
-                  Todos ({opportunities.length})
-                </button>
-              </div>
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-emerald-50/60 border border-emerald-200/80 px-4 py-2.5 text-xs text-[#1C2B1E] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              💡 <strong>Bandeja de Ventas con IA:</strong> Elige un cliente a la izquierda, toca <strong>✨ Redactar con IA</strong> para generar un mensaje natural con todo su historial y envíalo en 1 clic.
+            </span>
+            <div className="inline-flex bg-white p-0.5 rounded-xl border border-emerald-200/80 text-[11px] font-black">
+              <button
+                type="button"
+                onClick={() => setInboxFilter('pending')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  inboxFilter === 'pending' ? 'bg-[#1C2B1E] text-white' : 'text-stone-500'
+                }`}
+              >
+                Pendientes ({pendingOppCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setInboxFilter('all')}
+                className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                  inboxFilter === 'all' ? 'bg-[#1C2B1E] text-white' : 'text-stone-500'
+                }`}
+              >
+                Todos ({opportunities.length})
+              </button>
             </div>
+          </div>
 
-            <div className="flex-1 overflow-y-auto max-h-[520px] divide-y divide-stone-100">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Izquierda: Lista natural sin caja de scroll atrapada */}
+            <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200/90 overflow-hidden divide-y divide-stone-100">
               {visibleOpportunities.length === 0 ? (
-                <div className="p-10 text-center space-y-1">
-                  <p className="text-sm font-bold text-stone-800">Bandeja al día</p>
+                <div className="p-12 text-center space-y-1">
+                  <p className="text-sm font-black text-stone-800">Bandeja al día 🎉</p>
                   <p className="text-xs text-stone-400">
                     No tienes clientes pendientes por contactar hoy.
                   </p>
@@ -931,63 +1168,58 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                       key={opp.id}
                       type="button"
                       onClick={() => setSelectedOppKey(opp.id)}
-                      className={`w-full text-left px-5 py-3.5 transition-colors cursor-pointer flex items-start justify-between gap-3 ${
+                      className={`w-full text-left px-4 py-3.5 transition-colors cursor-pointer flex items-start justify-between gap-3 ${
                         selected
-                          ? 'bg-stone-50 border-l-2 border-l-stone-900'
-                          : 'hover:bg-stone-50/60 border-l-2 border-l-transparent'
+                          ? 'bg-emerald-50/70 border-l-4 border-l-emerald-600'
+                          : 'hover:bg-stone-50 border-l-4 border-l-transparent'
                       }`}
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${opp.dot}`} />
-                          <span className="text-xs font-bold text-stone-900 truncate">
+                          <span className="text-xs font-black text-stone-900 truncate">
                             {opp.customer.name}
                           </span>
+                          {opp.contactedToday && (
+                            <span className="text-[10px] font-black text-emerald-700">✓ Hoy</span>
+                          )}
                         </div>
-                        <p className="text-[11px] text-stone-500 truncate mt-0.5 pl-3.5">
+                        <p className="text-[11px] text-stone-500 truncate mt-0.5">
                           {opp.summary}
                         </p>
                       </div>
-                      <div className="shrink-0 text-right">
-                        <span className="text-[10px] font-bold text-stone-500 block">{opp.tag}</span>
-                        {opp.contactedToday && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 mt-0.5">
-                            <Check className="w-3 h-3" /> Hoy
-                          </span>
-                        )}
-                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border shrink-0 ${opp.pill}`}>
+                        {opp.tag}
+                      </span>
                     </button>
                   );
                 })
               )}
             </div>
-          </div>
 
-          {/* Panel Derecho: Composer Editable Listo para Enviar */}
-          <div className="lg:col-span-7 p-6 flex flex-col justify-between bg-stone-50/40">
-            {!activeOpp ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-8 space-y-2">
-                <MessageSquare className="w-8 h-8 text-stone-300" />
-                <p className="text-sm font-bold text-stone-700">Selecciona un cliente</p>
-                <p className="text-xs text-stone-400 max-w-xs">
-                  Aquí verás su contexto y el mensaje sugerido listo para ajustar y enviar por WhatsApp.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="space-y-5">
+            {/* Derecha: Composer Sticky con IA integrada */}
+            <div className="lg:col-span-7 lg:sticky lg:top-4 bg-white rounded-3xl border border-stone-200/90 p-6 space-y-5">
+              {!activeOpp ? (
+                <div className="py-16 text-center space-y-2">
+                  <MessageSquare className="w-8 h-8 text-stone-300 mx-auto" />
+                  <p className="text-sm font-bold text-stone-700">Selecciona un cliente de la lista</p>
+                  <p className="text-xs text-stone-400">
+                    Aquí verás su contexto y podrás redactar o mejorar el mensaje con IA.
+                  </p>
+                </div>
+              ) : (
+                <>
                   {/* Cabecera del cliente seleccionado */}
-                  <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-stone-200/80">
+                  <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-stone-100">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-base font-black text-stone-900">{activeOpp.customer.name}</h3>
-                        <span className="text-[11px] font-bold text-stone-500 bg-white border border-stone-200 px-2 py-0.5 rounded-md">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-lg font-black text-[#1C2B1E]">{activeOpp.customer.name}</h3>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${activeOpp.pill}`}>
                           {activeOpp.tag}
                         </span>
                       </div>
                       <p className="text-xs text-stone-500 mt-1">
                         {activeOpp.customer.phone} · {activeOpp.customer.ordersCount} pedidos · Total{' '}
-                        <strong className="text-stone-800">{formatCurrency(activeOpp.customer.ltv)}</strong>
+                        <strong className="text-stone-900">{formatCurrency(activeOpp.customer.ltv)}</strong>
                       </p>
                     </div>
 
@@ -995,7 +1227,7 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                       <button
                         type="button"
                         onClick={() => setSelectedCustomer(activeOpp.customer)}
-                        className="px-3 py-1.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-xs font-bold text-stone-700 cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-800 cursor-pointer"
                       >
                         Ver ficha
                       </button>
@@ -1007,45 +1239,85 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                           }
                         }}
                         title="Archivar (prueba o caso cerrado)"
-                        className="p-2 rounded-xl bg-white border border-stone-200 text-stone-400 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
+                        className="p-2 rounded-xl bg-stone-50 border border-stone-200 text-stone-400 hover:text-rose-600 hover:border-rose-200 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  {/* Contexto rápido en 1 línea */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="bg-white rounded-2xl border border-stone-200/70 px-3.5 py-2.5">
-                      <span className="text-[10px] font-bold uppercase text-stone-400 block">Plato favorito</span>
-                      <span className="font-bold text-stone-800 truncate block mt-0.5">
+                  {/* Contexto del cliente en 3 fichas compactas */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div className="bg-stone-50 rounded-2xl border border-stone-200/70 px-3.5 py-2.5">
+                      <span className="text-[10px] font-black uppercase text-stone-400 block">Plato favorito</span>
+                      <span className="font-bold text-stone-900 truncate block mt-0.5">
                         {activeOpp.customer.favoriteProduct || 'Sin registro'}
                       </span>
                     </div>
-                    <div className="bg-white rounded-2xl border border-stone-200/70 px-3.5 py-2.5">
-                      <span className="text-[10px] font-bold uppercase text-stone-400 block">Ritmo</span>
-                      <span className="font-bold text-stone-800 block mt-0.5">
+                    <div className="bg-stone-50 rounded-2xl border border-stone-200/70 px-3.5 py-2.5">
+                      <span className="text-[10px] font-black uppercase text-stone-400 block">Ritmo real</span>
+                      <span className="font-bold text-stone-900 block mt-0.5">
                         {activeOpp.customer.avgDaysBetweenOrders
-                          ? `Cada ~${activeOpp.customer.avgDaysBetweenOrders} días`
+                          ? `Cada ~${activeOpp.customer.avgDaysBetweenOrders}d (hace ${activeOpp.customer.daysSinceLastVisit}d)`
                           : `Último hace ${activeOpp.customer.daysSinceLastVisit}d`}
                       </span>
                     </div>
-                    <div className="bg-white rounded-2xl border border-stone-200/70 px-3.5 py-2.5 col-span-2 sm:col-span-1">
-                      <span className="text-[10px] font-bold uppercase text-stone-400 block">Preferencias</span>
-                      <span className="font-bold text-stone-800 truncate block mt-0.5">
+                    <div className="bg-stone-50 rounded-2xl border border-stone-200/70 px-3.5 py-2.5">
+                      <span className="text-[10px] font-black uppercase text-stone-400 block">Preferencias</span>
+                      <span className="font-bold text-stone-900 truncate block mt-0.5">
                         {activeOpp.customer.preferences || 'Sin notas'}
                       </span>
                     </div>
                   </div>
 
+                  {/* Barra de IA (Tono + Botón Redactar con IA) */}
+                  <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-900 mr-1">
+                        Tono IA:
+                      </span>
+                      {AI_TONES.map(t => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setAiTone(t.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                            aiTone === t.id
+                              ? 'bg-[#1C2B1E] text-white'
+                              : 'bg-white text-stone-600 border border-emerald-200/80 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={handleGenerateAiMessage}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-2xs transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      {aiLoading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Pensando...
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-3.5 h-3.5" /> Redactar con IA
+                        </>
+                      )}
+                    </button>
+                  </div>
+
                   {/* Composer Editable */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                        Mensaje sugerido (editable antes de enviar)
+                      <label className="text-[11px] font-black uppercase tracking-wider text-stone-500">
+                        Mensaje para WhatsApp (editable)
                       </label>
                       {activeOpp.contactedToday && (
-                        <span className="text-[11px] font-bold text-emerald-700">
+                        <span className="text-[11px] font-black text-emerald-700">
                           ✓ Ya le escribiste hoy
                         </span>
                       )}
@@ -1054,43 +1326,43 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                       rows={5}
                       value={draftMessage}
                       onChange={e => setDraftMessage(e.target.value)}
-                      className="w-full rounded-2xl border border-stone-200 bg-white p-4 text-sm text-stone-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-stone-900/10 focus:border-stone-400 resize-none"
+                      className="w-full rounded-2xl border border-stone-200 bg-stone-50/40 focus:bg-white p-4 text-sm text-stone-900 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 resize-none"
                     />
                   </div>
-                </div>
 
-                {/* Acciones al pie */}
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-5 mt-5 border-t border-stone-200/80">
-                  <button
-                    type="button"
-                    onClick={() => handleCopyDraft(activeOpp.customer, draftMessage, activeOpp.type)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-xs font-bold text-stone-700 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5" /> Copiar texto
-                  </button>
+                  {/* Acciones al pie */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-stone-100">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyDraft(activeOpp.customer, draftMessage, activeOpp.type)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold text-stone-800 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copiar texto
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => openWhatsApp(activeOpp.customer, draftMessage, activeOpp.type)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-2xs transition-colors cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" /> Enviar por WhatsApp
-                  </button>
-                </div>
-              </>
-            )}
+                    <button
+                      type="button"
+                      onClick={() => openWhatsApp(activeOpp.customer, draftMessage, activeOpp.type)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-2xs transition-colors cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" /> Enviar por WhatsApp
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </section>
+        </div>
       )}
 
       {/* ─── MODAL: NUEVO CLIENTE ─── */}
       {showNewModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
           <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200">
-            <div className="px-6 py-4 bg-stone-900 text-white flex items-center justify-between">
+            <div className="px-6 py-4 bg-[#1C2B1E] text-white flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-stone-400 block">
-                  Clientes
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 block">
+                  Clientes (CRM)
                 </span>
                 <h3 className="text-base font-black">Nuevo cliente</h3>
               </div>
@@ -1181,9 +1453,9 @@ export default function CustomerDirectory({ isStandalonePage = false }) {
                 <button
                   type="submit"
                   disabled={savingNew}
-                  className="flex-1 px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-50 cursor-pointer"
                 >
-                  {savingNew ? 'Guardando...' : 'Guardar cliente'}
+                  {savingNew ? 'Guardando...' : '✓ Guardar cliente'}
                 </button>
               </div>
             </form>
