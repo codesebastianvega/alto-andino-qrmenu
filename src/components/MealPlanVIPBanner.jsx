@@ -10,6 +10,9 @@ import Portal from './Portal';
 import AddressInputWithMap from './delivery/AddressInputWithMap';
 import {
   MEAL_PLAN_TEMPLATES,
+  PLAN_MODES,
+  getPlanMode,
+  getNextBillingDueDate,
   getConfiguredMealPlans,
   getMealPlanProgramConfig,
   findSubscriberPlan,
@@ -427,6 +430,35 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
     return filtered.length > 0 ? filtered : activeTiers;
   }, [activeTiers, includeDeliveryInPreview]);
 
+  const activePlanMode = useMemo(() => getPlanMode(activePlan), [activePlan]);
+  const isCreditMode = activePlanMode === PLAN_MODES.CREDITS;
+  const isWalletMode = activePlanMode === PLAN_MODES.PREPAID_WALLET;
+  const isFiadoMode =
+    activePlanMode === PLAN_MODES.FIADO_TOPE ||
+    activePlanMode === PLAN_MODES.FIADO_MARGIN_FLOOR;
+  const billingInfo = useMemo(() => getNextBillingDueDate(activePlan), [activePlan]);
+
+  const fiadoDebt = Math.max(0, Number(usage.fiadoCurrentDebt) || 0);
+  const fiadoLimit = Math.max(0, Number(activePlan?.fiado_limit) || 0);
+  const fiadoRemaining = fiadoLimit > 0 ? Math.max(0, fiadoLimit - fiadoDebt) : null;
+  const fiadoOverBy = fiadoLimit > 0 && fiadoDebt > fiadoLimit ? fiadoDebt - fiadoLimit : 0;
+  const walletRemaining = Math.max(
+    0,
+    Number(
+      usage.walletRemaining ??
+        ((Number(activePlan?.wallet_initial_balance) || 0) +
+          (Number(activePlan?.wallet_topups_total) || 0))
+    )
+  );
+  const walletTotal = Math.max(
+    1,
+    Number(
+      usage.walletTotalLoaded ??
+        ((Number(activePlan?.wallet_initial_balance) || 0) +
+          (Number(activePlan?.wallet_topups_total) || 0))
+    )
+  );
+
   if (programConfig?.is_enabled === false && !activePlan) return null;
 
   const totalStamps = Math.min(10, Math.max(5, Number(usage.totalCredits) || 5));
@@ -488,41 +520,65 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                 </div>
               </div>
 
-              {/* Contador Visual de Almuerzos Disponibles */}
+              {/* Contador Visual según modalidad (Créditos / Saldo Prepago / Cuenta Fiada) */}
               <button
                 type="button"
                 onClick={() => setShowMemberDrawer(true)}
-                title="Ver detalles e historial de mi plan"
+                title="Ver detalles e historial de mi cuenta VIP"
                 className="shrink-0 rounded-xl bg-[#1D2B20] hover:bg-[#283a2c] px-3 py-1.5 text-center transition-all cursor-pointer shadow-xs"
               >
-                <span className="block text-base font-black text-[#f3d493] leading-none">
-                  {loadingUsage ? '...' : `${usage.remainingCredits} / ${usage.totalCredits}`}
+                <span className="block text-sm sm:text-base font-black text-[#f3d493] leading-none tabular-nums">
+                  {loadingUsage
+                    ? '...'
+                    : isWalletMode
+                      ? formatCOP(walletRemaining)
+                      : isFiadoMode
+                        ? formatCOP(fiadoDebt)
+                        : `${usage.remainingCredits} / ${usage.totalCredits}`}
                 </span>
                 <span className="block text-[8px] font-black uppercase tracking-widest text-white/70 mt-1">
-                  Disponibles
+                  {isWalletMode
+                    ? 'Saldo VIP'
+                    : isFiadoMode
+                      ? 'Saldo Fiado'
+                      : 'Disponibles'}
                 </span>
               </button>
             </div>
 
-            {/* FILA DE SELLOS VISUALES */}
-            <div className="relative z-10 mt-2.5 flex items-center gap-1">
-              {Array.from({ length: totalStamps }).map((_, idx) => {
-                const isAvailable = idx < filledStamps;
-                return (
+            {/* FILA DE SELLOS VISUALES (solo Tiquetera) o BARRA DE CUPO/SALDO */}
+            {isCreditMode ? (
+              <div className="relative z-10 mt-2.5 flex items-center gap-1">
+                {Array.from({ length: totalStamps }).map((_, idx) => {
+                  const isAvailable = idx < filledStamps;
+                  return (
+                    <div
+                      key={idx}
+                      className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
+                        isAvailable
+                          ? 'bg-gradient-to-r from-[#e3be78] to-[#cba258] shadow-[0_0_6px_rgba(203,162,88,0.4)]'
+                          : 'bg-stone-200'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            ) : isFiadoMode && fiadoLimit > 0 ? (
+              <div className="relative z-10 mt-2.5 space-y-1">
+                <div className="w-full h-1.5 rounded-full bg-stone-200 overflow-hidden">
                   <div
-                    key={idx}
-                    className={`h-1.5 flex-1 rounded-full transition-all duration-300 ${
-                      isAvailable
-                        ? 'bg-gradient-to-r from-[#e3be78] to-[#cba258] shadow-[0_0_6px_rgba(203,162,88,0.4)]'
-                        : 'bg-stone-200'
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      fiadoOverBy > 0 ? 'bg-rose-500' : 'bg-[#2f4131]'
                     }`}
+                    style={{ width: `${Math.min(100, Math.round((fiadoDebt / Math.max(1, fiadoLimit)) * 100))}%` }}
                   />
-                );
-              })}
-            </div>
+                </div>
+              </div>
+            ) : null}
           </div>
 
-          {/* FILA 2: Selector Rápido Sopa & Bebida + Botón Principal */}
+          {/* FILA 2: Controles según modalidad */}
+          {isCreditMode ? (
           <div className="relative z-10 mt-3 pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Switch 1-Toque Con Sopa vs Sin Sopa */}
@@ -590,6 +646,39 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
               </button>
             </div>
           </div>
+          ) : (
+          <div className="relative z-10 mt-3 pt-2.5 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-bold text-stone-700 leading-snug">
+              {isWalletMode ? (
+                <span className="text-violet-800">
+                  💳 -{Number(activePlan.wallet_discount_pct) || 0}% OFF en toda la carta
+                </span>
+              ) : fiadoLimit > 0 ? (
+                fiadoOverBy > 0 ? (
+                  <span className="text-rose-700">
+                    ⚠️ Cupo excedido · Corte: {billingInfo.formattedDate}
+                  </span>
+                ) : (
+                  <span className="text-emerald-800">
+                    Te queda <strong>{formatCOP(fiadoRemaining)}</strong> · Corte: {billingInfo.formattedDate}
+                  </span>
+                )
+              ) : (
+                <span className="text-emerald-800">
+                  💚 Tarifa VIP activa · Corte: {billingInfo.formattedDate}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowMemberDrawer(true)}
+              className="px-3.5 py-2 rounded-xl bg-[#1D2B20] hover:bg-[#283a2c] text-[#f3d493] font-black text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-95"
+            >
+              <span>Ver mi Cuenta</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
+          )}
         </div>
       ) : (
         /* VISTA VISITANTE: CARD APPLE-STYLE PREMIUM */
@@ -711,6 +800,157 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                 </div>
               )}
 
+              {isFiadoMode ? (
+                /* VISTA CLIENTE PRIVADA: MI CUENTA FIADA VIP (SIN COSTOS NI GANANCIAS DEL RESTAURANTE) */
+                <div className="space-y-3">
+                  <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-stone-200/90 space-y-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-[10px] font-black uppercase tracking-wider text-stone-500 block">
+                          Deuda Actual
+                        </span>
+                        <span className={`text-xl font-black tabular-nums ${fiadoDebt > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                          {loadingUsage ? '...' : formatCOP(fiadoDebt)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-stone-500 block">
+                          Próximo Corte ({billingInfo.shortLabel})
+                        </span>
+                        <span className="text-sm font-black text-stone-900">
+                          📅 {billingInfo.formattedDate}
+                        </span>
+                      </div>
+                    </div>
+
+                    {fiadoLimit > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className={fiadoOverBy > 0 ? 'text-rose-700' : 'text-emerald-800'}>
+                            {fiadoOverBy > 0
+                              ? `Sobrepasaste tu cupo por ${formatCOP(fiadoOverBy)}`
+                              : `Te queda ${formatCOP(fiadoRemaining)} por gastar`}
+                          </span>
+                          <span className="text-stone-400">Cupo {formatCOP(fiadoLimit)}</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              fiadoOverBy > 0 ? 'bg-rose-500' : 'bg-[#2f4131]'
+                            }`}
+                            style={{ width: `${Math.min(100, Math.round((fiadoDebt / Math.max(1, fiadoLimit)) * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {Number(usage.fiadoMonthSavings || 0) > 0 && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between text-xs">
+                        <span className="font-bold text-emerald-900">💚 Ahorro acumulado este mes</span>
+                        <span className="font-black text-emerald-700 tabular-nums">
+                          {formatCOP(usage.fiadoMonthSavings)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Historial detallado de pedidos del cliente */}
+                  <div className="p-3.5 rounded-2xl bg-white border border-stone-200/90 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
+                        <History className="w-3.5 h-3.5 text-[#2f4131]" />
+                        Mis Pedidos Recientes ({(usage.fiadoOrdersHistory || []).length})
+                      </span>
+                    </div>
+
+                    {(usage.fiadoOrdersHistory || []).length === 0 ? (
+                      <p className="text-xs text-stone-400 py-3 text-center">
+                        Aún no tienes pedidos registrados con este plan.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-stone-100 max-h-56 overflow-y-auto">
+                        {(usage.fiadoOrdersHistory || []).slice(0, 15).map(ord => {
+                          const d = new Date(ord.created_at);
+                          const items = Array.isArray(ord.order_items) ? ord.order_items : [];
+                          const itemsText = items.length > 0
+                            ? items.map(it => `${it.quantity || 1}× ${it.products?.name || 'Plato'}`).join(', ')
+                            : 'Pedido VIP';
+                          const charged = Number(ord.total_amount) || 0;
+                          const paid = Number(ord.paid_amount) || 0;
+                          const isPending =
+                            (ord.payment_status === 'pending' ||
+                              String(ord.payment_method || '').toLowerCase().includes('fiado')) &&
+                            charged - paid > 0;
+                          const regSum = items.reduce(
+                            (s, it) => s + Number(it.products?.price ?? it.unit_price ?? 0) * Math.max(1, Number(it.quantity) || 1),
+                            0
+                          );
+                          return (
+                            <div key={ord.id} className="py-2 flex items-start justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <p className="font-bold text-stone-800 leading-snug line-clamp-2">{itemsText}</p>
+                                <p className="text-[10px] text-stone-400 mt-0.5">
+                                  {d.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })} ·{' '}
+                                  {d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0 tabular-nums">
+                                {regSum > charged && (
+                                  <span className="block text-[10px] text-stone-400 line-through">
+                                    {formatCOP(regSum)}
+                                  </span>
+                                )}
+                                <span className="font-black text-stone-900 block">{formatCOP(charged)}</span>
+                                <span className={`inline-block text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 ${
+                                  isPending ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                                }`}>
+                                  {isPending ? `Debe ${formatCOP(charged - paid)}` : '✓ Pagado'}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {fiadoDebt > 0 && (
+                    <a
+                      href={`https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+                        `¡Hola! Soy ${activePlan.customer_name} (${activePlan.code}). Quiero abonar o saldar mi cuenta VIP actual de ${formatCOP(fiadoDebt)} 💚`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-3 px-4 rounded-2xl bg-[#2f4131] hover:bg-[#233124] text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#cba258]" />
+                      <span>Avisar Pago / Abonar por WhatsApp</span>
+                    </a>
+                  )}
+                </div>
+              ) : isWalletMode ? (
+                /* VISTA CLIENTE PRIVADA: BILLETERA PREPAGA VIP */
+                <div className="p-4 rounded-2xl bg-violet-50/70 border border-violet-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-800">
+                      💳 Saldo Prepago Disponible
+                    </span>
+                    <span className="text-lg font-black text-violet-950 tabular-nums">
+                      {loadingUsage ? '...' : formatCOP(walletRemaining)}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-violet-200 overflow-hidden">
+                    <div
+                      className="h-full bg-violet-700 rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.round((walletRemaining / walletTotal) * 100))}%` }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-violet-900">
+                    Tienes <strong>{Number(activePlan.wallet_discount_pct) || 0}% OFF</strong> en toda la carta
+                    {activePlan.includes_delivery ? ' + domicilio gratis ($0)' : ''}. Solo agrega tus platos al carrito y tu saldo se descuenta automáticamente.
+                  </p>
+                </div>
+              ) : (
               <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-stone-200/90 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-stone-500 flex items-center gap-1.5">
@@ -797,7 +1037,9 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                   </div>
                 )}
               </div>
+              )}
 
+              {isCreditMode && (
               <div className="space-y-2">
                 <label className="block text-[11px] font-extrabold uppercase tracking-wider text-stone-500">
                   1. ¿Cómo quieres tu almuerzo hoy?
@@ -871,6 +1113,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
                   💡 <strong>Regla de Tiquetera:</strong> 1 crédito cubre 1 almuerzo personal por día. Si agregas adiciones extra, otra bebida o un 2° plato para alguien más, se suman a precio normal.
                 </p>
               </div>
+              )}
 
               <div className="p-3 rounded-2xl border border-stone-200/90 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -897,32 +1140,36 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
               </div>
 
               <div className="space-y-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleOpenPlanDIYBowl}
-                  disabled={usage.remainingCredits <= 0}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-[#2f4131] hover:bg-[#233124] disabled:bg-stone-200 disabled:text-stone-400 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-98"
-                >
-                  <Sparkles className="w-4 h-4 text-[#cba258] shrink-0" />
-                  <span>
-                    {usage.remainingCredits > 0
-                      ? wantsSoupToday
-                        ? 'Armar mi Bowl + Sopa de Hoy (1 Crédito)'
-                        : 'Armar mi Bowl de Hoy (1 Crédito)'
-                      : 'Sin créditos disponibles — Renovar Plan'}
-                  </span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
-                </button>
+                {isCreditMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleOpenPlanDIYBowl}
+                      disabled={usage.remainingCredits <= 0}
+                      className="w-full py-3.5 px-4 rounded-2xl bg-[#2f4131] hover:bg-[#233124] disabled:bg-stone-200 disabled:text-stone-400 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer active:scale-98"
+                    >
+                      <Sparkles className="w-4 h-4 text-[#cba258] shrink-0" />
+                      <span>
+                        {usage.remainingCredits > 0
+                          ? wantsSoupToday
+                            ? 'Armar mi Bowl + Sopa de Hoy (1 Crédito)'
+                            : 'Armar mi Bowl de Hoy (1 Crédito)'
+                          : 'Sin créditos disponibles — Renovar Plan'}
+                      </span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </button>
 
-                {activeDailyBento && usage.remainingCredits > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleOpenDailyBento}
-                    className="w-full py-2.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                  >
-                    <UtensilsCrossed className="w-3.5 h-3.5 text-[#cba258] shrink-0" />
-                    <span>O pedir hoy: {activeDailyBento.name} (1 Crédito)</span>
-                  </button>
+                    {activeDailyBento && usage.remainingCredits > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleOpenDailyBento}
+                        className="w-full py-2.5 px-4 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <UtensilsCrossed className="w-3.5 h-3.5 text-[#cba258] shrink-0" />
+                        <span>O pedir hoy: {activeDailyBento.name} (1 Crédito)</span>
+                      </button>
+                    )}
+                  </>
                 )}
 
                 {!isPWAInstalled && (

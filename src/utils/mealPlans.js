@@ -212,6 +212,76 @@ export const PLAN_MODES = {
   FIADO_MARGIN_FLOOR: 'fiado_margin_floor',
 };
 
+export const BILLING_CYCLES = [
+  { id: 'semanal', label: 'Semanal (Corte Viernes)', shortLabel: 'Semanal' },
+  { id: 'quincenal', label: 'Quincenal (15 y 30)', shortLabel: 'Quincenal' },
+  { id: 'mensual', label: 'Mensual (Fin de mes)', shortLabel: 'Mensual' },
+  { id: 'libre', label: 'Libre (Sin corte fijo)', shortLabel: 'Libre' },
+];
+
+export function getNextBillingDueDate(planOrCycle, referenceDate = new Date()) {
+  const rawCycle =
+    typeof planOrCycle === 'string'
+      ? planOrCycle
+      : (planOrCycle?.billing_cycle || 'quincenal');
+  const cycle = ['semanal', 'quincenal', 'mensual', 'libre'].includes(rawCycle)
+    ? rawCycle
+    : 'quincenal';
+
+  const meta = BILLING_CYCLES.find(c => c.id === cycle) || BILLING_CYCLES[1];
+  if (cycle === 'libre') {
+    return {
+      cycle,
+      cycleLabel: meta.label,
+      shortLabel: meta.shortLabel,
+      dueDate: null,
+      formattedDate: 'Sin corte fijo',
+      daysUntilDue: null,
+    };
+  }
+
+  const now = new Date(referenceDate);
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let target = new Date(startOfToday);
+
+  if (cycle === 'semanal') {
+    // Próximo viernes (5 = Viernes; si hoy es viernes, 0 días = Hoy)
+    const dayOfWeek = startOfToday.getDay();
+    const diff = (5 - dayOfWeek + 7) % 7;
+    target.setDate(startOfToday.getDate() + diff);
+  } else if (cycle === 'quincenal') {
+    const dayOfMonth = startOfToday.getDate();
+    const lastDay = new Date(startOfToday.getFullYear(), startOfToday.getMonth() + 1, 0).getDate();
+    if (dayOfMonth <= 15) {
+      target = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), 15);
+    } else {
+      target = new Date(startOfToday.getFullYear(), startOfToday.getMonth(), Math.min(30, lastDay));
+    }
+  } else if (cycle === 'mensual') {
+    target = new Date(startOfToday.getFullYear(), startOfToday.getMonth() + 1, 0);
+  }
+
+  const daysUntilDue = Math.max(
+    0,
+    Math.round((target.getTime() - startOfToday.getTime()) / (24 * 60 * 60 * 1000))
+  );
+
+  const dateText = target.toLocaleDateString('es-CO', {
+    day: 'numeric',
+    month: 'short',
+  });
+  const formattedDate = daysUntilDue === 0 ? `Hoy (${dateText})` : dateText;
+
+  return {
+    cycle,
+    cycleLabel: meta.label,
+    shortLabel: meta.shortLabel,
+    dueDate: target,
+    formattedDate,
+    daysUntilDue,
+  };
+}
+
 export function getPlanMode(plan = null) {
   const mode = String(plan?.plan_mode || '').trim();
   if (
@@ -374,30 +444,36 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
     const usedCredits = Math.max(0, validOrders.length + manualAdj);
     const remainingCredits = Math.max(0, totalCredits - usedCredits);
 
-    // Métricas de Fiado con Tope (deuda actual, pedidos últimos 30 días, mora)
+    // Métricas de Fiado con Tope / Fiado VIP Margen (deuda actual, pedidos últimos 30 días, mora, historial público SIN costos)
     let fiadoCurrentDebt = 0;
     let fiadoOrdersLast30d = 0;
     let fiadoHasOverdue = false;
+    let fiadoMonthSavings = 0;
+    let fiadoOrdersHistory = [];
     const phone10 = normalizePhoneDigits(plan.customer_phone);
     if (planMode === PLAN_MODES.FIADO_TOPE || planMode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
       let fiadoOrders = [];
       if (phone10.length >= 10) {
         const { data: phoneOrders } = await supabase
           .from('orders')
-          .select('id, created_at, status, total_amount, paid_amount, payment_status, payment_method, delivery_notes')
+          .select('id, created_at, status, total_amount, paid_amount, discount_amount, discount_reason, payment_status, payment_method, delivery_notes, order_items ( id, quantity, unit_price, product_id, products ( name, price ) )')
           .eq('brand_id', brandId)
           .neq('status', 'cancelled')
           .ilike('customer_phone', `%${phone10}%`)
           .order('created_at', { ascending: false })
-          .limit(100);
+          .limit(60);
         if (Array.isArray(phoneOrders)) fiadoOrders = phoneOrders;
       }
       const nowMs = Date.now();
       const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
       const dueDaysMs = (Number(plan.payment_due_days) || 15) * 24 * 60 * 60 * 1000;
+      const nowDate = new Date();
+      const currMonth = nowDate.getMonth();
+      const currYear = nowDate.getFullYear();
 
       fiadoOrders.forEach(ord => {
-        const createdMs = new Date(ord.created_at).getTime();
+        const ordDate = new Date(ord.created_at);
+        const createdMs = ordDate.getTime();
         if (nowMs - createdMs <= thirtyDaysMs) {
           fiadoOrdersLast30d += 1;
         }
@@ -412,7 +488,21 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
             fiadoHasOverdue = true;
           }
         }
+        // Ahorro acumulado este mes (precio carta vs lo que pagó — sin tocar costos)
+        if (ordDate.getMonth() === currMonth && ordDate.getFullYear() === currYear) {
+          const items = Array.isArray(ord.order_items) ? ord.order_items : [];
+          const regularItemsSum = items.reduce((s, it) => {
+            const regUnit = Number(it.products?.price ?? it.unit_price ?? 0);
+            return s + regUnit * Math.max(1, Number(it.quantity) || 1);
+          }, 0);
+          const charged = Number(ord.total_amount) || 0;
+          const explicitDisc = Number(ord.discount_amount) || 0;
+          const inferredDisc = regularItemsSum > charged ? regularItemsSum - charged : 0;
+          fiadoMonthSavings += Math.max(explicitDisc, inferredDisc);
+        }
       });
+
+      fiadoOrdersHistory = fiadoOrders;
     }
 
     // Consumo de billetera prepaga: lee [WALLET:monto] si existe, o fallback a discount_amount
@@ -444,6 +534,8 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
       fiadoCurrentDebt,
       fiadoOrdersLast30d,
       fiadoHasOverdue,
+      fiadoMonthSavings,
+      fiadoOrdersHistory,
       ordersHistory: validOrders
     };
   } catch (err) {
@@ -531,6 +623,7 @@ export function buildPlanPromoObject(plan, programConfig = null, usage = null) {
     wallet_discount_pct: Number(plan.wallet_discount_pct) || 0,
     wallet_remaining_balance: walletRemaining,
     fiado_limit: Number(plan.fiado_limit) || 0,
+    billing_cycle: plan.billing_cycle || 'quincenal',
     base_surcharge_pct: Number(plan.base_surcharge_pct ?? 3),
     payment_due_days: Number(plan.payment_due_days ?? 15),
     loyalty_enabled: plan.loyalty_enabled !== false,

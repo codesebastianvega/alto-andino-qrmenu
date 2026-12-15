@@ -3,10 +3,13 @@ import { supabase } from '../../config/supabase';
 import { formatCOP } from '../../utils/money';
 import { toast } from '../Toast';
 import PlanTierDesignerModal from './PlanTierDesignerModal';
+import VipAccountStatementModal from './VipAccountStatementModal';
 import {
   MEAL_PLAN_TEMPLATES,
   DEFAULT_PROGRAM_CONFIG,
   PLAN_MODES,
+  BILLING_CYCLES,
+  getNextBillingDueDate,
   getPlanMode,
   normalizePhoneDigits,
   getConfiguredMealPlans,
@@ -39,7 +42,8 @@ import {
   CheckCircle2,
   AlertCircle,
   Layers,
-  Save
+  Save,
+  Receipt
 } from 'lucide-react';
 
 export default function MealPlansAdminSection({
@@ -67,6 +71,7 @@ export default function MealPlansAdminSection({
   // Modal Suscriptor
   const [showModal, setShowModal] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState(null);
+  const [statementPlan, setStatementPlan] = useState(null);
   const [simCategoryFilter, setSimCategoryFilter] = useState('top_expensive'); // 'top_expensive' | categoryId
   const [form, setForm] = useState({
     customer_name: '',
@@ -80,6 +85,7 @@ export default function MealPlansAdminSection({
     wallet_initial_balance: 150000,
     wallet_discount_pct: 10,
     fiado_limit: 150000,
+    billing_cycle: 'quincenal',
     base_surcharge_pct: 3,
     payment_due_days: 15,
     loyalty_enabled: true,
@@ -371,6 +377,7 @@ export default function MealPlansAdminSection({
       wallet_initial_balance: 150000,
       wallet_discount_pct: 10,
       fiado_limit: 150000,
+      billing_cycle: 'quincenal',
       base_surcharge_pct: 3,
       payment_due_days: 15,
       loyalty_enabled: true,
@@ -433,6 +440,7 @@ export default function MealPlansAdminSection({
       wallet_initial_balance: Number(plan.wallet_initial_balance) || 150000,
       wallet_discount_pct: Number(plan.wallet_discount_pct ?? 10),
       fiado_limit: Number(plan.fiado_limit ?? 150000),
+      billing_cycle: plan.billing_cycle || 'quincenal',
       base_surcharge_pct: Number(plan.base_surcharge_pct ?? 3),
       payment_due_days: Number(plan.payment_due_days ?? 15),
       loyalty_enabled: plan.loyalty_enabled !== false,
@@ -528,6 +536,7 @@ export default function MealPlansAdminSection({
       wallet_topups_total: isWalletMode ? (Number(existingPlan?.wallet_topups_total) || 0) : 0,
       wallet_discount_pct: isWalletMode ? Math.max(0, Math.min(80, Number(form.wallet_discount_pct) || 0)) : 0,
       fiado_limit: isFiadoTopeMode || isFiadoMarginMode ? Math.max(0, Number(form.fiado_limit) || 0) : 0,
+      billing_cycle: isFiadoTopeMode || isFiadoMarginMode ? (form.billing_cycle || 'quincenal') : 'libre',
       base_surcharge_pct: isFiadoTopeMode ? Math.max(0, Number(form.base_surcharge_pct ?? 3)) : 0,
       payment_due_days: isFiadoTopeMode || isFiadoMarginMode ? Math.max(1, Number(form.payment_due_days ?? 15)) : 15,
       loyalty_enabled: isFiadoTopeMode ? Boolean(form.loyalty_enabled) : false,
@@ -955,6 +964,10 @@ export default function MealPlansAdminSection({
                         Number(crmMatch?.totalOwed || 0),
                         Number(u.fiadoCurrentDebt || 0)
                       );
+                      const limit = Math.max(0, Number(plan.fiado_limit) || 0);
+                      const remCredit = limit > 0 ? Math.max(0, limit - currentDebt) : null;
+                      const isOver = limit > 0 && currentDebt > limit;
+                      const billing = getNextBillingDueDate(plan);
                       const ruleText =
                         plan.pricing_strategy === 'cost_plus_margin_pct'
                           ? `Margen mín. ${Number(plan.min_margin_pct || 35)}%`
@@ -962,20 +975,29 @@ export default function MealPlansAdminSection({
                             ? `-${Number(plan.vip_discount_pct || 30)}% (mín. +${formatCOP(plan.min_profit_cop || 0)})`
                             : `Costo + ${formatCOP(plan.min_profit_cop || 0)}/plato`;
                       return (
-                        <div className="lg:col-span-4 rounded-xl px-3.5 py-2.5 border bg-emerald-50/60 border-emerald-200/80 space-y-1">
+                        <div className={`lg:col-span-4 rounded-xl px-3.5 py-2.5 border space-y-1 ${
+                          isOver ? 'bg-rose-50/70 border-rose-200' : 'bg-emerald-50/60 border-emerald-200/80'
+                        }`}>
                           <div className="flex items-baseline justify-between text-xs">
                             <span className="font-bold text-emerald-900">Deuda Fiada VIP</span>
                             <span className={`font-black tabular-nums ${currentDebt > 0 ? 'text-rose-600' : 'text-emerald-800'}`}>
                               {formatCOP(currentDebt)}
-                              {Number(plan.fiado_limit) > 0 && (
-                                <span className="font-medium text-stone-400 text-[10px]"> / {formatCOP(plan.fiado_limit)}</span>
+                              {limit > 0 && (
+                                <span className="font-medium text-stone-400 text-[10px]"> / {formatCOP(limit)}</span>
                               )}
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-[10px] font-bold">
-                            <span className="text-emerald-800">🛡️ Regla: {ruleText}</span>
-                            <span className="text-stone-400">{Number(u.fiadoOrdersLast30d || 0)} ped./30d</span>
+                            <span className="text-emerald-800">🛡️ {ruleText}</span>
+                            <span className="text-stone-500">📅 Corte: {billing.formattedDate}</span>
                           </div>
+                          {limit > 0 && (
+                            <div className={`text-[10px] font-bold ${isOver ? 'text-rose-700' : 'text-emerald-700'}`}>
+                              {isOver
+                                ? `⚠️ Sobrepasa el tope por ${formatCOP(currentDebt - limit)}`
+                                : `Cupo disponible: ${formatCOP(remCredit)}`}
+                            </div>
+                          )}
                         </div>
                       );
                     })() : planMode === PLAN_MODES.FIADO_TOPE ? (() => {
@@ -988,6 +1010,7 @@ export default function MealPlansAdminSection({
                         orders30d: Number(u.fiadoOrdersLast30d || 0),
                         hasOverdue: Boolean(u.fiadoHasOverdue)
                       });
+                      const billing = getNextBillingDueDate(plan);
                       const limit = Math.max(1, fiadoEval.fiadoLimit || 1);
                       const pctUsed = fiadoEval.fiadoLimit > 0
                         ? Math.min(100, Math.round((currentDebt / limit) * 100))
@@ -1021,7 +1044,7 @@ export default function MealPlansAdminSection({
                             <span className={fiadoEval.tierStatus === 'overdue' ? 'text-rose-700' : fiadoEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
                               {fiadoEval.tierLabel}
                             </span>
-                            <span className="text-stone-400">{fiadoEval.orders30d} ped./30d</span>
+                            <span className="text-stone-500">📅 Corte: {billing.formattedDate}</span>
                           </div>
                         </div>
                       );
@@ -1104,15 +1127,25 @@ export default function MealPlansAdminSection({
                     )}
 
                     {/* ZONA 3 (3 cols): Acciones limpias */}
-                    <div className="lg:col-span-3 flex items-center justify-end gap-1.5">
+                    <div className="lg:col-span-3 flex items-center justify-end gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setStatementPlan(plan)}
+                        title="Ver Estado de Cuenta, Rentabilidad Real y Registrar Abonos"
+                        className="px-2.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <Receipt className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Cuenta</span>
+                      </button>
+
                       <a
                         href={`https://wa.me/${waPhone}?text=${encodeURIComponent(waMessage)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 transition-colors"
+                        className="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1 transition-colors"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Link VIP</span>
+                        <span>Link</span>
                       </a>
 
                       <button
@@ -1571,6 +1604,20 @@ export default function MealPlansAdminSection({
                       </div>
                       <div>
                         <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Periodicidad de Pago
+                        </label>
+                        <select
+                          value={form.billing_cycle || 'quincenal'}
+                          onChange={e => setForm(prev => ({ ...prev, billing_cycle: e.target.value }))}
+                          className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                        >
+                          {BILLING_CYCLES.map(bc => (
+                            <option key={bc.id} value={bc.id}>{bc.label}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
                           Domicilio
                         </label>
                         <select
@@ -1738,6 +1785,21 @@ export default function MealPlansAdminSection({
                         />
                         <span className="text-[10px] text-stone-400 block mt-0.5">Marca mora tras plazo.</span>
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                        Periodicidad de Pago / Fecha de Corte
+                      </label>
+                      <select
+                        value={form.billing_cycle || 'quincenal'}
+                        onChange={e => setForm(prev => ({ ...prev, billing_cycle: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                      >
+                        {BILLING_CYCLES.map(bc => (
+                          <option key={bc.id} value={bc.id}>{bc.label}</option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2.5">
@@ -2322,6 +2384,16 @@ export default function MealPlansAdminSection({
           </div>
         </div>
       )}
+
+      {/* MODAL SOLO ADMIN: ESTADO DE CUENTA VIP CON RENTABILIDAD REAL Y ABONOS */}
+      <VipAccountStatementModal
+        open={Boolean(statementPlan)}
+        onClose={() => setStatementPlan(null)}
+        plan={statementPlan}
+        brandId={brandId}
+        allProducts={allProducts}
+        onPaymentRecorded={loadPlansAndUsage}
+      />
     </div>
   );
 }
