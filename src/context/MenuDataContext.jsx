@@ -329,36 +329,76 @@ export const MenuDataProvider = ({ children }) => {
       allowedGroupIds.has(group.id) || nestedGroupIds.has(group.id)
     );
 
+    // Single Source of Truth: cruzar opciones de modificadores contra el estado real en `products` (y sede)
+    // Si una bebida o producto está pausado o agotado en Carta Principal, se oculta automáticamente del modificador.
+    const normalizeCatalogName = (str = '') =>
+      String(str)
+        .replace(/^[^\p{L}\p{N}]+/u, '')
+        .replace(/^cambiar por\s+/i, '')
+        .trim()
+        .toLowerCase();
+
+    const locStatusByProduct = new Map();
+    if (activeLocationId && activeLocationId !== 'all') {
+      (locationStatus || []).forEach(ls => {
+        if (ls.location_id === activeLocationId) locStatusByProduct.set(ls.product_id, ls);
+      });
+    }
+
+    const productAvailabilityByName = new Map();
+    (rawProducts || []).forEach(p => {
+      const key = normalizeCatalogName(p.name);
+      if (!key) return;
+      let isAvailable = p.is_active !== false && p.stock_status !== 'out';
+      if (isAvailable && activeLocationId && activeLocationId !== 'all' && locStatusByProduct.size > 0) {
+        const ls = locStatusByProduct.get(p.id);
+        if (ls && (ls.is_active === false || ls.stock_status === 'out')) isAvailable = false;
+      }
+      productAvailabilityByName.set(key, isAvailable);
+    });
+
     filteredGroups.forEach(group => {
       const groupName = group.name;
       const options = (group.modifier_options || [])
-        .filter(opt => opt.is_active !== false)
-        .map(opt => {
-          let optName = opt.name;
-          if (opt.name?.toLowerCase().includes('sopita de tomate') || opt.name?.toLowerCase().includes('sopa de tomate') || opt.name?.toLowerCase().includes('ramen')) {
-            optName = '🥣 Crema de Espinaca casera (16 oz)';
+        .filter(opt => {
+          if (opt.is_active === false || opt.stock_status === 'out') return false;
+          const optKey = normalizeCatalogName(opt.name);
+          if (optKey && productAvailabilityByName.has(optKey) && productAvailabilityByName.get(optKey) === false) {
+            return false;
           }
+          // También cruzar si el nombre largo de la opción contiene el nombre completo de un producto pausado/agotado (ej. "Cambiar por Cold Brew Bruma (16 oz)")
+          if (optKey.length >= 8) {
+            for (const [prodKey, avail] of productAvailabilityByName.entries()) {
+              if (!avail && prodKey.length >= 8 && (optKey.includes(prodKey) || (optKey.includes('cold brew') && prodKey.includes('cold brew')))) {
+                return false;
+              }
+            }
+          }
+          return true;
+        })
+        .map(opt => {
           return {
             ...opt,
             id: opt.id,
-            name: optName,
-          price: opt.price || 0,
-          extra_price: opt.extra_price !== null && opt.extra_price !== undefined ? Number(opt.extra_price) : Number(opt.price || 0),
-          emoji: opt.emoji,
-          image_url: opt.image_url || opt.ingredients?.image_url || null,
-          group: groupName,
-          groupId: group.id,
-          ingredient_id: opt.ingredient_id,
-          is_active: opt.is_active !== false,
-          stock_status: opt.stock_status || (opt.is_active === false ? 'out' : 'in'),
-          available_portions: opt.available_portions !== null && opt.available_portions !== undefined ? Number(opt.available_portions) : null,
-          is_out: opt.stock_status === 'out' || opt.is_active === false
-        }; }).sort((a, b) => a.sort_order - b.sort_order);
+            name: opt.name,
+            price: opt.price || 0,
+            extra_price: opt.extra_price !== null && opt.extra_price !== undefined ? Number(opt.extra_price) : Number(opt.price || 0),
+            emoji: opt.emoji,
+            image_url: opt.image_url || opt.ingredients?.image_url || null,
+            group: groupName,
+            groupId: group.id,
+            ingredient_id: opt.ingredient_id,
+            is_active: opt.is_active !== false,
+            stock_status: opt.stock_status || (opt.is_active === false ? 'out' : 'in'),
+            available_portions: opt.available_portions !== null && opt.available_portions !== undefined ? Number(opt.available_portions) : null,
+            is_out: opt.stock_status === 'out' || opt.is_active === false
+          };
+        }).sort((a, b) => a.sort_order - b.sort_order);
       modGroups[groupName] = options;
       modGroups[group.id] = options;
     });
     return modGroups;
-  }, [rawModifierGroups, locationModLinks, activeLocationId]);
+  }, [rawModifierGroups, locationModLinks, activeLocationId, rawProducts, locationStatus]);
 
   const currentBusinessHours = useMemo(() => {
     let hours = [];

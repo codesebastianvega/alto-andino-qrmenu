@@ -122,24 +122,19 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
       let productSubcategory = product.subcategory;
 
       if (isScheduledSpecial) {
-        // Plato Estrella del Día:
+        // Plato Estrella del Día (Single Source of Truth: el precio tachado SIEMPRE viene de basePrice / products.price)
         const itemCustom = customPrices[product.id];
         const customPromo = itemCustom && Number(itemCustom.promo_price) > 0 ? Number(itemCustom.promo_price) : 0;
-        const customStandard = itemCustom && Number(itemCustom.standard_price) > 0 ? Number(itemCustom.standard_price) : 0;
 
-        // El precio promocional del plato estrella
         finalPrice = customPromo > 0 ? customPromo : (promoPrice > 0 ? promoPrice : basePrice);
-        // El precio tachado hereda fielmente el precio del plato en la carta pública
-        const strikePrice = customStandard > 0 ? customStandard : (standardPrice > finalPrice ? standardPrice : basePrice);
-        originalPrice = strikePrice > finalPrice ? strikePrice : null;
+        originalPrice = basePrice > finalPrice ? basePrice : null;
         productSubcategory = specialLabel;
       } else if (isSecondarySpecial) {
-        // Opción adicional de almuerzo del día:
+        // Opción adicional de almuerzo del día (tachado siempre desde basePrice / products.price)
         const itemCustom = customPrices[product.id];
         if (itemCustom && Number(itemCustom.promo_price) > 0) {
           finalPrice = Number(itemCustom.promo_price);
-          const strikePrice = Number(itemCustom.standard_price) > 0 ? Number(itemCustom.standard_price) : basePrice;
-          originalPrice = strikePrice > finalPrice ? strikePrice : null;
+          originalPrice = basePrice > finalPrice ? basePrice : null;
         } else {
           finalPrice = basePrice;
           originalPrice = null;
