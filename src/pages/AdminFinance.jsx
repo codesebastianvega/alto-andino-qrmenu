@@ -383,7 +383,7 @@ export default function AdminFinance() {
           }`}
         >
           <BarChart3 className="w-4 h-4" />
-          <span>Operación &amp; P&amp;L</span>
+          <span>Ventas, Gastos y Ganancias</span>
         </button>
 
         <button
@@ -435,43 +435,48 @@ export default function AdminFinance() {
         </div>
       )}
 
-      {/* ─── PILAR 1: CAJA & BOLSILLOS (Patrimonio vs Flujo + Bolsillos) ──────── */}
+      {/* ─── PILAR 1: CAJA & BOLSILLOS (Patrimonio vs Flujo + Bolsillos + Movimientos) ──────── */}
       {activePillar === 'pockets' && (
-        <div className="space-y-6">
-          {/* Bloque A: Patrimonio / Saldos Acumulados Hoy vs Flujo del Período */}
+        <div className="space-y-5">
+          {/* Bloque A: ¿Qué tiene el negocio hoy? vs ¿Cómo te fue en el período? */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Patrimonio Acumulado (7 cols) */}
             <div className="lg:col-span-7 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
-                  Patrimonio y Saldos Acumulados (Hoy)
-                </span>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-xs font-black text-stone-900 block">
+                    ¿Qué tiene el negocio hoy? (Saldos acumulados)
+                  </span>
+                  <span className="text-[11px] text-stone-500">
+                    Tu plata real disponible hoy, lo que te deben en apps/fiados y tus deudas activas.
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setShowOpeningModal(true)}
-                  className="text-[11px] font-bold text-stone-500 hover:text-stone-900 inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] font-bold text-stone-500 hover:text-stone-900 inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <SlidersHorizontal className="w-3 h-3" />
-                  Asiento de Apertura
+                  Saldo Inicial
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3">
-                  <span className="text-[9px] font-black uppercase text-emerald-800 block">Dinero Líquido</span>
+                  <span className="text-[9px] font-black uppercase text-emerald-800 block">Plata Disponible</span>
                   <span className="text-lg font-black text-emerald-700 tabular-nums block mt-0.5">
-                    $ {metrics.cashOnHand.toLocaleString('es-CO')}
+                    {metrics.cashOnHand < 0 ? '-' : ''}$ {Math.abs(metrics.cashOnHand).toLocaleString('es-CO')}
                   </span>
-                  <span className="text-[10px] text-emerald-900/70">{accounts.length} bolsillo(s)</span>
+                  <span className="text-[10px] text-emerald-900/70">{accounts.length} bolsillo(s) hoy</span>
                 </div>
 
                 <div className="rounded-2xl bg-orange-50/60 border border-orange-200/80 p-3">
-                  <span className="text-[9px] font-black uppercase text-orange-800 block">En Tránsito Apps</span>
+                  <span className="text-[9px] font-black uppercase text-orange-800 block">Por Cobrar Apps</span>
                   <span className="text-lg font-black text-orange-700 tabular-nums block mt-0.5">
                     $ {totalPlatformsGross.toLocaleString('es-CO')}
                   </span>
                   <span className="text-[10px] text-orange-900/70">
-                    ~${totalPlatformsEstNet.toLocaleString('es-CO')} est.
+                    ~${totalPlatformsEstNet.toLocaleString('es-CO')} neto est.
                   </span>
                 </div>
 
@@ -480,11 +485,11 @@ export default function AdminFinance() {
                   onClick={() => setActivePillar('receivables')}
                   className="text-left rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 hover:border-amber-400 transition-colors cursor-pointer"
                 >
-                  <span className="text-[9px] font-black uppercase text-amber-800 block">Cartera Fiado</span>
+                  <span className="text-[9px] font-black uppercase text-amber-800 block">Fiados en la Calle</span>
                   <span className="text-lg font-black text-amber-700 tabular-nums block mt-0.5">
                     $ {metrics.totalReceivables.toLocaleString('es-CO')}
                   </span>
-                  <span className="text-[10px] text-amber-900/70">{metrics.receivablesCount} cuenta(s)</span>
+                  <span className="text-[10px] text-amber-900/70">{metrics.receivablesCount} cuenta(s) →</span>
                 </button>
 
                 <div className="rounded-2xl overflow-hidden">
@@ -501,22 +506,27 @@ export default function AdminFinance() {
 
             {/* Flujo del Período (5 cols) */}
             <div className="lg:col-span-5 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
-                  Flujo del Período · {dateRange.label}
-                </span>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-xs font-black text-stone-900 block">
+                    ¿Cómo te fue en {dateRange.label}?
+                  </span>
+                  <span className="text-[11px] text-stone-500">
+                    Dinero cobrado menos gastos registrados en este período.
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => { setActivePillar('operations'); setOpsSubTab('pnl'); }}
-                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
                 >
-                  Ver P&amp;L →
+                  Ver Ganancias →
                 </button>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div className="rounded-2xl bg-stone-50 border border-stone-200/80 p-3">
-                  <span className="text-[9px] font-black uppercase text-stone-500 block">Cobrados</span>
+                  <span className="text-[9px] font-black uppercase text-stone-500 block">Entró Cobrado</span>
                   <span className="text-base font-black text-stone-900 tabular-nums block mt-0.5">
                     $ {periodFilteredData.collectedSales.toLocaleString('es-CO')}
                   </span>
@@ -536,13 +546,15 @@ export default function AdminFinance() {
                     ? 'bg-emerald-50/60 border-emerald-200'
                     : 'bg-rose-50 border-rose-200'
                 }`}>
-                  <span className="text-[9px] font-black uppercase text-stone-600 block">Resultado</span>
+                  <span className="text-[9px] font-black uppercase text-stone-600 block">Balance</span>
                   <span className={`text-base font-black tabular-nums block mt-0.5 ${
                     periodFilteredData.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
                   }`}>
-                    $ {periodFilteredData.netProfit.toLocaleString('es-CO')}
+                    {periodFilteredData.netProfit < 0 ? '-' : ''}$ {Math.abs(periodFilteredData.netProfit).toLocaleString('es-CO')}
                   </span>
-                  <span className="text-[10px] text-stone-500">Flujo neto</span>
+                  <span className="text-[10px] text-stone-500">
+                    {periodFilteredData.netProfit >= 0 ? 'Superávit' : 'Déficit'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -573,6 +585,120 @@ export default function AdminFinance() {
               setShowCashCountModal(true);
             }}
           />
+
+          {/* Bloque Inferior: Últimos Movimientos de Caja + Resumen Patrimonial & Distribución */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Últimos 7 Movimientos del Libro Mayor (7 cols) */}
+            <div className="lg:col-span-7 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-black text-stone-900">Últimos Movimientos de Caja</h3>
+                  <p className="text-[11px] text-stone-500">
+                    Entradas, recaudos, transferencias y gastos recientes en tus bolsillos.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setActivePillar('operations'); setOpsSubTab('ledger'); }}
+                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
+                >
+                  Ver todo el historial ({ledger.length}) →
+                </button>
+              </div>
+
+              {(ledger || []).length === 0 ? (
+                <p className="text-xs text-stone-400 py-6 text-center">
+                  Aún no hay movimientos registrados en tus bolsillos.
+                </p>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {(ledger || []).slice(0, 7).map((entry, idx) => {
+                    const isCredit = entry.type === 'credit';
+                    const dt = entry.timestamp ? new Date(entry.timestamp) : null;
+                    return (
+                      <div key={entry.id || idx} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-stone-800 truncate">
+                            {entry.concept || entry.category || 'Movimiento'}
+                          </p>
+                          <p className="text-[10px] text-stone-400">
+                            {entry.accountName || 'Cuenta'} · {entry.category || 'General'}
+                            {dt ? ` · ${dt.toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })} ${dt.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit', hour12: true })}` : ''}
+                          </p>
+                        </div>
+                        <span className={`font-black tabular-nums shrink-0 ${isCredit ? 'text-emerald-700' : 'text-rose-600'}`}>
+                          {isCredit ? '+' : '-'}$ {Math.abs(Number(entry.amount || 0)).toLocaleString('es-CO')}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Distribución de Liquidez + Patrimonio Neto Real (5 cols) */}
+            <div className="lg:col-span-5 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-4 flex flex-col justify-between">
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-xs font-black text-stone-900">¿Dónde está tu plata hoy?</h3>
+                  <p className="text-[11px] text-stone-500">
+                    Porcentaje de liquidez distribuido por bolsillo.
+                  </p>
+                </div>
+
+                {(() => {
+                  const totalPos = accounts.reduce((s, a) => s + Math.max(0, Number(a.balance || 0)), 0);
+                  return (
+                    <div className="space-y-2.5">
+                      {accounts.map(acc => {
+                        const bal = Number(acc.balance || 0);
+                        const pct = totalPos > 0 ? Math.round((Math.max(0, bal) / totalPos) * 100) : 0;
+                        return (
+                          <div key={acc.id} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-stone-700 truncate">{acc.name}</span>
+                              <span className="font-black text-stone-900 tabular-nums">
+                                $ {bal.toLocaleString('es-CO')} <span className="text-[10px] font-semibold text-stone-400">({pct}%)</span>
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  acc.type === 'cash' ? 'bg-emerald-500' : acc.name.toLowerCase().includes('daviplata') ? 'bg-rose-500' : 'bg-violet-500'
+                                }`}
+                                style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {(() => {
+                const netWorth =
+                  Number(metrics.cashOnHand || 0) +
+                  Number(totalPlatformsEstNet || 0) +
+                  Number(metrics.totalReceivables || 0) -
+                  Number(debtSummary?.total || 0);
+                return (
+                  <div className="rounded-2xl bg-stone-900 text-white p-4 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-white/60 block">
+                      Patrimonio Operativo Neto Estimado
+                    </span>
+                    <p className="text-xl font-black text-emerald-300 tabular-nums">
+                      {netWorth < 0 ? '-' : ''}$ {Math.abs(netWorth).toLocaleString('es-CO')}
+                    </p>
+                    <p className="text-[10px] text-white/65 leading-snug">
+                      Plata disponible + Apps por cobrar + Fiados − Deudas de préstamos.
+                    </p>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
         </div>
       )}
 
@@ -608,7 +734,7 @@ export default function AdminFinance() {
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5 text-teal-600" />
-              <span>Estado de Resultados (P&amp;L)</span>
+              <span>Ganancias y Pérdidas</span>
             </button>
             <button
               type="button"
