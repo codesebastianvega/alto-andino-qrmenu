@@ -90,6 +90,7 @@ export default function MealPlansAdminSection({
     min_profit_cop: 5000,
     vip_discount_pct: 30,
     min_margin_pct: 35,
+    custom_price_overrides: {},
     includes_delivery: true,
     delivery_fee: 0,
     soup_preference: 'flexible',
@@ -380,6 +381,7 @@ export default function MealPlansAdminSection({
       min_profit_cop: 5000,
       vip_discount_pct: 30,
       min_margin_pct: 35,
+      custom_price_overrides: {},
       includes_delivery: Boolean(firstTier.includes_delivery),
       delivery_fee: Number(firstTier.delivery_fee) || 0,
       soup_preference: programConfig.default_soup_preference || 'flexible',
@@ -441,6 +443,9 @@ export default function MealPlansAdminSection({
       min_profit_cop: Number(plan.min_profit_cop ?? 5000),
       vip_discount_pct: Number(plan.vip_discount_pct ?? 30),
       min_margin_pct: Number(plan.min_margin_pct ?? 35),
+      custom_price_overrides: plan.custom_price_overrides && typeof plan.custom_price_overrides === 'object'
+        ? { ...plan.custom_price_overrides }
+        : {},
       includes_delivery: Boolean(plan.includes_delivery),
       delivery_fee: Number(plan.delivery_fee) || 0,
       soup_preference: detectedSoup,
@@ -533,6 +538,7 @@ export default function MealPlansAdminSection({
       min_profit_cop: isFiadoMarginMode ? Math.max(0, Number(form.min_profit_cop ?? 5000)) : 0,
       vip_discount_pct: isFiadoMarginMode ? Math.max(0, Math.min(80, Number(form.vip_discount_pct ?? 30))) : 0,
       min_margin_pct: isFiadoMarginMode ? Math.max(5, Math.min(85, Number(form.min_margin_pct ?? 35))) : 35,
+      custom_price_overrides: isFiadoMarginMode ? (form.custom_price_overrides || {}) : {},
       includes_delivery: Boolean(form.includes_delivery),
       delivery_fee: form.includes_delivery ? 0 : (Number(form.delivery_fee) || 5000),
       soup_preference: soupPref,
@@ -1621,15 +1627,57 @@ export default function MealPlansAdminSection({
                             ) : (
                               filtered.map(d => {
                                 const calc = computeVipMarginFloorItemPrice(d, form);
+                                const hasOverride = Boolean(form.custom_price_overrides?.[d.id]);
                                 return (
                                   <div key={d.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
                                     <span className="font-bold text-stone-800 truncate">{d.name}</span>
-                                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                                      <span className="text-[10px] text-stone-400">Costo {formatCOP(calc.cost)}</span>
-                                      <span className="text-stone-400 line-through">{formatCOP(calc.regularPrice)}</span>
-                                      <span className="font-black text-stone-900">{formatCOP(calc.vipPrice)}</span>
-                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">
-                                        +{formatCOP(calc.netProfit)}
+                                    <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                                      <span className="text-[10px] text-stone-400 hidden sm:inline">Costo {formatCOP(calc.cost)}</span>
+                                      <span className="text-stone-400 line-through text-[10px]">{formatCOP(calc.regularPrice)}</span>
+                                      <div className="inline-flex items-center gap-1">
+                                        <input
+                                          type="number"
+                                          step="500"
+                                          min="0"
+                                          value={hasOverride ? form.custom_price_overrides[d.id] : calc.vipPrice}
+                                          onChange={e => {
+                                            const val = Number(e.target.value) || 0;
+                                            setForm(prev => ({
+                                              ...prev,
+                                              custom_price_overrides: {
+                                                ...(prev.custom_price_overrides || {}),
+                                                [d.id]: val
+                                              }
+                                            }));
+                                          }}
+                                          title="Puedes fijar un precio VIP manual exacto para este plato"
+                                          className={`w-20 px-1.5 py-0.5 rounded-md border text-right font-black text-[11px] ${
+                                            hasOverride
+                                              ? 'border-amber-400 bg-amber-50 text-amber-950'
+                                              : 'border-stone-200 bg-stone-50 text-stone-900 hover:border-stone-400'
+                                          }`}
+                                        />
+                                        {hasOverride && (
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setForm(prev => {
+                                                const next = { ...(prev.custom_price_overrides || {}) };
+                                                delete next[d.id];
+                                                return { ...prev, custom_price_overrides: next };
+                                              });
+                                            }}
+                                            title="Volver al precio calculado automáticamente"
+                                            className="text-[10px] font-black text-amber-700 hover:text-stone-900 cursor-pointer"
+                                          >
+                                            ↺
+                                          </button>
+                                        )}
+                                      </div>
+                                      <span className={`px-1.5 py-0.5 rounded font-black text-[10px] ${
+                                        calc.netProfit <= 0 ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-800'
+                                      }`}>
+                                        {calc.netProfit >= 0 ? '+' : ''}{formatCOP(calc.netProfit)}
                                       </span>
                                     </div>
                                   </div>

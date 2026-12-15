@@ -544,6 +544,7 @@ export function buildPlanPromoObject(plan, programConfig = null, usage = null) {
     min_profit_cop: Number(plan.min_profit_cop ?? 5000),
     vip_discount_pct: Number(plan.vip_discount_pct ?? 30),
     min_margin_pct: Number(plan.min_margin_pct ?? 35),
+    custom_price_overrides: plan.custom_price_overrides || {},
     require_google_auth: true
   };
 }
@@ -625,6 +626,25 @@ const roundTo500 = (n) => Math.round(Number(n || 0) / 500) * 500;
 export function computeVipMarginFloorItemPrice(product, plan) {
   const regularPrice = Math.max(0, Number(product?.price ?? product?.unitPrice ?? 0));
   const cost = Math.max(0, Number(product?.cost ?? product?._supabase?.cost ?? 0));
+  const pid = product?.id || product?.productId || null;
+  const overrideRaw = pid && plan?.custom_price_overrides ? Number(plan.custom_price_overrides[pid]) : 0;
+
+  if (overrideRaw > 0) {
+    const vipPrice = Math.min(regularPrice > 0 ? regularPrice : overrideRaw, overrideRaw);
+    const savings = Math.max(0, regularPrice - vipPrice);
+    const netProfit = vipPrice - cost;
+    const marginPct = vipPrice > 0 ? (netProfit / vipPrice) * 100 : 0;
+    return {
+      regularPrice,
+      cost,
+      vipPrice,
+      savings,
+      netProfit,
+      marginPct,
+      usedFallback: false,
+      isManualOverride: true
+    };
+  }
 
   // Resguardo de seguridad: si el plato no tiene costo registrado, nunca se regala (usa precio de carta)
   if (cost <= 0 || regularPrice <= 0) {
@@ -688,7 +708,7 @@ export function evaluateFiadoMarginFloorCart(planOrPromo, cartItems = [], produc
     const dishCost = Number(catalogProd?.cost ?? item.cost ?? 0);
 
     const calc = computeVipMarginFloorItemPrice(
-      { price: baseDishPrice, cost: dishCost },
+      { id: pid, price: baseDishPrice, cost: dishCost },
       planOrPromo
     );
 
