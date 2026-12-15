@@ -67,6 +67,7 @@ export default function MealPlansAdminSection({
   // Modal Suscriptor
   const [showModal, setShowModal] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState(null);
+  const [simCategoryFilter, setSimCategoryFilter] = useState('top_expensive'); // 'top_expensive' | categoryId
   const [form, setForm] = useState({
     customer_name: '',
     customer_phone: '',
@@ -1577,33 +1578,64 @@ export default function MealPlansAdminSection({
                       </div>
                     </div>
 
-                    {/* Simulador en vivo con tus platos reales (Solo Admin) */}
+                    {/* Simulador en vivo con tus platos reales (Solo Admin — del más caro al más barato o por categoría) */}
                     {(() => {
-                      const sampleDishes = (allProducts || [])
-                        .filter(p => p && !p.is_addon && p.is_active !== false && Number(p.cost || 0) > 0 && Number(p.price || 0) > 0)
-                        .slice(0, 4);
-                      if (sampleDishes.length === 0) return null;
+                      const validDishes = (allProducts || [])
+                        .filter(p => p && !p.is_addon && p.is_active !== false && Number(p.cost || 0) > 0 && Number(p.price || 0) > 0);
+                      if (validDishes.length === 0) return null;
+
+                      const filtered = simCategoryFilter === 'top_expensive'
+                        ? [...validDishes].sort((a, b) => Number(b.price) - Number(a.price)).slice(0, 6)
+                        : validDishes
+                            .filter(p => (p.category_id || p.categoryId) === simCategoryFilter)
+                            .sort((a, b) => Number(b.price) - Number(a.price))
+                            .slice(0, 6);
+
                       return (
-                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-1.5">
-                          <span className="text-[10px] font-black uppercase text-emerald-900 block">
-                            🛡️ Vista previa real (El cliente NUNCA ve tus costos ni ganancias):
-                          </span>
+                        <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[10px] font-black uppercase text-emerald-900">
+                              🛡️ Simulador real (El cliente NUNCA ve costos ni ganancias)
+                            </span>
+                            <select
+                              value={simCategoryFilter}
+                              onChange={e => setSimCategoryFilter(e.target.value)}
+                              className="px-2 py-1 rounded-lg border border-emerald-300 bg-white text-[10px] font-bold text-stone-700 cursor-pointer"
+                            >
+                              <option value="top_expensive">Top 6 (Más caro → Más barato)</option>
+                              {(categories || [])
+                                .filter(c => c && c.id && c.id !== 'especiales-del-dia')
+                                .map(c => (
+                                  <option key={c.id} value={c.id}>
+                                    Categoría: {c.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+
                           <div className="divide-y divide-emerald-100 bg-white rounded-lg border border-emerald-100 text-[11px]">
-                            {sampleDishes.map(d => {
-                              const calc = computeVipMarginFloorItemPrice(d, form);
-                              return (
-                                <div key={d.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
-                                  <span className="font-bold text-stone-800 truncate">{d.name}</span>
-                                  <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                                    <span className="text-stone-400 line-through">{formatCOP(calc.regularPrice)}</span>
-                                    <span className="font-black text-stone-900">{formatCOP(calc.vipPrice)}</span>
-                                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">
-                                      +{formatCOP(calc.netProfit)}
-                                    </span>
+                            {filtered.length === 0 ? (
+                              <div className="px-3 py-2 text-stone-400 text-center">
+                                Sin platos con costo registrado en esta categoría.
+                              </div>
+                            ) : (
+                              filtered.map(d => {
+                                const calc = computeVipMarginFloorItemPrice(d, form);
+                                return (
+                                  <div key={d.id} className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                    <span className="font-bold text-stone-800 truncate">{d.name}</span>
+                                    <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                                      <span className="text-[10px] text-stone-400">Costo {formatCOP(calc.cost)}</span>
+                                      <span className="text-stone-400 line-through">{formatCOP(calc.regularPrice)}</span>
+                                      <span className="font-black text-stone-900">{formatCOP(calc.vipPrice)}</span>
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[10px]">
+                                        +{formatCOP(calc.netProfit)}
+                                      </span>
+                                    </div>
                                   </div>
-                                </div>
-                              );
-                            })}
+                                );
+                              })
+                            )}
                           </div>
                         </div>
                       );
