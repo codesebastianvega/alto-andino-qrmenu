@@ -3,25 +3,26 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Clock } from 'lucide-react';
 
-export const GlassCard = ({ children, className = "", noHover = false }) => (
-  <motion.div 
-    whileHover={noHover ? {} : { y: -4, transition: { duration: 0.2 } }}
-    className={`bg-white/70 backdrop-blur-xl border border-white/40 rounded-3xl shadow-[0_8px_32px_rgba(0,0,0,0.04)] glass-glow ${className}`}
+export const GlassCard = ({ children, className = "", style }) => (
+  <div
+    style={style}
+    className={`bg-white border border-stone-200/90 rounded-3xl shadow-2xs ${className}`}
   >
     {children}
-  </motion.div>
+  </div>
 );
 
 export const TabButton = ({ active, onClick, icon: Icon, label }) => (
   <button
+    type="button"
     onClick={onClick}
-    className={`flex items-center gap-2 px-6 py-2.5 rounded-full text-[13px] font-bold transition-all duration-300 ${
-      active 
-        ? 'bg-[#1A1A1A] text-white shadow-[0_10px_20px_rgba(0,0,0,0.15)] scale-105' 
-        : 'bg-white/50 text-gray-500 hover:bg-white hover:text-gray-900 border border-transparent'
+    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black transition-all whitespace-nowrap shrink-0 cursor-pointer border ${
+      active
+        ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
+        : 'bg-white text-stone-600 border-stone-200/90 hover:bg-stone-50 hover:text-stone-900'
     }`}
   >
-    <Icon className={`w-4 h-4 ${active ? 'text-emerald-400' : ''}`} />
+    <Icon className={`w-3.5 h-3.5 ${active ? 'text-emerald-400' : 'text-stone-400'}`} />
     {label}
   </button>
 );

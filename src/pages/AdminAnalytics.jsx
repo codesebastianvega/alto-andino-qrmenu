@@ -99,7 +99,7 @@ export default function AdminAnalytics() {
   } = useAdminAnalyticsData();
 
   return (
-    <div className="p-4 md:p-12 max-w-[1600px] mx-auto min-h-screen mesh-gradient-bg">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-5">
       {/* ── Header & Navigation ── */}
       <AnalyticsHeader 
         dateRange={dateRange}
@@ -110,9 +110,9 @@ export default function AdminAnalytics() {
 
       {/* ── Loading Skeleton / Content ── */}
       {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="bg-white/40 backdrop-blur-xl border border-white/20 rounded-3xl p-6 h-48 animate-pulse" />
+            <div key={i} className="bg-white border border-stone-200/80 rounded-3xl p-6 h-40 animate-pulse" />
           ))}
         </div>
       ) : (

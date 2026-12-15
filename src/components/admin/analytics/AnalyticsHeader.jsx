@@ -1,5 +1,4 @@
 import React from 'react';
-import { motion } from 'framer-motion';
 import { Zap, TrendingUp, Database, Users, Flame } from 'lucide-react';
 import { TabButton } from './AnalyticsCommon';
 
@@ -10,44 +9,48 @@ export default function AnalyticsHeader({
   setActiveTab
 }) {
   return (
-    <>
-      <header className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-8">
-        <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}>
-          <div className="flex items-center gap-3 mb-3">
-            <span className="px-3 py-1 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-500/20">PREMIUM</span>
-            <span className="text-[11px] font-black text-gray-400 uppercase tracking-[0.3em]">Vision Intelligence OS</span>
-          </div>
-          <h1 className="text-3xl md:text-5xl font-black text-[#1A1A1A] tracking-tighter leading-none">
-            Estrategia de Crecimiento
+    <div className="space-y-4">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
+            Inteligencia & Analítica
           </h1>
-          <p className="text-gray-500 mt-4 font-semibold text-lg max-w-xl leading-relaxed">
-            Analiza el rendimiento operativo y gestiona el flujo de clientes desde un centro de mando unificado.
+          <p className="text-xs text-stone-500 mt-0.5">
+            Ventas, rentabilidad por plato, tiempos de operación, clientes y tráfico del menú.
           </p>
-        </motion.div>
+        </div>
 
-        <div className="flex flex-row overflow-x-auto no-scrollbar flex-nowrap bg-white/60 backdrop-blur-md p-1.5 rounded-2xl border border-white/40 shadow-xl shadow-black/[0.03] w-full md:w-auto">
-          {['today', '7d', '30d', 'all'].map(t => (
+        <div className="inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200/80 self-start sm:self-auto">
+          {[
+            { id: 'today', label: 'Hoy' },
+            { id: '7d', label: '7D' },
+            { id: '30d', label: '30D' },
+            { id: 'all', label: 'Total' }
+          ].map(t => (
             <button
-              key={t}
-              onClick={() => setDateRange(t)}
-              className={`px-6 py-2 rounded-xl font-black text-[11px] uppercase tracking-widest transition-all shrink-0 ${
-                dateRange === t ? 'bg-[#1A1A1A] text-white shadow-lg' : 'text-gray-400 hover:text-gray-600'
+              key={t.id}
+              type="button"
+              onClick={() => setDateRange(t.id)}
+              className={`px-3.5 py-1.5 rounded-lg font-black text-xs transition-all cursor-pointer ${
+                dateRange === t.id
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-900'
               }`}
             >
-              {t === 'today' ? 'Hoy' : t === '7d' ? '7 Días' : t === '30d' ? '30 Días' : 'Total'}
+              {t.label}
             </button>
           ))}
         </div>
       </header>
 
       {/* Navigation Tabs */}
-      <div className="flex flex-row overflow-x-auto no-scrollbar flex-nowrap gap-3 mb-8 md:mb-12 pb-4 md:pb-6 border-b border-gray-100">
+      <div className="flex flex-row overflow-x-auto no-scrollbar flex-nowrap gap-2 pb-3 border-b border-stone-200/80">
         <TabButton active={activeTab === 'resumen'} onClick={() => setActiveTab('resumen')} icon={Zap} label="Resumen" />
-        <TabButton active={activeTab === 'analitica'} onClick={() => setActiveTab('analitica')} icon={TrendingUp} label="Analítica" />
+        <TabButton active={activeTab === 'analitica'} onClick={() => setActiveTab('analitica')} icon={TrendingUp} label="Rentabilidad & BCG" />
         <TabButton active={activeTab === 'operaciones'} onClick={() => setActiveTab('operaciones')} icon={Database} label="Pedidos (Log)" />
         <TabButton active={activeTab === 'crm'} onClick={() => setActiveTab('crm')} icon={Users} label="Clientes (CRM)" />
-        <TabButton active={activeTab === 'heatmaps'} onClick={() => setActiveTab('heatmaps')} icon={Flame} label="Comportamiento & Heatmaps" badge="VIP" />
+        <TabButton active={activeTab === 'heatmaps'} onClick={() => setActiveTab('heatmaps')} icon={Flame} label="Tráfico & QRs" />
       </div>
-    </>
+    </div>
   );
 }

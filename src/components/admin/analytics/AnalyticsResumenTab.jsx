@@ -39,7 +39,7 @@ export default function AnalyticsResumenTab({
   colors = DEFAULT_COLORS
 }) {
   return (
-    <div className="space-y-8 animate-fadeUp">
+    <div className="space-y-5 animate-fadeUp">
       <PlanCapacityBanner planDetails={planDetails} activeBrand={activeBrand} />
       <DataIntegrityCard 
         integrityStats={integrityStats} 
@@ -48,24 +48,24 @@ export default function AnalyticsResumenTab({
       />
       
       {/* Prime KPIs */}
-      <div className="flex flex-row overflow-x-auto no-scrollbar gap-4 pb-4 snap-x -mx-4 px-4 md:mx-0 md:px-0 md:grid md:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'Ingresos Totales', val: formatCompactCurrency(stats.revenue || 0), diff: biStats.diffs?.revenue, icon: DollarSign, color: 'text-emerald-500', bg: 'bg-emerald-50' },
-          { label: 'Pronóstico Cierre', val: formatCompactCurrency(advancedData.forecasting?.projected_sales || 0), diff: advancedData.forecasting?.deviation_pct, icon: TrendingUp, color: 'text-indigo-500', bg: 'bg-indigo-50' },
-          { label: 'Pedidos Totales', val: stats.orderCount || 0, diff: biStats.diffs?.orders, icon: ShoppingCart, color: 'text-blue-500', bg: 'bg-blue-50' },
-          { label: 'Cancelados', val: stats.cancelledCount || 0, diff: biStats.diffs?.cancelled, icon: Trash2, color: 'text-rose-500', bg: 'bg-rose-50' },
-          { label: 'Ticket Promedio', val: formatCompactCurrency(stats.avgTicket || 0), diff: biStats.diffs?.ticket, icon: Zap, color: 'text-amber-500', bg: 'bg-amber-50' },
-          { label: 'Prospección', val: stats.leadCount || 0, diff: biStats.diffs?.leads, icon: Users, color: 'text-purple-500', bg: 'bg-purple-50' }
+          { label: 'Ventas del Período', val: formatCompactCurrency(stats.revenue || 0), diff: biStats.diffs?.revenue, icon: DollarSign, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+          { label: 'Proyección Cierre', val: formatCompactCurrency(advancedData.forecasting?.projected_sales || 0), diff: advancedData.forecasting?.deviation_pct, icon: TrendingUp, color: 'text-stone-700', bg: 'bg-stone-100' },
+          { label: 'Pedidos', val: stats.orderCount || 0, diff: biStats.diffs?.orders, icon: ShoppingCart, color: 'text-blue-600', bg: 'bg-blue-50' },
+          { label: 'Cancelados', val: stats.cancelledCount || 0, diff: biStats.diffs?.cancelled, icon: Trash2, color: 'text-rose-600', bg: 'bg-rose-50' },
+          { label: 'Ticket Promedio', val: formatCompactCurrency(stats.avgTicket || 0), diff: biStats.diffs?.ticket, icon: Zap, color: 'text-amber-600', bg: 'bg-amber-50' },
+          { label: 'Clientes Potenciales', val: stats.leadCount || 0, diff: biStats.diffs?.leads, icon: Users, color: 'text-purple-600', bg: 'bg-purple-50' }
         ].map((item, i) => (
-          <GlassCard key={i} className="p-5 shrink-0 snap-start w-[200px] md:w-auto">
-            <div className="flex justify-between items-start mb-3">
-              <div className={`w-9 h-9 rounded-xl ${item.bg} ${item.color} flex items-center justify-center`}>
-                <item.icon className="w-4.5 h-4.5" />
+          <GlassCard key={i} className="p-4">
+            <div className="flex justify-between items-start mb-2.5">
+              <div className={`w-8 h-8 rounded-xl ${item.bg} ${item.color} flex items-center justify-center`}>
+                <item.icon className="w-4 h-4" />
               </div>
               <DiffBadge value={item.diff} />
             </div>
-            <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest">{item.label}</p>
-            <h3 className="text-xl font-black text-gray-900 mt-1">{item.val}</h3>
+            <p className="text-[10px] font-black text-stone-400 uppercase tracking-wider truncate">{item.label}</p>
+            <h3 className="text-xl font-black text-stone-900 mt-1 tabular-nums">{item.val}</h3>
           </GlassCard>
         ))}
       </div>

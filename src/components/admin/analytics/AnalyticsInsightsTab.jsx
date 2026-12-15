@@ -35,7 +35,11 @@ export default function AnalyticsInsightsTab({
   const topDriver = (growthContribution || [])[0] || { name: 'N/A', contribution: 0 };
 
   return (
-    <div className="space-y-8 animate-fadeUp">
+    <div className="space-y-5 animate-fadeUp">
+      <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 text-xs text-stone-600">
+        💡 <strong>Rentabilidad & Matriz BCG:</strong> Cruza cuántas unidades vendes de cada plato vs. cuánto margen te deja después del costo de receta. <strong>Estrellas</strong> = se venden mucho y dejan buena ganancia · <strong>Vacas</strong> = se venden mucho pero con margen ajustado · <strong>Incógnitas</strong> = dejan buen margen pero se venden poco · <strong>Revisar</strong> = baja venta y bajo margen.
+      </div>
+
       {/* Smart Recommendations Section */}
       <AnimatePresence mode="wait">
         {smartRecommendations.length > 0 && (
@@ -49,23 +53,22 @@ export default function AnalyticsInsightsTab({
                 transition={{ delay: i * 0.1 }}
               >
                 <GlassCard noHover className="p-4 border-l-4 h-full" style={{ borderLeftColor: rec.type === 'danger' ? '#F43F5E' : rec.type === 'warning' ? '#F59E0B' : '#10B981' }}>
-                  <div className="flex gap-4 items-start">
-                    <div className={`w-10 h-10 rounded-xl ${rec.bg} ${rec.color} flex-shrink-0 flex items-center justify-center shadow-sm`}>
-                      <rec.icon size={18} />
+                  <div className="flex gap-3 items-start">
+                    <div className={`w-9 h-9 rounded-xl ${rec.bg} ${rec.color} flex-shrink-0 flex items-center justify-center`}>
+                      <rec.icon size={17} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex justify-between items-start">
-                        <h4 className="text-[10px] font-black text-gray-900 uppercase tracking-tight">{rec.title}</h4>
-                      </div>
-                      <p className="text-[10px] font-bold text-gray-400 mt-0.5 leading-tight">{rec.desc}</p>
+                      <h4 className="text-xs font-black text-stone-900">{rec.title}</h4>
+                      <p className="text-[11px] font-medium text-stone-500 mt-0.5 leading-snug">{rec.desc}</p>
                       <button 
+                        type="button"
                         onClick={() => {
                           if (rec.title === 'Integridad de Datos') setShowBulkEditor(true);
                           else setActiveTab('operaciones');
                         }}
-                        className="mt-2 text-[9px] font-black text-indigo-600 uppercase tracking-widest hover:text-indigo-800 transition-colors flex items-center gap-1"
+                        className="mt-2 text-[11px] font-black text-stone-900 hover:text-emerald-700 transition-colors flex items-center gap-1 cursor-pointer"
                       >
-                        {rec.actionLabel} <ChevronRight size={10} />
+                        {rec.actionLabel} <ChevronRight size={12} />
                       </button>
                     </div>
                   </div>
@@ -77,72 +80,72 @@ export default function AnalyticsInsightsTab({
       </AnimatePresence>
 
       {/* Actionable BI KPI Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <GlassCard className="p-6 relative overflow-hidden group">
-          <div className="flex justify-between items-start mb-4">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <GlassCard className="p-5 relative overflow-hidden">
+          <div className="flex justify-between items-start mb-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <DollarSign size={18} />
             </div>
             <DiffBadge value={biStats.diffs?.profit} />
           </div>
-          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Utilidad Neta</p>
-          <h3 className="text-2xl font-black text-gray-900 mt-1">{formatCurrency(biStats.current?.profit || 0)}</h3>
-          <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase text-emerald-600">Post-Costos de Insumo</p>
+          <p className="text-[10px] font-black text-stone-400 uppercase tracking-wider">Utilidad Bruta Estimada</p>
+          <h3 className="text-2xl font-black text-stone-900 mt-1 tabular-nums">{formatCurrency(biStats.current?.profit || 0)}</h3>
+          <p className="text-[11px] font-semibold text-emerald-700 mt-0.5">Ventas menos costo de insumos</p>
         </GlassCard>
 
-        <GlassCard className="p-6">
-          <div className="flex justify-between items-start mb-4">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+        <GlassCard className="p-5">
+          <div className="flex justify-between items-start mb-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <TrendingUp size={18} />
             </div>
-            <div className={`text-[10px] font-black flex items-center gap-1 ${(biStats.diffs?.margin || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+            <div className={`text-[11px] font-black flex items-center gap-1 ${(biStats.diffs?.margin || 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
               {(biStats.diffs?.margin || 0) >= 0 ? '+' : ''}{(biStats.diffs?.margin || 0).toFixed(1)} pts
             </div>
           </div>
-          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Margen Real</p>
-          <h3 className="text-2xl font-black text-gray-900 mt-1">{(biStats.current?.margin || 0).toFixed(1)}%</h3>
-          <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase text-blue-600">Eficiencia Promedio</p>
+          <p className="text-[10px] font-black text-stone-400 uppercase tracking-wider">Margen Promedio</p>
+          <h3 className="text-2xl font-black text-stone-900 mt-1 tabular-nums">{(biStats.current?.margin || 0).toFixed(1)}%</h3>
+          <p className="text-[11px] font-semibold text-stone-500 mt-0.5">Rentabilidad sobre carta</p>
         </GlassCard>
 
-        <GlassCard className="p-6">
-          <div className="flex justify-between items-start mb-4">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center">
+        <GlassCard className="p-5">
+          <div className="flex justify-between items-start mb-3">
+            <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
               <Zap size={18} />
             </div>
-            <span className="text-[10px] font-black text-rose-500 bg-rose-50 px-2 py-0.5 rounded-md uppercase">Leakage</span>
+            <span className="text-[10px] font-black text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md uppercase">Fuga</span>
           </div>
-          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Fuga de Ingresos</p>
-          <h3 className="text-2xl font-black text-gray-900 mt-1">{formatCurrency(leakageAudit?.totalLeakage || 0)}</h3>
-          <p className="text-[9px] font-bold text-gray-400 mt-1 uppercase text-rose-500">Cancelaciones + Desc.</p>
+          <p className="text-[10px] font-black text-stone-400 uppercase tracking-wider">Fuga de Ventas</p>
+          <h3 className="text-2xl font-black text-stone-900 mt-1 tabular-nums">{formatCurrency(leakageAudit?.totalLeakage || 0)}</h3>
+          <p className="text-[11px] font-semibold text-rose-600 mt-0.5">Cancelaciones + descuentos</p>
         </GlassCard>
 
-        <GlassCard className="p-6">
-          <div className="flex justify-between items-start mb-4">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+        <GlassCard className="p-5">
+          <div className="flex justify-between items-start mb-3">
+            <div className="w-9 h-9 rounded-xl bg-stone-100 text-stone-700 flex items-center justify-center">
               <Zap size={18} />
             </div>
-            <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md uppercase">Top Factor</span>
+            <span className="text-[10px] font-black text-stone-700 bg-stone-100 px-2 py-0.5 rounded-md uppercase">Top Motor</span>
           </div>
-          <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Core Product</p>
-          <h3 className="text-lg font-black text-gray-900 mt-1 truncate">{topDriver.name}</h3>
-          <p className="text-[9px] font-bold text-emerald-500 mt-1 uppercase">+{topDriver.contribution.toFixed(1)}% Al Crecimiento</p>
+          <p className="text-[10px] font-black text-stone-400 uppercase tracking-wider">Plato Motor</p>
+          <h3 className="text-lg font-black text-stone-900 mt-1 truncate">{topDriver.name}</h3>
+          <p className="text-[11px] font-semibold text-emerald-700 mt-0.5">+{topDriver.contribution.toFixed(1)}% al crecimiento</p>
         </GlassCard>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* BCG Matrix Visualization */}
-        <GlassCard className="lg:col-span-2 p-5 md:p-8 h-[450px]">
-          <div className="flex justify-between items-center mb-8">
+        <GlassCard className="lg:col-span-2 p-5 md:p-6 h-[450px]">
+          <div className="flex flex-wrap justify-between items-center gap-2 mb-6">
             <div>
-              <h3 className="text-sm font-black text-gray-900 uppercase tracking-tight">Matriz de Portafolio (BCG)</h3>
-              <p className="text-[10px] font-bold text-gray-400 uppercase">Volumen vs Margen (Umbrales Mediana)</p>
+              <h3 className="text-sm font-black text-stone-900">Matriz de Rentabilidad (BCG)</h3>
+              <p className="text-[11px] text-stone-500">Unidades vendidas vs. margen real por plato</p>
             </div>
-            <div className="flex flex-wrap gap-2 justify-end max-w-[200px]">
-              <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-emerald-500" /><span className="text-[8px] font-black text-gray-500 uppercase">Star</span></div>
-              <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-blue-500" /><span className="text-[8px] font-black text-gray-500 uppercase">Cow</span></div>
-              <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-amber-500" /><span className="text-[8px] font-black text-gray-500 uppercase">Enigma</span></div>
-              <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-rose-500" /><span className="text-[8px] font-black text-gray-500 uppercase">Dog</span></div>
-              <div className="flex items-center gap-1.5"><div className="w-2 h-2 rounded-full bg-gray-400 opacity-50" /><span className="text-[8px] font-black text-gray-400 uppercase italic">Sin Costo</span></div>
+            <div className="flex flex-wrap gap-2.5 justify-end">
+              <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-emerald-500" /><span className="text-[10px] font-bold text-stone-600">Estrella</span></div>
+              <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-blue-500" /><span className="text-[10px] font-bold text-stone-600">Vaca</span></div>
+              <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-amber-500" /><span className="text-[10px] font-bold text-stone-600">Incógnita</span></div>
+              <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-rose-500" /><span className="text-[10px] font-bold text-stone-600">Revisar</span></div>
+              <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-full bg-stone-400 opacity-50" /><span className="text-[10px] font-bold text-stone-400 italic">Sin Costo</span></div>
             </div>
           </div>
           <div className="h-[320px] w-full">
