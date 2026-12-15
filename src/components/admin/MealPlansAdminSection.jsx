@@ -70,9 +70,12 @@ export default function MealPlansAdminSection({
     customer_phone: '',
     customer_email: '',
     code: '',
+    plan_mode: PLAN_MODES.CREDITS,
     template_id: 'semanal_full',
     total_credits: 5,
     bowl_value: 17000,
+    wallet_initial_balance: 150000,
+    wallet_discount_pct: 10,
     includes_delivery: true,
     delivery_fee: 0,
     soup_preference: 'flexible',
@@ -315,6 +318,24 @@ export default function MealPlansAdminSection({
     }
   };
 
+  const handleTopupWallet = async (plan) => {
+    const raw = window.prompt(`¿Cuánto deseas recargar al saldo de ${plan.customer_name}? (COP)`, '100000');
+    const amount = Number(String(raw || '').replace(/\D/g, ''));
+    if (!amount || amount <= 0) return;
+    const updated = plans.map(p => {
+      if ((p.id || p.code) !== (plan.id || plan.code)) return p;
+      return {
+        ...p,
+        wallet_topups_total: (Number(p.wallet_topups_total) || 0) + amount
+      };
+    });
+    const ok = await persistMealPlansConcept(updated, programConfig);
+    if (ok) {
+      toast.success(`💳 +${formatCOP(amount)} recargados al saldo de ${plan.customer_name}`);
+      loadPlansAndUsage();
+    }
+  };
+
   const openCreateModal = useCallback((prefill = null) => {
     const firstTier = activeTiers[1] || activeTiers[0] || MEAL_PLAN_TEMPLATES[0];
     const cleanName = prefill?.name || '';
@@ -328,9 +349,12 @@ export default function MealPlansAdminSection({
       customer_phone: prefill?.phone || '',
       customer_email: prefill?.email || '',
       code: autoCode,
+      plan_mode: PLAN_MODES.CREDITS,
       template_id: firstTier.id,
       total_credits: firstTier.total_credits,
       bowl_value: firstTier.bowl_value || programConfig.default_unit_value || 17000,
+      wallet_initial_balance: 150000,
+      wallet_discount_pct: 10,
       includes_delivery: Boolean(firstTier.includes_delivery),
       delivery_fee: Number(firstTier.delivery_fee) || 0,
       soup_preference: programConfig.default_soup_preference || 'flexible',
@@ -375,9 +399,12 @@ export default function MealPlansAdminSection({
       customer_phone: plan.customer_phone || '',
       customer_email: plan.customer_email || '',
       code: plan.code || '',
+      plan_mode: getPlanMode(plan),
       template_id: plan.template_id || activeTiers[0]?.id || 'semanal_full',
       total_credits: Number(plan.total_credits) || 5,
       bowl_value: Number(plan.bowl_value) || 17000,
+      wallet_initial_balance: Number(plan.wallet_initial_balance) || 150000,
+      wallet_discount_pct: Number(plan.wallet_discount_pct ?? 10),
       includes_delivery: Boolean(plan.includes_delivery),
       delivery_fee: Number(plan.delivery_fee) || 0,
       soup_preference: detectedSoup,
@@ -423,19 +450,28 @@ export default function MealPlansAdminSection({
         ? 'Sin sopa • 1 Base + 1 Proteína + 5 Verduras/Toppings + Semillas + Salsa'
         : 'Con Sopa del Día o Fruta • 1 Base + 1 Proteína + 5 Toppings + Semillas + Salsa';
 
+    const existingPlan = editingPlanId
+      ? plans.find(p => (p.id || p.code) === editingPlanId)
+      : null;
+    const isWalletMode = form.plan_mode === PLAN_MODES.PREPAID_WALLET;
+
     const newPlanObj = {
       id: editingPlanId || `plan-${Date.now()}`,
       code: generatedCode,
       customer_name: form.customer_name.trim(),
       customer_phone: form.customer_phone.trim(),
       customer_email: form.customer_email.trim(),
-      template_id: form.template_id,
-      plan_label: tpl?.label || programConfig.program_title || 'Plan Tiquetera',
-      total_credits: Number(form.total_credits) || 5,
-      manual_used_adjustment: editingPlanId
-        ? Number(plans.find(p => (p.id || p.code) === editingPlanId)?.manual_used_adjustment) || 0
-        : 0,
-      bowl_value: Number(form.bowl_value) || 17000,
+      plan_mode: form.plan_mode || PLAN_MODES.CREDITS,
+      template_id: isWalletMode ? '' : form.template_id,
+      plan_label: isWalletMode
+        ? `Recarga Prepaga VIP (-${Number(form.wallet_discount_pct) || 0}%)`
+        : (tpl?.label || programConfig.program_title || 'Plan Tiquetera'),
+      total_credits: isWalletMode ? 0 : (Number(form.total_credits) || 5),
+      manual_used_adjustment: existingPlan ? Number(existingPlan.manual_used_adjustment) || 0 : 0,
+      bowl_value: isWalletMode ? 0 : (Number(form.bowl_value) || 17000),
+      wallet_initial_balance: isWalletMode ? Math.max(0, Number(form.wallet_initial_balance) || 0) : 0,
+      wallet_topups_total: isWalletMode ? (Number(existingPlan?.wallet_topups_total) || 0) : 0,
+      wallet_discount_pct: isWalletMode ? Math.max(0, Math.min(80, Number(form.wallet_discount_pct) || 0)) : 0,
       includes_delivery: Boolean(form.includes_delivery),
       delivery_fee: form.includes_delivery ? 0 : (Number(form.delivery_fee) || 5000),
       soup_preference: soupPref,
@@ -445,7 +481,7 @@ export default function MealPlansAdminSection({
       default_coords: form.default_coords || null,
       default_time: form.default_time.trim(),
       dietary_notes: form.dietary_notes.trim() || autoNotes,
-      status: 'active',
+      status: existingPlan?.status || 'active',
       cycle_start_at: editingPlanId
         ? plans.find(p => (p.id || p.code) === editingPlanId)?.cycle_start_at || new Date().toISOString()
         : new Date().toISOString(),
@@ -728,11 +764,13 @@ export default function MealPlansAdminSection({
                 const phone10 = normalizePhoneDigits(plan.customer_phone);
                 const crmMatch = phone10 ? crmByPhone[phone10] : null;
                 const modeBadge =
-                  planMode === PLAN_MODES.FIADO_MARGIN_FLOOR
-                    ? { label: '💚 Fiado VIP Margen', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
-                    : planMode === PLAN_MODES.FIADO_TOPE
-                    ? { label: '🤝 Fiado con Tope', cls: 'bg-amber-50 text-amber-800 border-amber-200' }
-                    : { label: '🎟️ Créditos', cls: 'bg-sky-50 text-sky-800 border-sky-200' };
+                  planMode === PLAN_MODES.PREPAID_WALLET
+                    ? { label: `💳 Recarga (-${Number(plan.wallet_discount_pct) || 0}%)`, cls: 'bg-violet-50 text-violet-800 border-violet-200' }
+                    : planMode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                      ? { label: '💚 Fiado VIP Margen', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+                      : planMode === PLAN_MODES.FIADO_TOPE
+                        ? { label: '🤝 Fiado con Tope', cls: 'bg-amber-50 text-amber-800 border-amber-200' }
+                        : { label: '🎟️ Créditos', cls: 'bg-sky-50 text-sky-800 border-sky-200' };
                 const u = usageMap[plan.id || plan.code] || {
                   totalCredits: Number(plan.total_credits) || 5,
                   usedCredits: Number(plan.manual_used_adjustment) || 0,
@@ -844,52 +882,84 @@ export default function MealPlansAdminSection({
                       </div>
                     </div>
 
-                    {/* ZONA 2 (4 cols): Barra limpia de Créditos / Saldo */}
-                    <div className="lg:col-span-4 flex items-center gap-3 bg-stone-50 rounded-xl px-3.5 py-2.5 border border-stone-200/70">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-baseline justify-between text-xs">
-                          <span className="font-bold text-stone-500">Créditos</span>
-                          <span className="font-black text-stone-900 tabular-nums">
-                            {u.remainingCredits} <span className="font-medium text-stone-400">/ {u.totalCredits}</span>
-                          </span>
+                    {/* ZONA 2 (4 cols): Barra limpia de Créditos o Saldo Prepago */}
+                    {planMode === PLAN_MODES.PREPAID_WALLET ? (() => {
+                      const totalLoaded = Math.max(1, Number(u.walletTotalLoaded) || Number(plan.wallet_initial_balance) || 1);
+                      const remainingBal = Math.max(0, Number(u.walletRemaining ?? totalLoaded));
+                      const pctBal = Math.min(100, Math.max(0, Math.round((remainingBal / totalLoaded) * 100)));
+                      return (
+                        <div className="lg:col-span-4 flex items-center gap-3 bg-violet-50/60 rounded-xl px-3.5 py-2.5 border border-violet-200/80">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-baseline justify-between text-xs">
+                              <span className="font-bold text-violet-700">Saldo Prepago</span>
+                              <span className="font-black text-stone-900 tabular-nums">
+                                {formatCOP(remainingBal)} <span className="font-medium text-stone-400 text-[10px]">/ {formatCOP(totalLoaded)}</span>
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-violet-200/80 mt-1.5 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-violet-600 transition-all duration-300"
+                                style={{ width: `${pctBal}%` }}
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleTopupWallet(plan)}
+                            title="Sumar nueva recarga de saldo"
+                            className="px-2.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-black shrink-0 cursor-pointer transition-colors"
+                          >
+                            + Recargar
+                          </button>
                         </div>
-                        <div className="w-full h-1.5 rounded-full bg-stone-200 mt-1.5 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              pctRemaining > 30 ? 'bg-emerald-600' : pctRemaining > 0 ? 'bg-amber-500' : 'bg-rose-500'
-                            }`}
-                            style={{ width: `${pctRemaining}%` }}
-                          />
+                      );
+                    })() : (
+                      <div className="lg:col-span-4 flex items-center gap-3 bg-stone-50 rounded-xl px-3.5 py-2.5 border border-stone-200/70">
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="font-bold text-stone-500">Créditos</span>
+                            <span className="font-black text-stone-900 tabular-nums">
+                              {u.remainingCredits} <span className="font-medium text-stone-400">/ {u.totalCredits}</span>
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-stone-200 mt-1.5 overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                pctRemaining > 30 ? 'bg-emerald-600' : pctRemaining > 0 ? 'bg-amber-500' : 'bg-rose-500'
+                              }`}
+                              style={{ width: `${pctRemaining}%` }}
+                            />
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center gap-0.5 pl-2 border-l border-stone-200 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustUsedCredit(plan, 1)}
-                          title="Descontar 1 crédito"
-                          className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
-                        >
-                          <MinusCircle className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustUsedCredit(plan, -1)}
-                          title="Sumar 1 crédito"
-                          className="p-1.5 rounded-lg hover:bg-emerald-100 text-emerald-700 transition-colors cursor-pointer"
-                        >
-                          <PlusCircle className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRenewPlan(plan)}
-                          title="Renovar ciclo"
-                          className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
-                        >
-                          <RotateCcw className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-0.5 pl-2 border-l border-stone-200 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustUsedCredit(plan, 1)}
+                            title="Descontar 1 crédito"
+                            className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
+                          >
+                            <MinusCircle className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustUsedCredit(plan, -1)}
+                            title="Sumar 1 crédito"
+                            className="p-1.5 rounded-lg hover:bg-emerald-100 text-emerald-700 transition-colors cursor-pointer"
+                          >
+                            <PlusCircle className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRenewPlan(plan)}
+                            title="Renovar ciclo"
+                            className="p-1.5 rounded-lg hover:bg-stone-200/70 text-stone-500 hover:text-stone-900 transition-colors cursor-pointer"
+                          >
+                            <RotateCcw className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* ZONA 3 (3 cols): Acciones limpias */}
                     <div className="lg:col-span-3 flex items-center justify-end gap-1.5">
@@ -1209,68 +1279,171 @@ export default function MealPlansAdminSection({
                 </div>
               </div>
 
-              {/* Selección de Plan (100% consistente con el catálogo — sin contradicciones) */}
-              {(() => {
-                const selectedTier = activeTiers.find(t => t.id === form.template_id) || activeTiers[0] || null;
-                const eligibleCatNames = (categories || [])
-                  .filter(c => (programConfig?.eligible_category_ids || []).includes(c.id))
-                  .map(c => c.name);
-                const coveredVal = Number(selectedTier?.bowl_value ?? form.bowl_value ?? programConfig?.default_unit_value ?? 0);
-                const creditsVal = Number(selectedTier?.total_credits ?? form.total_credits ?? 5);
-                const deliveryIncluded = selectedTier ? Boolean(selectedTier.includes_delivery) : Boolean(form.includes_delivery);
-                const deliveryFeeVal = deliveryIncluded ? 0 : Number(selectedTier?.delivery_fee ?? form.delivery_fee ?? 0);
+              {/* Selector de Modalidad del Miembro: Tiquetera vs Recarga Prepaga VIP */}
+              <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3">
+                <div>
+                  <label className="block text-[11px] font-black uppercase text-stone-600 mb-1.5">
+                    Modalidad del Plan *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.CREDITS }))}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        (form.plan_mode || PLAN_MODES.CREDITS) === PLAN_MODES.CREDITS
+                          ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span className="text-xs font-black block">🎟️ Tiquetera (Créditos)</span>
+                      <span className={`text-[10px] block mt-0.5 ${(form.plan_mode || PLAN_MODES.CREDITS) === PLAN_MODES.CREDITS ? 'text-white/70' : 'text-stone-400'}`}>
+                        Paquete de 5, 10, 20 o 30 comidas
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.PREPAID_WALLET }))}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        form.plan_mode === PLAN_MODES.PREPAID_WALLET
+                          ? 'bg-violet-700 text-white border-violet-700 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span className="text-xs font-black block">💳 Recarga Prepaga VIP</span>
+                      <span className={`text-[10px] block mt-0.5 ${form.plan_mode === PLAN_MODES.PREPAID_WALLET ? 'text-violet-100' : 'text-stone-400'}`}>
+                        Saldo libre + % OFF en toda la carta
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
-                return (
-                  <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3">
-                    <div>
-                      <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
-                        Paquete del Catálogo *
-                      </label>
-                      <select
-                        value={form.template_id}
-                        onChange={e => handleFormTemplateSelect(e.target.value)}
-                        className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
-                      >
-                        {activeTiers.map(tpl => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.label} — {formatCOP(tpl.plan_price)}
-                          </option>
-                        ))}
-                      </select>
+                {form.plan_mode === PLAN_MODES.PREPAID_WALLET ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Saldo Recargado ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="10000"
+                          min="10000"
+                          value={form.wallet_initial_balance === 0 ? '' : form.wallet_initial_balance}
+                          onChange={e => setForm(prev => ({ ...prev, wallet_initial_balance: Number(e.target.value) || 0 }))}
+                          placeholder="150000"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-violet-800"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Descuento en Carta (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="60"
+                          value={form.wallet_discount_pct === 0 ? '' : form.wallet_discount_pct}
+                          onChange={e => setForm(prev => ({ ...prev, wallet_discount_pct: Number(e.target.value) || 0 }))}
+                          placeholder="10"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-emerald-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Domicilio
+                        </label>
+                        <select
+                          value={form.includes_delivery ? 'yes' : 'no'}
+                          onChange={e => setForm(prev => ({ ...prev, includes_delivery: e.target.value === 'yes' }))}
+                          className="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                        >
+                          <option value="yes">Gratis ($0)</option>
+                          <option value="no">Aparte</option>
+                        </select>
+                      </div>
                     </div>
 
-                    {/* Resumen claro en español humano (heredado del paquete) */}
-                    <div className="rounded-xl bg-white border border-stone-200/90 p-3 space-y-2 text-xs">
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="rounded-lg bg-stone-50 p-2">
-                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Créditos</span>
-                          <span className="text-sm font-black text-stone-900">{creditsVal}</span>
-                        </div>
-                        <div className="rounded-lg bg-stone-50 p-2">
-                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Cubre hasta</span>
-                          <span className="text-sm font-black text-emerald-700">{formatCOP(coveredVal)}</span>
-                        </div>
-                        <div className="rounded-lg bg-stone-50 p-2">
-                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Domicilio</span>
-                          <span className="text-sm font-black text-stone-900">
-                            {deliveryIncluded ? 'Incluido ($0)' : formatCOP(deliveryFeeVal)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <p className="text-[11px] text-stone-600 leading-relaxed">
-                        Cada crédito descuenta hasta <strong>{formatCOP(coveredVal)}</strong> en 1 plato de:{' '}
+                    <div className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-[11px] text-violet-950 space-y-1">
+                      <p className="font-bold">
+                        💵 Recibes <strong>{formatCOP(form.wallet_initial_balance || 0)}</strong> de golpe hoy.
+                      </p>
+                      <p className="text-violet-800">
+                        El cliente pide <strong>cualquier producto de tu carta</strong> con{' '}
+                        <strong>{Number(form.wallet_discount_pct) || 0}% OFF</strong>
+                        {form.includes_delivery ? ' + envíos gratis' : ''} (su saldo rinde como{' '}
                         <strong>
-                          {eligibleCatNames.length > 0
-                            ? eligibleCatNames.join(', ')
-                            : 'Platos principales de la carta'}
-                        </strong>
-                        . Si el cliente elige un plato más caro o extras, paga solo la diferencia.
+                          {formatCOP(
+                            Math.round(
+                              (Number(form.wallet_initial_balance) || 0) /
+                                Math.max(0.2, 1 - (Number(form.wallet_discount_pct) || 0) / 100)
+                            )
+                          )}
+                        </strong>{' '}
+                        en comida) y solo puede usarlo iniciando sesión con Google.
                       </p>
                     </div>
                   </div>
-                );
-              })()}
+                ) : (() => {
+                  const selectedTier = activeTiers.find(t => t.id === form.template_id) || activeTiers[0] || null;
+                  const eligibleCatNames = (categories || [])
+                    .filter(c => (selectedTier?.eligible_category_ids || programConfig?.eligible_category_ids || []).includes(c.id))
+                    .map(c => c.name);
+                  const coveredVal = Number(selectedTier?.bowl_value ?? form.bowl_value ?? programConfig?.default_unit_value ?? 0);
+                  const creditsVal = Number(selectedTier?.total_credits ?? form.total_credits ?? 5);
+                  const deliveryIncluded = selectedTier ? Boolean(selectedTier.includes_delivery) : Boolean(form.includes_delivery);
+                  const deliveryFeeVal = deliveryIncluded ? 0 : Number(selectedTier?.delivery_fee ?? form.delivery_fee ?? 0);
+
+                  return (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
+                          Paquete del Catálogo *
+                        </label>
+                        <select
+                          value={form.template_id}
+                          onChange={e => handleFormTemplateSelect(e.target.value)}
+                          className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
+                        >
+                          {activeTiers.map(tpl => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.label} — {formatCOP(tpl.plan_price)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="rounded-xl bg-white border border-stone-200/90 p-3 space-y-2 text-xs">
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="rounded-lg bg-stone-50 p-2">
+                            <span className="text-[10px] font-bold uppercase text-stone-400 block">Créditos</span>
+                            <span className="text-sm font-black text-stone-900">{creditsVal}</span>
+                          </div>
+                          <div className="rounded-lg bg-stone-50 p-2">
+                            <span className="text-[10px] font-bold uppercase text-stone-400 block">Cubre hasta</span>
+                            <span className="text-sm font-black text-emerald-700">{formatCOP(coveredVal)}</span>
+                          </div>
+                          <div className="rounded-lg bg-stone-50 p-2">
+                            <span className="text-[10px] font-bold uppercase text-stone-400 block">Domicilio</span>
+                            <span className="text-sm font-black text-stone-900">
+                              {deliveryIncluded ? 'Incluido ($0)' : formatCOP(deliveryFeeVal)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-stone-600 leading-relaxed">
+                          Cada crédito descuenta hasta <strong>{formatCOP(coveredVal)}</strong> en 1 plato de:{' '}
+                          <strong>
+                            {eligibleCatNames.length > 0
+                              ? eligibleCatNames.join(', ')
+                              : 'Platos principales de la carta'}
+                          </strong>
+                          . Si el cliente elige un plato más caro o extras, paga solo la diferencia.
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
 
               {/* Entrega habitual (Opcional — SIN GPS obligatorio del admin) */}
               <div className="p-4 rounded-2xl bg-stone-50/70 border border-stone-200/80 space-y-3">

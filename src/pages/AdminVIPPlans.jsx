@@ -83,6 +83,7 @@ export default function AdminVIPPlans() {
   const kpis = useMemo(() => {
     const totalPlans = configuredPlans.length;
     const creditsCount = configuredPlans.filter(p => getPlanMode(p) === PLAN_MODES.CREDITS).length;
+    const walletCount = configuredPlans.filter(p => getPlanMode(p) === PLAN_MODES.PREPAID_WALLET).length;
     const fiadoTopeCount = configuredPlans.filter(p => getPlanMode(p) === PLAN_MODES.FIADO_TOPE).length;
     const fiadoMarginCount = configuredPlans.filter(p => getPlanMode(p) === PLAN_MODES.FIADO_MARGIN_FLOOR).length;
 
@@ -92,6 +93,7 @@ export default function AdminVIPPlans() {
     return {
       totalPlans,
       creditsCount,
+      walletCount,
       fiadoTopeCount,
       fiadoMarginCount,
       debtorsCount: debtors.length,
@@ -221,7 +223,7 @@ export default function AdminVIPPlans() {
             <span className="text-2xl font-black text-stone-900 mt-0.5 block">{kpis.totalPlans}</span>
           </div>
           <div className="text-right text-[11px] font-semibold text-stone-500 space-y-0.5">
-            <div>{kpis.creditsCount} en créditos</div>
+            <div>{kpis.creditsCount} tiquetera · {kpis.walletCount} recarga</div>
             <div>{kpis.fiadoTopeCount + kpis.fiadoMarginCount} en fiado</div>
           </div>
         </div>
@@ -263,9 +265,10 @@ export default function AdminVIPPlans() {
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'all', label: `Todos (${kpis.totalPlans})` },
-                { id: PLAN_MODES.CREDITS, label: `Tiqueteras (${kpis.creditsCount})` },
-                { id: PLAN_MODES.FIADO_TOPE, label: `Fiado con Tope (${kpis.fiadoTopeCount})` },
-                { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `Fiado VIP Margen (${kpis.fiadoMarginCount})` }
+                { id: PLAN_MODES.PREPAID_WALLET, label: `💳 Recarga Prepaga (${kpis.walletCount})` },
+                { id: PLAN_MODES.CREDITS, label: `🎟️ Tiqueteras (${kpis.creditsCount})` },
+                { id: PLAN_MODES.FIADO_TOPE, label: `🤝 Fiado con Tope (${kpis.fiadoTopeCount})` },
+                { id: PLAN_MODES.FIADO_MARGIN_FLOOR, label: `💚 Fiado VIP Margen (${kpis.fiadoMarginCount})` }
               ].map(pill => (
                 <button
                   key={pill.id}

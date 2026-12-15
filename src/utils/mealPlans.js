@@ -207,13 +207,19 @@ export function getMealPlanProgramConfig(restaurantSettings) {
 
 export const PLAN_MODES = {
   CREDITS: 'credits',
+  PREPAID_WALLET: 'prepaid_wallet',
   FIADO_TOPE: 'fiado_tope',
   FIADO_MARGIN_FLOOR: 'fiado_margin_floor',
 };
 
 export function getPlanMode(plan = null) {
   const mode = String(plan?.plan_mode || '').trim();
-  if (mode === PLAN_MODES.FIADO_TOPE || mode === PLAN_MODES.FIADO_MARGIN_FLOOR || mode === PLAN_MODES.CREDITS) {
+  if (
+    mode === PLAN_MODES.PREPAID_WALLET ||
+    mode === PLAN_MODES.FIADO_TOPE ||
+    mode === PLAN_MODES.FIADO_MARGIN_FLOOR ||
+    mode === PLAN_MODES.CREDITS
+  ) {
     return mode;
   }
   return PLAN_MODES.CREDITS;
@@ -326,14 +332,25 @@ export function clearActiveMemberSession(brandId) {
 }
 
 export async function fetchPlanUsage(supabase, brandId, plan) {
+  const planMode = getPlanMode(plan);
   const totalCredits = Number(plan?.total_credits) || 5;
   const manualAdj = Number(plan?.manual_used_adjustment) || 0;
+  const walletTotalLoaded = Math.max(
+    0,
+    (Number(plan?.wallet_initial_balance) || 0) + (Number(plan?.wallet_topups_total) || 0)
+  );
+  const walletManualSpent = Math.max(0, Number(plan?.wallet_manual_spent_adjustment) || 0);
+
   if (!supabase || !brandId || !plan?.code) {
     const used = Math.max(0, manualAdj);
     return {
+      planMode,
       totalCredits,
       usedCredits: used,
       remainingCredits: Math.max(0, totalCredits - used),
+      walletTotalLoaded,
+      walletSpent: walletManualSpent,
+      walletRemaining: Math.max(0, walletTotalLoaded - walletManualSpent),
       ordersHistory: []
     };
   }
@@ -357,6 +374,16 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
     const usedCredits = Math.max(0, validOrders.length + manualAdj);
     const remainingCredits = Math.max(0, totalCredits - usedCredits);
 
+    // Consumo de billetera prepaga: lee [WALLET:monto] si existe, o fallback a discount_amount
+    const walletOrdersSpent = validOrders.reduce((sum, ord) => {
+      const reason = String(ord.discount_reason || '');
+      const match = reason.match(/\[WALLET:(\d+)\]/i);
+      if (match) return sum + Number(match[1] || 0);
+      return sum + (Number(ord.discount_amount) || 0);
+    }, 0);
+    const walletSpent = Math.max(0, walletOrdersSpent + walletManualSpent);
+    const walletRemaining = Math.max(0, walletTotalLoaded - walletSpent);
+
     const todayBogota = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
     const usedTodayCount = validOrders.filter(ord => {
       if (!ord?.created_at) return false;
@@ -365,32 +392,49 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
     }).length;
 
     return {
+      planMode,
       totalCredits,
       usedCredits,
       remainingCredits,
       usedTodayCount,
+      walletTotalLoaded,
+      walletSpent,
+      walletRemaining,
       ordersHistory: validOrders
     };
   } catch (err) {
     console.warn('Error consultando uso de tiquetera:', err);
     const used = Math.max(0, manualAdj);
     return {
+      planMode,
       totalCredits,
       usedCredits: used,
       remainingCredits: Math.max(0, totalCredits - used),
       usedTodayCount: 0,
+      walletTotalLoaded,
+      walletSpent: walletManualSpent,
+      walletRemaining: Math.max(0, walletTotalLoaded - walletManualSpent),
       ordersHistory: []
     };
   }
 }
 
-export function buildPlanPromoObject(plan, programConfig = null) {
+export function buildPlanPromoObject(plan, programConfig = null, usage = null) {
   if (!plan) return null;
   const tiers = Array.isArray(programConfig?.tiers) ? programConfig.tiers : [];
   const matchedTier = tiers.find(t => t.id === plan.template_id) || null;
   const bowlValue = Number(matchedTier?.bowl_value) || Number(plan.bowl_value) || Number(programConfig?.default_unit_value) || 0;
   const maxCovered = Number(matchedTier?.bowl_value) || Number(plan.max_covered_unit_value) || bowlValue;
   const planMode = getPlanMode(plan);
+
+  const walletTotalLoaded = Math.max(
+    0,
+    (Number(plan.wallet_initial_balance) || 0) + (Number(plan.wallet_topups_total) || 0)
+  );
+  const walletRemaining =
+    usage && usage.walletRemaining !== undefined
+      ? Math.max(0, Number(usage.walletRemaining) || 0)
+      : Math.max(0, walletTotalLoaded - (Number(plan.wallet_manual_spent_adjustment) || 0));
 
   // Reglas propias del paquete (única fuente de verdad); fallback a plan/programa solo para legacy
   const eligibleCategoryIds =
@@ -409,7 +453,10 @@ export function buildPlanPromoObject(plan, programConfig = null) {
   return {
     id: `meal-plan-${plan.id || plan.code}`,
     code: String(plan.code || 'PLAN-VIP').trim().toUpperCase(),
-    name: `🎟️ ${matchedTier?.label || plan.plan_label || 'Plan VIP'} (${plan.customer_name})`,
+    name:
+      planMode === PLAN_MODES.PREPAID_WALLET
+        ? `💳 Billetera VIP (${plan.customer_name})`
+        : `🎟️ ${matchedTier?.label || plan.plan_label || 'Plan VIP'} (${plan.customer_name})`,
     type: 'fixed_discount',
     value: bowlValue,
     max_covered_unit_value: maxCovered,
@@ -420,16 +467,26 @@ export function buildPlanPromoObject(plan, programConfig = null) {
     plan_id: plan.id,
     customer_name: plan.customer_name,
     customer_phone: plan.customer_phone,
+    customer_email: plan.customer_email || '',
     default_address: plan.default_address || '',
     default_coords: plan.default_coords || null,
     default_time: plan.default_time || '',
-    includes_delivery: matchedTier ? Boolean(matchedTier.includes_delivery) : Boolean(plan.includes_delivery),
-    delivery_fee_override: (matchedTier ? matchedTier.includes_delivery : plan.includes_delivery)
-      ? 0
-      : (Number(matchedTier?.delivery_fee ?? plan.delivery_fee) || 0),
+    includes_delivery:
+      planMode === PLAN_MODES.PREPAID_WALLET
+        ? Boolean(plan.includes_delivery)
+        : (matchedTier ? Boolean(matchedTier.includes_delivery) : Boolean(plan.includes_delivery)),
+    delivery_fee_override:
+      (planMode === PLAN_MODES.PREPAID_WALLET
+        ? plan.includes_delivery
+        : (matchedTier ? matchedTier.includes_delivery : plan.includes_delivery))
+        ? 0
+        : (Number(matchedTier?.delivery_fee ?? plan.delivery_fee) || 0),
     eligible_category_ids: eligibleCategoryIds,
     eligible_product_ids: eligibleProductIds,
-    allow_hybrid_upgrade: true
+    allow_hybrid_upgrade: true,
+    wallet_discount_pct: Number(plan.wallet_discount_pct) || 0,
+    wallet_remaining_balance: walletRemaining,
+    require_google_auth: true
   };
 }
 
@@ -471,6 +528,32 @@ export function evaluateMealPlanCartDiscount(promo, cartItems = [], cartTotal = 
 
   if (!promo?.is_meal_plan || !Array.isArray(cartItems) || cartItems.length === 0) {
     return empty;
+  }
+
+  // MODO BILLETERA / RECARGA PREPAGA VIP (aplica a TODA la carta con % descuento + saldo)
+  if (promo.plan_mode === PLAN_MODES.PREPAID_WALLET) {
+    const safeCartTotal = Math.max(0, Number(cartTotal) || 0);
+    const walletDiscountPct = Math.max(0, Math.min(80, Number(promo.wallet_discount_pct) || 0));
+    const pctDiscount = Math.round(safeCartTotal * (walletDiscountPct / 100));
+    const afterPctTotal = Math.max(0, safeCartTotal - pctDiscount);
+    const walletRemainingBefore = Math.max(0, Number(promo.wallet_remaining_balance) || 0);
+    const walletApplied = Math.min(afterPctTotal, walletRemainingBefore);
+    const totalDeduction = pctDiscount + walletApplied;
+    const outOfPocketSubtotal = Math.max(0, safeCartTotal - totalDeduction);
+
+    return {
+      ...empty,
+      isWallet: true,
+      walletDiscountPct,
+      pctDiscount,
+      walletRemainingBefore,
+      walletApplied,
+      walletRemainingAfter: Math.max(0, walletRemainingBefore - walletApplied),
+      discountAmount: totalDeduction,
+      outOfPocketSubtotal,
+      isHybrid: walletApplied > 0 && outOfPocketSubtotal > 0,
+      hasEligibleItem: safeCartTotal > 0
+    };
   }
 
   const eligibleItems = cartItems.filter(it => isCartItemEligibleForCredit(it, promo));
