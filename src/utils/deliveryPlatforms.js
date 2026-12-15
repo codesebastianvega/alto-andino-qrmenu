@@ -1,0 +1,246 @@
+export const WEEKDAYS_ES = [
+  { id: 1, label: 'Lunes', short: 'Lun' },
+  { id: 2, label: 'Martes', short: 'Mar' },
+  { id: 3, label: 'Miércoles', short: 'Mié' },
+  { id: 4, label: 'Jueves', short: 'Jue' },
+  { id: 5, label: 'Viernes', short: 'Vie' },
+  { id: 6, label: 'Sábado', short: 'Sáb' },
+  { id: 0, label: 'Domingo', short: 'Dom' },
+];
+
+export const PLATFORM_PRESETS = [
+  {
+    slug: 'rappi',
+    name: 'Rappi',
+    emoji: '🧡',
+    color: '#FF441F',
+    rate_mode: 'detailed',
+    simple_rate_pct: 35,
+    base_commission_pct: 23,
+    iva_on_commission_pct: 19,
+    withholding_pct: 3.5,
+    ads_indirect_pct: 4.0,
+    round_step: 500,
+    cutoff_start_day: 1, // Lunes
+    cutoff_end_day: 0,   // Domingo
+    payout_day: 3,       // Miércoles
+    payout_lag_days: 3,
+    default_account_name: 'Nequi / Bre-B',
+  },
+  {
+    slug: 'uber_eats',
+    name: 'Uber Eats',
+    emoji: '💚',
+    color: '#06C167',
+    rate_mode: 'detailed',
+    simple_rate_pct: 33,
+    base_commission_pct: 25,
+    iva_on_commission_pct: 19,
+    withholding_pct: 1.5,
+    ads_indirect_pct: 2.0,
+    round_step: 500,
+    cutoff_start_day: 1,
+    cutoff_end_day: 0,
+    payout_day: 2,
+    payout_lag_days: 2,
+    default_account_name: 'Nequi / Bre-B',
+  },
+  {
+    slug: 'didi_food',
+    name: 'DiDi Food',
+    emoji: '🟠',
+    color: '#FF7A00',
+    rate_mode: 'detailed',
+    simple_rate_pct: 30,
+    base_commission_pct: 22,
+    iva_on_commission_pct: 19,
+    withholding_pct: 1.5,
+    ads_indirect_pct: 2.0,
+    round_step: 500,
+    cutoff_start_day: 1,
+    cutoff_end_day: 0,
+    payout_day: 2,
+    payout_lag_days: 2,
+    default_account_name: 'Nequi / Bre-B',
+  },
+  {
+    slug: 'custom',
+    name: 'Otra Plataforma',
+    emoji: '🛵',
+    color: '#1C1917',
+    rate_mode: 'simple',
+    simple_rate_pct: 25,
+    base_commission_pct: 20,
+    iva_on_commission_pct: 19,
+    withholding_pct: 0,
+    ads_indirect_pct: 0,
+    round_step: 500,
+    cutoff_start_day: 1,
+    cutoff_end_day: 0,
+    payout_day: 3,
+    payout_lag_days: 3,
+    default_account_name: 'Nequi / Bre-B',
+  },
+];
+
+export function computePlatformEffectiveRate(platform = {}) {
+  const mode = platform?.rate_mode === 'simple' ? 'simple' : 'detailed';
+  if (mode === 'simple') {
+    const simplePct = Math.max(0, Math.min(85, Number(platform?.simple_rate_pct) || 0));
+    return {
+      mode: 'simple',
+      effectiveRatePct: Number(simplePct.toFixed(2)),
+      breakdown: null,
+    };
+  }
+
+  const baseCommissionPct = Math.max(0, Number(platform?.base_commission_pct) || 0);
+  const ivaOnCommissionPct = Math.max(0, Number(platform?.iva_on_commission_pct) || 0);
+  const ivaEffectivePct = Number((baseCommissionPct * (ivaOnCommissionPct / 100)).toFixed(2));
+  const withholdingPct = Math.max(0, Number(platform?.withholding_pct) || 0);
+  const adsIndirectPct = Math.max(0, Number(platform?.ads_indirect_pct) || 0);
+
+  const total = Math.max(
+    0,
+    Math.min(85, baseCommissionPct + ivaEffectivePct + withholdingPct + adsIndirectPct)
+  );
+
+  return {
+    mode: 'detailed',
+    effectiveRatePct: Number(total.toFixed(2)),
+    breakdown: {
+      baseCommissionPct,
+      ivaOnCommissionPct,
+      ivaEffectivePct,
+      withholdingPct,
+      adsIndirectPct,
+    },
+  };
+}
+
+export function computeSuggestedPlatformPrice(directPrice = 0, effectiveRatePct = 0, roundStep = 500) {
+  const safeDirect = Math.max(0, Number(directPrice) || 0);
+  const safeRate = Math.max(0, Math.min(85, Number(effectiveRatePct) || 0));
+  const step = Math.max(100, Number(roundStep) || 500);
+
+  if (safeDirect <= 0) {
+    return {
+      directPrice: 0,
+      suggestedPrice: 0,
+      commissionAmount: 0,
+      netReceived: 0,
+      markupPct: 0,
+    };
+  }
+
+  const rawSuggested = safeDirect / Math.max(0.15, 1 - safeRate / 100);
+  const suggestedPrice = Math.ceil(rawSuggested / step) * step;
+  const commissionAmount = Math.round(suggestedPrice * (safeRate / 100));
+  const netReceived = Math.max(0, suggestedPrice - commissionAmount);
+  const markupPct = Number((((suggestedPrice - safeDirect) / safeDirect) * 100).toFixed(1));
+
+  return {
+    directPrice: safeDirect,
+    suggestedPrice,
+    commissionAmount,
+    netReceived,
+    markupPct,
+  };
+}
+
+export function getWeekdayLabel(dayId) {
+  return WEEKDAYS_ES.find(d => d.id === Number(dayId))?.label || 'Lunes';
+}
+
+export function getPlatformScheduleSummary(platform = {}) {
+  const startLabel = getWeekdayLabel(platform.cutoff_start_day ?? 1);
+  const endLabel = getWeekdayLabel(platform.cutoff_end_day ?? 0);
+  const payoutLabel = getWeekdayLabel(platform.payout_day ?? 3);
+  const lag = Math.max(0, Number(platform.payout_lag_days ?? 3));
+  return {
+    cutoffText: `${startLabel} a ${endLabel}`,
+    payoutText: `${payoutLabel}${lag > 0 ? ` (+${lag}d)` : ''}`,
+  };
+}
+
+export function getCurrentPlatformBatchWindow(platform = {}, refDate = new Date()) {
+  const now = new Date(refDate);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startDay = Number(platform.cutoff_start_day ?? 1); // 1 = Lunes
+  const lagDays = Math.max(0, Number(platform.payout_lag_days ?? 3));
+
+  const diffFromStart = (today.getDay() - startDay + 7) % 7;
+  const batchStart = new Date(today);
+  batchStart.setDate(today.getDate() - diffFromStart);
+
+  const batchEnd = new Date(batchStart);
+  batchEnd.setDate(batchStart.getDate() + 6);
+
+  const payoutDate = new Date(batchEnd);
+  payoutDate.setDate(batchEnd.getDate() + lagDays);
+
+  const fmt = (d) =>
+    d.toLocaleDateString('es-CO', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+    });
+
+  return {
+    batchStart,
+    batchEnd,
+    payoutDate,
+    rangeLabel: `${fmt(batchStart)} – ${fmt(batchEnd)}`,
+    payoutLabel: fmt(payoutDate),
+  };
+}
+
+export function getConfiguredPlatforms(restaurantSettings) {
+  const concepts = Array.isArray(restaurantSettings?.brand_concepts)
+    ? restaurantSettings.brand_concepts
+    : [];
+  const found = concepts.find(c => c && c.id === 'delivery_platforms_config');
+  return Array.isArray(found?.platforms) ? found.platforms : [];
+}
+
+export async function loadDeliveryPlatforms(supabase, brandId) {
+  if (!supabase || !brandId) return [];
+  const { data: rsRows, error } = await supabase
+    .from('restaurant_settings')
+    .select('id, location_id, brand_concepts')
+    .eq('brand_id', brandId);
+  if (error) throw error;
+  const brandRow = (rsRows || []).find(r => !r.location_id) || (rsRows || [])[0] || null;
+  return getConfiguredPlatforms(brandRow);
+}
+
+export async function saveDeliveryPlatforms(supabase, brandId, nextPlatforms = []) {
+  if (!supabase || !brandId) return false;
+  const { data: rsRows, error: fetchErr } = await supabase
+    .from('restaurant_settings')
+    .select('id, brand_concepts')
+    .eq('brand_id', brandId);
+  if (fetchErr) throw fetchErr;
+
+  const conceptPayload = {
+    id: 'delivery_platforms_config',
+    updated_at: new Date().toISOString(),
+    platforms: nextPlatforms,
+  };
+
+  await Promise.all(
+    (rsRows || []).map(row => {
+      const existing = Array.isArray(row.brand_concepts) ? row.brand_concepts : [];
+      const nextConcepts = [
+        ...existing.filter(c => c && c.id !== 'delivery_platforms_config'),
+        conceptPayload,
+      ];
+      return supabase
+        .from('restaurant_settings')
+        .update({ brand_concepts: nextConcepts })
+        .eq('id', row.id);
+    })
+  );
+
+  return true;
+}
