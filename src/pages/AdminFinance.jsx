@@ -193,6 +193,15 @@ export default function AdminFinance() {
     };
   }, [expenses, orders, ledger, dateRange]);
 
+  const totalPlatformsGross = useMemo(
+    () => platformPockets.reduce((s, p) => s + (Number(p.pendingGrossTotal) || 0), 0),
+    [platformPockets]
+  );
+  const totalPlatformsEstNet = useMemo(
+    () => platformPockets.reduce((s, p) => s + (Number(p.pendingNetTotal) || 0), 0),
+    [platformPockets]
+  );
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center p-24 space-y-4">
@@ -236,15 +245,6 @@ export default function AdminFinance() {
       await createAccount(accountData);
     }
   };
-
-  const totalPlatformsGross = useMemo(
-    () => platformPockets.reduce((s, p) => s + (Number(p.pendingGrossTotal) || 0), 0),
-    [platformPockets]
-  );
-  const totalPlatformsEstNet = useMemo(
-    () => platformPockets.reduce((s, p) => s + (Number(p.pendingNetTotal) || 0), 0),
-    [platformPockets]
-  );
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5 pb-20">
