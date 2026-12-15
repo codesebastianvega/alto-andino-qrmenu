@@ -312,11 +312,31 @@ export function buildPlatformOrderTag({
   return `[PLAT|${parts.join('|')}]`;
 }
 
+export function parseReconcileTag(order = {}) {
+  const notes = String(order?.delivery_notes || '');
+  const match = notes.match(/\[CONCILIADO:([^\]]+)\]/i);
+  if (!match) return null;
+  const raw = match[1];
+  const parts = raw.split('|');
+  const date = parts[0] || '';
+  const kv = {};
+  parts.slice(1).forEach(p => {
+    const idx = p.indexOf(':');
+    if (idx > 0) kv[p.slice(0, idx).trim().toLowerCase()] = p.slice(idx + 1).trim();
+  });
+  return {
+    date,
+    realAmount: Number(kv.real || 0),
+    accountName: kv.cuenta || '',
+  };
+}
+
 export function parsePlatformOrderTag(order = {}) {
   const sources = [
     String(order?.discount_reason || ''),
     String(order?.delivery_notes || ''),
   ].join(' ');
+  const rec = parseReconcileTag(order);
   const match = sources.match(/\[PLAT\|([^\]]+)\]/i);
   if (match) {
     const kv = {};
@@ -336,12 +356,16 @@ export function parsePlatformOrderTag(order = {}) {
       commission: Number(kv.comm) || 0,
       netPayout: Number(kv.net) || 0,
       externalOrderId: kv.ext || '',
+      reconciledReal: rec?.realAmount || 0,
+      reconciledAccount: rec?.accountName || '',
+      reconciledDate: rec?.date || '',
     };
   }
 
   const pm = String(order?.payment_method || '').toLowerCase();
   if (pm.startsWith('plataforma:')) {
-    const slug = pm.split(':')[1] || 'rappi';
+    const slugPart = pm.split('|')[0];
+    const slug = slugPart.split(':')[1] || 'rappi';
     const gross = Number(order.total_amount) || 0;
     return {
       isTaggedPlatformOrder: true,
@@ -353,6 +377,9 @@ export function parsePlatformOrderTag(order = {}) {
       commission: 0,
       netPayout: gross,
       externalOrderId: '',
+      reconciledReal: rec?.realAmount || 0,
+      reconciledAccount: rec?.accountName || '',
+      reconciledDate: rec?.date || '',
     };
   }
 
@@ -403,6 +430,8 @@ export function groupPlatformOrdersIntoBatches(orders = [], platforms = [], now 
         discountTotal: 0,
         commissionTotal: 0,
         estimatedNetTotal: 0,
+        actualReceivedTotal: 0,
+        reconciledAccount: '',
         paidOrdersCount: 0,
         pendingOrdersCount: 0,
         isCurrentWeek: todayStart >= win.batchStart.getTime() && todayStart <= endMs,
@@ -411,28 +440,64 @@ export function groupPlatformOrdersIntoBatches(orders = [], platforms = [], now 
 
     const batch = batchesMap.get(mapKey);
     const isPaid = ord.payment_status === 'paid';
+    const orderRealReceived = isPaid
+      ? (parsed.reconciledReal > 0 && batch.orders.length === 0
+          ? parsed.reconciledReal
+          : Number(ord.paid_amount) > 0 && Number(ord.paid_amount) < gross
+            ? Number(ord.paid_amount)
+            : parsed.reconciledReal > 0
+              ? parsed.reconciledReal
+              : netPayout)
+      : 0;
     batch.orders.push({
       ...ord,
-      platformMeta: { ...parsed, effectiveRate, gross, commission, netPayout },
+      platformMeta: { ...parsed, effectiveRate, gross, commission, netPayout, orderRealReceived },
     });
     batch.grossTotal += gross;
     batch.discountTotal += parsed.discount || 0;
     batch.commissionTotal += commission;
     batch.estimatedNetTotal += netPayout;
-    if (isPaid) batch.paidOrdersCount += 1;
-    else batch.pendingOrdersCount += 1;
+    if (isPaid) {
+      batch.paidOrdersCount += 1;
+      if (parsed.reconciledAccount && !batch.reconciledAccount) {
+        batch.reconciledAccount = parsed.reconciledAccount;
+      }
+    } else {
+      batch.pendingOrdersCount += 1;
+    }
   });
 
   return Array.from(batchesMap.values())
-    .map(b => ({
-      ...b,
-      status:
-        b.pendingOrdersCount === 0 && b.orders.length > 0
+    .map(b => {
+      const isRec = b.pendingOrdersCount === 0 && b.orders.length > 0;
+      let actualReceivedTotal = 0;
+      if (isRec) {
+        // Si los pedidos ya guardan paid_amount distribuido (< gross) o un tag [CONCILIADO|real:X] único
+        const uniqueRealTags = Array.from(
+          new Set(b.orders.map(o => o.platformMeta?.reconciledReal || 0).filter(v => v > 0))
+        );
+        const sumPaid = b.orders.reduce((s, o) => s + (Number(o.paid_amount) || 0), 0);
+        if (uniqueRealTags.length === 1 && sumPaid >= b.grossTotal) {
+          actualReceivedTotal = uniqueRealTags[0];
+        } else if (sumPaid > 0 && sumPaid <= b.grossTotal) {
+          actualReceivedTotal = sumPaid;
+        } else if (uniqueRealTags.length > 0) {
+          actualReceivedTotal = uniqueRealTags[0];
+        } else {
+          actualReceivedTotal = b.estimatedNetTotal;
+        }
+      }
+      return {
+        ...b,
+        actualReceivedTotal,
+        reconciledDiff: isRec ? actualReceivedTotal - b.estimatedNetTotal : 0,
+        status: isRec
           ? 'reconciled'
           : b.isCurrentWeek
             ? 'in_progress'
             : 'pending_payout',
-    }))
+      };
+    })
     .sort((a, b) => b.window.batchStart.getTime() - a.window.batchStart.getTime());
 }
 

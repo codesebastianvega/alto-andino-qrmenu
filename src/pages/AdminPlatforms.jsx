@@ -392,7 +392,10 @@ export default function AdminPlatforms() {
       .filter(b => b.isCurrentWeek)
       .reduce((s, b) => s + (b.orders?.length || 0), 0);
     const historicalGross = weeklyBatches.reduce((s, b) => s + (Number(b.grossTotal) || 0), 0);
-    const historicalNet = weeklyBatches.reduce((s, b) => s + (Number(b.estimatedNetTotal) || 0), 0);
+    const historicalNet = weeklyBatches.reduce(
+      (s, b) => s + (b.status === 'reconciled' ? Number(b.actualReceivedTotal || 0) : Number(b.estimatedNetTotal || 0)),
+      0
+    );
     const historicalComm = weeklyBatches.reduce((s, b) => s + (Number(b.commissionTotal) || 0), 0);
     return {
       pendingGrossTotal,
@@ -452,17 +455,28 @@ export default function AdminPlatforms() {
     try {
       const pendingOrders = (reconcilingBatch.orders || []).filter(o => o.payment_status !== 'paid');
       const todayIso = new Date().toISOString().slice(0, 10);
+      const totalGrossPending = pendingOrders.reduce((s, o) => s + (Number(o.total_amount) || 0), 0);
+      let remainingReal = actualReceived;
+      const platSlug = reconcilingBatch.platform?.slug || 'rappi';
 
       await Promise.all(
-        pendingOrders.map(ord => {
+        pendingOrders.map((ord, idx) => {
+          const ordGross = Number(ord.total_amount) || 0;
+          const isLast = idx === pendingOrders.length - 1;
+          const allocatedReal = isLast
+            ? Math.max(0, remainingReal)
+            : Math.round((ordGross / Math.max(1, totalGrossPending)) * actualReceived);
+          remainingReal = Math.max(0, remainingReal - allocatedReal);
+
           const prevNotes = String(ord.delivery_notes || '').trim();
-          const auditTag = `[CONCILIADO:${todayIso}|real:${actualReceived}]`;
+          const auditTag = `[CONCILIADO:${todayIso}|real:${allocatedReal}|cuenta:${reconcileAccount}]`;
           const nextNotes = prevNotes ? `${prevNotes}\n${auditTag}` : auditTag;
           return supabase
             .from('orders')
             .update({
               payment_status: 'paid',
-              paid_amount: Number(ord.total_amount) || 0,
+              paid_amount: allocatedReal,
+              payment_method: `plataforma:${platSlug}|cuenta:${reconcileAccount}`,
               delivery_notes: nextNotes,
             })
             .eq('id', ord.id);
@@ -885,8 +899,28 @@ export default function AdminPlatforms() {
                           <span className="text-sm font-black text-rose-600">-{formatCOP(batch.commissionTotal)}</span>
                         </div>
                         <div>
-                          <span className="text-[10px] font-bold uppercase text-stone-400 block">Neto Esperado</span>
-                          <span className="text-base font-black text-emerald-700">{formatCOP(batch.estimatedNetTotal)}</span>
+                          <span className="text-[10px] font-bold uppercase text-stone-400 block">
+                            {batch.status === 'reconciled' ? 'Recibido Real' : 'Neto Esperado'}
+                          </span>
+                          {batch.status === 'reconciled' ? (
+                            <div>
+                              <span className="text-base font-black text-emerald-700">
+                                {formatCOP(batch.actualReceivedTotal)}
+                              </span>
+                              <span className="block text-[10px] font-bold text-stone-500">
+                                {batch.reconciledAccount ? `→ ${batch.reconciledAccount}` : 'Consignado'}
+                                {batch.reconciledDiff !== 0 && (
+                                  <span className={batch.reconciledDiff < 0 ? ' text-rose-600' : ' text-emerald-600'}>
+                                    {' '}({batch.reconciledDiff > 0 ? '+' : ''}{formatCOP(batch.reconciledDiff)} vs est.)
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-base font-black text-emerald-700">
+                              {formatCOP(batch.estimatedNetTotal)}
+                            </span>
+                          )}
                         </div>
                         {batch.status !== 'reconciled' && (
                           <button

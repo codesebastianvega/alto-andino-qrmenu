@@ -355,6 +355,50 @@ export function useFinance() {
         return;
       }
 
+      // B2: Plataforma de domicilio conciliada (usa monto REAL consignado + bolsillo destino, NUNCA infla Efectivo)
+      if (methodStr.toLowerCase().startsWith('plataforma:')) {
+        const notesStr = String(o.delivery_notes || '');
+        const recMatch = notesStr.match(/\[CONCILIADO:([^\]]+)\]/i);
+        let realAmt = amountToCredit;
+        let targetAccountName = '';
+        if (methodStr.includes('|cuenta:')) {
+          targetAccountName = methodStr.split('|cuenta:')[1]?.trim() || '';
+        }
+        if (recMatch) {
+          const kvParts = recMatch[1].split('|').slice(1);
+          kvParts.forEach(p => {
+            const idx = p.indexOf(':');
+            if (idx > 0) {
+              const k = p.slice(0, idx).trim().toLowerCase();
+              const v = p.slice(idx + 1).trim();
+              if (k === 'real' && Number(v) > 0 && paidTotal >= total) {
+                realAmt = Number(v);
+              }
+              if (k === 'cuenta' && v) {
+                targetAccountName = v;
+              }
+            }
+          });
+        }
+        // Si fue conciliado antes de guardar |cuenta:, buscar cuenta en el ledger reciente o usar Daviplata/billetera digital
+        if (!targetAccountName) {
+          const matchedLedger = ledgerList.find(
+            l =>
+              l.type === 'credit' &&
+              Math.abs(Number(l.amount || 0) - realAmt) <= 5 &&
+              l.accountName
+          );
+          targetAccountName = matchedLedger?.accountName || '';
+        }
+        if (targetAccountName) {
+          const targetAcc = matchAccountForPayment(targetAccountName, rawAccounts);
+          if (targetAcc && balances[targetAcc.id] !== undefined) {
+            balances[targetAcc.id] += realAmt;
+          }
+        }
+        return;
+      }
+
       // C: Single payment method
       const targetAcc = matchAccountForPayment(o.payment_method, rawAccounts);
       if (targetAcc && balances[targetAcc.id] !== undefined) {
@@ -364,6 +408,7 @@ export function useFinance() {
 
     // 2. Debits from Expenses
     expensesList.forEach(e => {
+      if (e.isPlatformAdjustment) return; // Gasto contable de plataforma (RappiAds/ajustes): ya descontado antes de la consignación real
       if (openingDate && new Date(e.date || e.created_at) < openingDate) return;
       const expAmount = Number(e.amount || 0);
       if (expAmount <= 0) return;
