@@ -422,7 +422,7 @@ export default function AdminFinance() {
         cashOnHand={metrics.cashOnHand}
         platformPockets={platformPockets}
         onOpenPlatforms={() => {
-          window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { pageId: 'platforms' } }));
+          window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { pageId: 'platforms', tab: 'batches' } }));
         }}
         onNewPocket={() => { setAccountToEdit(null); setShowAccountModal(true); }}
         onEditPocket={(acc) => { setAccountToEdit(acc); setShowAccountModal(true); }}

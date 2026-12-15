@@ -131,6 +131,9 @@ export default function AdminLayout() {
   useEffect(() => {
     const handleAlunaAction = (e) => {
       const pageId = e.detail?.target || e.detail?.pageId;
+      if (e.detail?.tab && pageId === 'platforms') {
+        try { sessionStorage.setItem('aa_platforms_initial_tab', e.detail.tab); } catch {}
+      }
       if (pageId) handleSelectPage(pageId);
     };
     window.addEventListener('aluna:navigate', handleAlunaAction);
@@ -141,7 +144,7 @@ export default function AdminLayout() {
       window.removeEventListener('aluna:prefill', handleAlunaAction);
       window.removeEventListener('aluna:open-modal', handleAlunaAction);
     };
-  }, [can, planLoading]);
+  }, [can, planLoading, currentPage]);
 
   const logoUrl = effectiveBrand?.logo_url || restaurantSettings?.logo_url || '/favicon.png';
   const restaurantName = effectiveBrand?.name || restaurantSettings?.business_name || 'Mi Negocio';
