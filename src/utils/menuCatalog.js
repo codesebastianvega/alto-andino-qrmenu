@@ -51,46 +51,58 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
     const soupExtraModId = findModGroupId(/agregas sopa|sopa extra/i, 'b0000b30-0000-4000-a000-000000000001');
     const drinkIncludedModId = findModGroupId(/bebida de la casa incluida/i, 'b0000b20-0000-4000-a000-000000000001');
     const standardPrice = Number(dailySpecialConcept?.standard_price) || 0;
+    const weeklyScheduleEnabled = dailySpecialConcept?.weekly_schedule_enabled === true;
     const specialSchedule = dailySpecialConcept?.schedule || {};
     const manualOverride = dailySpecialConcept?.manual_override_product_id;
     const now = new Date();
     const currentDayOfWeek = now.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
 
-    // The active special ID: ONLY from manual override or schedule when enabled (NO fake hardcoded fallback!)
-    const activeSpecialId = isSpecialEnabled ? (manualOverride || specialSchedule[currentDayOfWeek] || null) : null;
+    // The active special ID: manual override, or weekly schedule ONLY when weekly_schedule_enabled is true
+    const activeSpecialId = isSpecialEnabled
+      ? (manualOverride || (weeklyScheduleEnabled ? specialSchedule[currentDayOfWeek] : null) || null)
+      : null;
 
     // Platos adicionales seleccionados para el almuerzo ("Más Opciones del Día")
+    // Incluye platos pausados en carta regular si el admin los seleccionó explícitamente para hoy
     const activeSecondaryIds = (isSpecialEnabled ? (
       Array.isArray(dailySpecialConcept?.secondary_product_ids)
         ? dailySpecialConcept.secondary_product_ids
-        : (dailySpecialConcept?.secondary_schedule?.[currentDayOfWeek] || [])
+        : (weeklyScheduleEnabled ? (dailySpecialConcept?.secondary_schedule?.[currentDayOfWeek] || []) : [])
     ) : []).filter(secId => {
       const raw = (rawProducts || []).find(p => p.id === secId);
-      return raw && raw.is_active !== false && raw.stock_status !== 'out';
+      return Boolean(raw && (raw.category_id !== null || raw.is_active !== false));
     });
 
-    // Main daily special category (e.g. spotlight-split or hero category)
-    const specialCategory = (allCategories || []).find(c => 
-      c.visibility_config?.section_type === 'spotlight-split' ||
-      c.slug === 'boku-bentos' ||
-      (c.visibility_config?.subcategories || []).some(s => /bento del d[ií]a|plato del d[ií]a/i.test(s))
+    // Main daily special category (physical spotlight-split OR automatic virtual 'especiales-del-dia' when enabled)
+    const specialCategory = (allCategories || []).find(c =>
+      c.is_active !== false && (
+        c.visibility_config?.section_type === 'spotlight-split' ||
+        c.slug === 'boku-bentos' ||
+        c.slug === 'especiales-del-dia' ||
+        (c.visibility_config?.subcategories || []).some(s => /bento del d[ií]a|plato del d[ií]a/i.test(s))
+      )
     );
-    const specialCategorySlug = specialCategory?.slug || null;
+    const specialCategorySlug = specialCategory?.slug || (isSpecialEnabled ? 'especiales-del-dia' : null);
+    const specialCategoryId = specialCategory?.id || 'virtual-especiales-del-dia';
+    const specialCategoryName = specialCategory?.name || specialLabel || 'Especiales del Día';
 
     (rawProducts || []).forEach(product => {
-      // 1. Si el producto está inactivo u oculto en base de datos, NUNCA se muestra en el menú público
-      if (product.is_active === false) return;
+      // Check if this specific item is explicitly selected as today's daily special
+      const isScheduledSpecial = Boolean(activeSpecialId && product.id === activeSpecialId);
+      const isSecondarySpecial = Boolean(activeSecondaryIds.includes(product.id));
+      const isSpecialToday = isScheduledSpecial || isSecondarySpecial;
 
-      // 2. Si el producto está agotado en base de datos, NUNCA se muestra en el menú público
-      if (product.stock_status === 'out') return;
-
-      // 3. Location-level override
-      if (activeLocationId && activeLocationId !== 'all' && hasLocProductConfig) {
+      // Determine regular catalog visibility
+      let isVisibleInRegularCatalog = product.is_active !== false && product.stock_status !== 'out';
+      if (isVisibleInRegularCatalog && activeLocationId && activeLocationId !== 'all' && hasLocProductConfig) {
         const isActiveOverride = statusMap.get(product.id);
-        if (isActiveOverride === false) return;
+        if (isActiveOverride === false) isVisibleInRegularCatalog = false;
         const stockOverride = stockStatusMap.get(product.id);
-        if (stockOverride === 'out') return;
+        if (stockOverride === 'out') isVisibleInRegularCatalog = false;
       }
+
+      // If not visible in regular catalog AND not selected as today's special, skip completely
+      if (!isVisibleInRegularCatalog && !isSpecialToday) return;
 
       const catSlug = product.categories?.slug || 'otros';
       const cat = (allCategories || []).find(c => c.slug === catSlug || c.id === product.category_id);
@@ -104,11 +116,6 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
           basePrice = Number(locPrice) || 0;
         }
       }
-
-      // Check if this specific item is the active daily special
-      const isScheduledSpecial = Boolean(activeSpecialId && product.id === activeSpecialId);
-      const isSecondarySpecial = Boolean(activeSecondaryIds.includes(product.id));
-      const isSpecialToday = isScheduledSpecial || isSecondarySpecial;
 
       let finalPrice = basePrice;
       let originalPrice = null;
@@ -209,20 +216,24 @@ export function buildMenuProducts({ rawProducts = [], locationPrices = [], locat
       };
 
       if (product.is_addon !== true) {
-        if (!grouped[catSlug]) grouped[catSlug] = [];
-        grouped[catSlug].push(normalizedProduct);
+        if (isVisibleInRegularCatalog) {
+          if (!grouped[catSlug]) grouped[catSlug] = [];
+          grouped[catSlug].push(normalizedProduct);
+        }
 
         // Si este plato fue seleccionado como almuerzo especial y su categoría nativa no es la categoría de almuerzos,
-        // también lo presentamos en la categoría de almuerzos para conveniencia del comensal:
+        // también lo presentamos en la categoría destacada (física o virtual 'especiales-del-dia'):
         if (specialCategorySlug && catSlug !== specialCategorySlug && isSpecialToday) {
           if (!grouped[specialCategorySlug]) grouped[specialCategorySlug] = [];
           grouped[specialCategorySlug].push({
             ...normalizedProduct,
+            is_active: true,
+            stock_status: 'in',
             subcategory: isScheduledSpecial ? specialLabel : 'Más Opciones del Día',
-            is_bento_del_dia: true,
+            is_bento_del_dia: isScheduledSpecial,
             categorySlug: specialCategorySlug,
-            categoryId: specialCategory.id,
-            categoryName: specialCategory.name
+            categoryId: specialCategoryId,
+            categoryName: specialCategoryName
           });
         }
       }

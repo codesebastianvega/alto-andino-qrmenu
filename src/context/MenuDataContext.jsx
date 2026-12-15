@@ -431,7 +431,7 @@ export const MenuDataProvider = ({ children }) => {
       || brand?.id === 'a63da806-a62a-49b9-a833-07e0976785ad' 
       || brand?.slug === 'boku-bento';
 
-    return (allCategories || []).filter(cat => {
+    const mappedCategories = (allCategories || []).filter(cat => {
       // 1. Basic active status (desactivada manualmente por admin)
       if (cat.is_active === false) return false;
 
@@ -463,6 +463,40 @@ export const MenuDataProvider = ({ children }) => {
         is_schedule_restricted: scheduleInfo.isRestricted
       };
     });
+
+    // Categoría virtual automática #1 'Especiales del Día' (Spotlight 1+4):
+    // Aparece sola cuando el switch de Almuerzos & Menú del Día está encendido y no hay categoría Spotlight física.
+    const virtualItems = productsByCategory['especiales-del-dia'] || [];
+    const hasVirtualAlready = mappedCategories.some(c => c.slug === 'especiales-del-dia');
+    if (virtualItems.length > 0 && !hasVirtualAlready) {
+      const dailyConcept = (restaurantSettings?.brand_concepts || []).find(
+        c => c && (c.id === 'bento_del_dia_config' || c.id === 'daily_special_config')
+      );
+      const virtualName = dailyConcept?.label || 'Especiales del Día';
+      mappedCategories.unshift({
+        id: 'virtual-especiales-del-dia',
+        name: virtualName,
+        slug: 'especiales-del-dia',
+        icon: 'fluent-emoji:fire',
+        sort_order: 0,
+        is_active: true,
+        banner_title: virtualName,
+        banner_description: 'Platos destacados y promociones disponibles hoy · Revisa lo que incluye cada plato al seleccionarlo.',
+        accent_color: '#bc0e0e',
+        tint_class: 'bg-white',
+        visibility_config: {
+          section_type: 'spotlight-split',
+          show_banner: true,
+          banner_badge: 'Disponible Hoy'
+        },
+        schedule_info: { isAvailableNow: true, isRestricted: false, label: 'Disponible hoy' },
+        is_schedule_active: !isStorePausedForPublic,
+        schedule_label: isStorePausedForPublic ? '🔒 Cocina en Pausa' : 'Disponible hoy',
+        is_schedule_restricted: false
+      });
+    }
+
+    return mappedCategories;
   }, [allCategories, productsByCategory, activeLocationId, locationCategories, restaurantSettings, brand, isStorePausedForPublic]);
 
   // Trigger fetch when brand changes (resolved from URL slug or session)
