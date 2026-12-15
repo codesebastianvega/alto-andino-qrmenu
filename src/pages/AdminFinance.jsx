@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Wallet, TrendingUp, Users, ArrowDownRight, ArrowRightLeft, Plus, 
-  FileText, RefreshCw, Calendar
+  FileText, RefreshCw, Calendar, Landmark, BarChart3, SlidersHorizontal
 } from 'lucide-react';
 import { supabase } from '../config/supabase';
 import {
@@ -67,7 +67,8 @@ export default function AdminFinance() {
   const { locations, activeLocationId } = useLocation();
   const brandId = activeBrand?.id || localStorage.getItem('aa_active_brand_id');
 
-  const [activeTab, setActiveTab] = useState('income');
+  const [activePillar, setActivePillar] = useState('pockets'); // 'pockets' | 'operations' | 'receivables' | 'loans'
+  const [opsSubTab, setOpsSubTab] = useState('income'); // 'income' | 'expenses' | 'pnl' | 'ledger'
   const [receivableView, setReceivableView] = useState('active'); // 'active' | 'discarded'
   const [showOpeningModal, setShowOpeningModal] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
@@ -236,271 +237,432 @@ export default function AdminFinance() {
     }
   };
 
+  const totalPlatformsGross = useMemo(
+    () => platformPockets.reduce((s, p) => s + (Number(p.pendingGrossTotal) || 0), 0),
+    [platformPockets]
+  );
+  const totalPlatformsEstNet = useMemo(
+    () => platformPockets.reduce((s, p) => s + (Number(p.pendingNetTotal) || 0), 0),
+    [platformPockets]
+  );
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8 pb-24">
-      {/* ─── HEADER ───────────────────────────────────────────────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-gray-200/80 shadow-xs">
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-5 pb-20">
+      {/* ─── CABECERA UNIFICADA + SELECTOR DE PERÍODO + ACCIONES CLAVE ──────── */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider border border-emerald-300">
-              ALUNA Finanzas Pro
-            </span>
-            <span className="text-gray-400 text-xs font-semibold">• Control Patrimonial & Cartera</span>
-          </div>
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight">Centro de Finanzas & Contabilidad</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Control de liquidez, cuentas por cobrar, egresos y flujo de caja en tiempo real.</p>
+          <h1 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
+            Finanzas &amp; Contabilidad
+          </h1>
+          <p className="text-xs sm:text-sm text-stone-500 mt-0.5">
+            Patrimonio real, bolsillos, flujo del período ({dateRange.label}), cartera y préstamos.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Selector de Período compacto */}
+          <div className="inline-flex items-center p-1 rounded-xl bg-stone-200/70 border border-stone-200 text-xs font-black">
+            {[
+              { id: 'today', label: 'Hoy' },
+              { id: '7days', label: '7D' },
+              { id: '15days', label: '15D' },
+              { id: 'month', label: 'Mes' },
+              { id: 'custom', label: 'Rango' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPeriodFilter(tab.id)}
+                className={`px-2.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+                  periodFilter === tab.id
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <button
-            onClick={() => {
-              const cashAcc = accounts.find(a => a.type === 'cash');
-              setCashCountTargetAccount(cashAcc || null);
-              setShowCashCountModal(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md transition-all hover:scale-102 cursor-pointer"
-            title="Contar billetes y monedas de Colombia"
-          >
-            💵 Contar Efectivo
-          </button>
-          <button
-            onClick={() => setShowExpenseModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs transition-colors"
-          >
-            <Plus size={16} /> Registrar Gasto
-          </button>
-          <button
+            type="button"
             onClick={() => setShowTransferModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-xs transition-colors"
+            className="px-3 py-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-700 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <ArrowRightLeft size={16} /> Transferir
+            <ArrowRightLeft className="w-3.5 h-3.5 text-stone-500" />
+            <span>Transferir</span>
           </button>
+
           <button
-            onClick={() => setShowOpeningModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gray-100 hover:bg-gray-200 text-gray-800 font-bold text-xs border border-gray-200 transition-colors"
+            type="button"
+            onClick={() => setShowExpenseModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
           >
-            <Wallet size={16} /> Asiento de Apertura
+            <Plus className="w-3.5 h-3.5" />
+            <span>Registrar Gasto</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={refreshAll}
+            title="Refrescar datos financieros"
+            className="p-2 rounded-xl bg-white border border-stone-200 hover:bg-stone-50 text-stone-600 cursor-pointer transition-colors"
+          >
+            <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* ─── ONBOARDING / OPENING BALANCE BANNER ────────────────────────────── */}
+      {/* Rango personalizado si está activo */}
+      {periodFilter === 'custom' && (
+        <div className="flex flex-wrap items-center gap-2 bg-white px-4 py-2.5 rounded-2xl border border-stone-200 w-fit">
+          <Calendar className="w-4 h-4 text-stone-400" />
+          <span className="text-xs font-bold text-stone-600">Desde:</span>
+          <input
+            type="date"
+            value={customStartDate}
+            onChange={(e) => setCustomStartDate(e.target.value)}
+            className="px-2.5 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold text-stone-800"
+          />
+          <span className="text-xs font-bold text-stone-400">hasta</span>
+          <input
+            type="date"
+            value={customEndDate}
+            onChange={(e) => setCustomEndDate(e.target.value)}
+            className="px-2.5 py-1 rounded-lg bg-stone-50 border border-stone-200 text-xs font-bold text-stone-800"
+          />
+        </div>
+      )}
+
+      {/* Banner discreto si aún no se inicializó saldo */}
       {!metrics.isInitialized && (
-        <div className="p-6 rounded-3xl bg-gradient-to-r from-emerald-900 via-teal-900 to-gray-900 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg">
-          <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Wallet size={24} />
+        <div className="px-5 py-4 rounded-2xl bg-stone-900 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-400/20 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+              <Wallet className="w-4 h-4" />
             </div>
             <div>
-              <span className="text-[10px] font-black tracking-widest uppercase text-emerald-400">Paso Recomendado</span>
-              <h3 className="text-base font-black text-white">Inicia tu negocio sin partir de $0</h3>
-              <p className="text-xs text-emerald-200/80 mt-0.5 max-w-xl">
-                Carga el efectivo que ya tienes en tu gaveta, tus saldos en Nequi/Daviplata y los fiados que te deben clientes de días anteriores.
+              <p className="text-xs font-black text-white">Inicia tu contabilidad sin partir de $0</p>
+              <p className="text-[11px] text-white/70">
+                Carga tus saldos iniciales en Efectivo, Nequi, Daviplata y cartera previa.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setShowOpeningModal(true)}
-            className="px-5 py-3 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-gray-950 font-black text-xs shadow-md shrink-0 transition-transform hover:scale-102"
+            className="px-3.5 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-stone-950 font-black text-xs shrink-0 cursor-pointer"
           >
             Configurar Saldo Inicial
           </button>
         </div>
       )}
 
-      {/* ─── FILTRO TEMPORAL / RANGO DE FECHAS ────────────────────────────── */}
-      <div className="bg-white p-4 rounded-3xl border border-gray-200/80 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-gray-100 flex items-center justify-center text-gray-700">
-            <Calendar size={16} />
-          </div>
-          <div>
-            <span className="text-[11px] font-black uppercase tracking-wider text-gray-900 block leading-tight">Período de Análisis</span>
-            <span className="text-[10px] text-gray-400 font-semibold">{dateRange.label}</span>
-          </div>
-        </div>
+      {/* ─── NAVEGACIÓN DE 4 PILARES PRINCIPALES (SIN MURO APILADO) ──────────── */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-stone-200">
+        <button
+          type="button"
+          onClick={() => setActivePillar('pockets')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+            activePillar === 'pockets'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-100'
+          }`}
+        >
+          <Wallet className="w-4 h-4" />
+          <span>Caja &amp; Bolsillos</span>
+        </button>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-gray-100 p-1.5 rounded-2xl w-full sm:w-auto">
-          {[
-            { id: 'today', label: 'Hoy' },
-            { id: '7days', label: '7 Días' },
-            { id: '15days', label: '15 Días' },
-            { id: 'month', label: 'Este Mes' },
-            { id: 'custom', label: 'Personalizado' },
-          ].map(tab => (
+        <button
+          type="button"
+          onClick={() => setActivePillar('operations')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+            activePillar === 'operations'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-100'
+          }`}
+        >
+          <BarChart3 className="w-4 h-4" />
+          <span>Operación &amp; P&amp;L</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActivePillar('receivables')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+            activePillar === 'receivables'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-100'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Cartera por Cobrar</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+            activePillar === 'receivables' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+          }`}>
+            {activeReceivables.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActivePillar('loans')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black inline-flex items-center gap-2 whitespace-nowrap transition-all cursor-pointer ${
+            activePillar === 'loans'
+              ? 'bg-stone-900 text-white shadow-xs'
+              : 'text-stone-600 hover:bg-stone-100'
+          }`}
+        >
+          <Landmark className="w-4 h-4" />
+          <span>Préstamos &amp; Aportes</span>
+          {Number(debtSummary?.activeLoansCount || 0) > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+              activePillar === 'loans' ? 'bg-white/20 text-white' : 'bg-stone-200 text-stone-700'
+            }`}>
+              {debtSummary.activeLoansCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {financingLoading && activePillar !== 'loans' && (
+        <p role="status" className="text-xs text-stone-500">Actualizando préstamos y saldos de bolsillos…</p>
+      )}
+      {financingError && activePillar !== 'loans' && (
+        <div role="alert" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+          No se pudieron actualizar los préstamos. Los saldos pueden estar incompletos.{' '}
+          <button type="button" onClick={refreshLoans} className="font-bold underline cursor-pointer">Reintentar</button>
+        </div>
+      )}
+
+      {/* ─── PILAR 1: CAJA & BOLSILLOS (Patrimonio vs Flujo + Bolsillos) ──────── */}
+      {activePillar === 'pockets' && (
+        <div className="space-y-6">
+          {/* Bloque A: Patrimonio / Saldos Acumulados Hoy vs Flujo del Período */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Patrimonio Acumulado (7 cols) */}
+            <div className="lg:col-span-7 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                  Patrimonio y Saldos Acumulados (Hoy)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowOpeningModal(true)}
+                  className="text-[11px] font-bold text-stone-500 hover:text-stone-900 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-3 h-3" />
+                  Asiento de Apertura
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3">
+                  <span className="text-[9px] font-black uppercase text-emerald-800 block">Dinero Líquido</span>
+                  <span className="text-lg font-black text-emerald-700 tabular-nums block mt-0.5">
+                    $ {metrics.cashOnHand.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-emerald-900/70">{accounts.length} bolsillo(s)</span>
+                </div>
+
+                <div className="rounded-2xl bg-orange-50/60 border border-orange-200/80 p-3">
+                  <span className="text-[9px] font-black uppercase text-orange-800 block">En Tránsito Apps</span>
+                  <span className="text-lg font-black text-orange-700 tabular-nums block mt-0.5">
+                    $ {totalPlatformsGross.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-orange-900/70">
+                    ~${totalPlatformsEstNet.toLocaleString('es-CO')} est.
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setActivePillar('receivables')}
+                  className="text-left rounded-2xl bg-amber-50/60 border border-amber-200/80 p-3 hover:border-amber-400 transition-colors cursor-pointer"
+                >
+                  <span className="text-[9px] font-black uppercase text-amber-800 block">Cartera Fiado</span>
+                  <span className="text-lg font-black text-amber-700 tabular-nums block mt-0.5">
+                    $ {metrics.totalReceivables.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-amber-900/70">{metrics.receivablesCount} cuenta(s)</span>
+                </button>
+
+                <div className="rounded-2xl overflow-hidden">
+                  <FinanceDebtKpi
+                    summary={debtSummary}
+                    loading={financingLoading}
+                    error={financingError}
+                    onRefresh={refreshLoans}
+                    onViewLoans={() => setActivePillar('loans')}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Flujo del Período (5 cols) */}
+            <div className="lg:col-span-5 rounded-3xl bg-white border border-stone-200/90 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                  Flujo del Período · {dateRange.label}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setActivePillar('operations'); setOpsSubTab('pnl'); }}
+                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                >
+                  Ver P&amp;L →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl bg-stone-50 border border-stone-200/80 p-3">
+                  <span className="text-[9px] font-black uppercase text-stone-500 block">Cobrados</span>
+                  <span className="text-base font-black text-stone-900 tabular-nums block mt-0.5">
+                    $ {periodFilteredData.collectedSales.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-stone-400">Ventas pagadas</span>
+                </div>
+
+                <div className="rounded-2xl bg-rose-50/50 border border-rose-200/70 p-3">
+                  <span className="text-[9px] font-black uppercase text-rose-700 block">Gastos</span>
+                  <span className="text-base font-black text-rose-700 tabular-nums block mt-0.5">
+                    $ {periodFilteredData.totalExpenses.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-rose-700/70">{periodFilteredData.filteredExpenses.length} egresos</span>
+                </div>
+
+                <div className={`rounded-2xl border p-3 ${
+                  periodFilteredData.netProfit >= 0
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : 'bg-rose-50 border-rose-200'
+                }`}>
+                  <span className="text-[9px] font-black uppercase text-stone-600 block">Resultado</span>
+                  <span className={`text-base font-black tabular-nums block mt-0.5 ${
+                    periodFilteredData.netProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                  }`}>
+                    $ {periodFilteredData.netProfit.toLocaleString('es-CO')}
+                  </span>
+                  <span className="text-[10px] text-stone-500">Flujo neto</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bolsillos Líquidos + Bolsillos en Tránsito de Plataformas */}
+          <FinancePocketsGrid
+            accounts={accounts}
+            cashOnHand={metrics.cashOnHand}
+            platformPockets={platformPockets}
+            onOpenPlatforms={() => {
+              window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { pageId: 'platforms', tab: 'batches' } }));
+            }}
+            onNewPocket={() => { setAccountToEdit(null); setShowAccountModal(true); }}
+            onEditPocket={(acc) => { setAccountToEdit(acc); setShowAccountModal(true); }}
+            onDeletePocket={(id) => {
+              if (financingError || financingLoading) { toast.error('Espera a que se carguen los préstamos antes de eliminar un bolsillo.'); return; }
+              if (loans.some(l => l.account_id === id || l.payments.some(p => p.account_id === id))) {
+                toast.error('Este bolsillo tiene préstamos o abonos registrados. Conserva el bolsillo para mantener su historial.'); return;
+              }
+              deleteAccount(id);
+            }}
+            onCountCash={(acc) => {
+              const cashAcc = acc && acc.type === 'cash'
+                ? acc
+                : (accounts.find(a => a.type === 'cash') || accounts[0]);
+              setCashCountTargetAccount(cashAcc || null);
+              setShowCashCountModal(true);
+            }}
+          />
+        </div>
+      )}
+
+      {/* ─── PILAR 2: OPERACIÓN & RESULTADOS (Sub-pestañas limpias) ──────────── */}
+      {activePillar === 'operations' && (
+        <div className="space-y-4">
+          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-stone-100 border border-stone-200">
             <button
-              key={tab.id}
-              onClick={() => setPeriodFilter(tab.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all ${
-                periodFilter === tab.id
-                  ? 'bg-white text-gray-950 shadow-xs'
-                  : 'text-gray-500 hover:text-gray-900'
+              type="button"
+              onClick={() => setOpsSubTab('income')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                opsSubTab === 'income' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
-              {tab.label}
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Ingresos y Ventas</span>
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              onClick={() => setOpsSubTab('expenses')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                opsSubTab === 'expenses' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <ArrowDownRight className="w-3.5 h-3.5 text-rose-600" />
+              <span>Gastos &amp; Egresos ({periodFilteredData.filteredExpenses.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpsSubTab('pnl')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                opsSubTab === 'pnl' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-teal-600" />
+              <span>Estado de Resultados (P&amp;L)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpsSubTab('ledger')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                opsSubTab === 'ledger' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 text-stone-500" />
+              <span>Libro Mayor ({periodFilteredData.filteredLedger.length})</span>
+            </button>
+          </div>
 
-        {periodFilter === 'custom' && (
-          <div className="flex items-center gap-2 w-full sm:w-auto bg-gray-50 p-1.5 rounded-2xl border border-gray-200">
-            <input
-              type="date"
-              value={customStartDate}
-              onChange={(e) => setCustomStartDate(e.target.value)}
-              className="px-2.5 py-1 rounded-xl bg-white border border-gray-200 text-xs font-bold text-gray-800 focus:outline-hidden"
+          {opsSubTab === 'income' && (
+            <FinanceIncomeTab
+              orders={periodFilteredData.validOrders.filter(o => !discardedOrderIds.has(o.id))}
+              periodLabel={dateRange.label}
             />
-            <span className="text-gray-400 text-xs font-bold">a</span>
-            <input
-              type="date"
-              value={customEndDate}
-              onChange={(e) => setCustomEndDate(e.target.value)}
-              className="px-2.5 py-1 rounded-xl bg-white border border-gray-200 text-xs font-bold text-gray-800 focus:outline-hidden"
+          )}
+
+          {opsSubTab === 'expenses' && (
+            <FinanceExpensesTab
+              expenses={periodFilteredData.filteredExpenses || expenses}
+              onOpenExpenseModal={() => setShowExpenseModal(true)}
+              onEditExpense={expense => {
+                if (expense.source === 'financing') { toast.error('Este movimiento pertenece al historial de préstamos y abonos. Consúltalo en Préstamos & Aportes.'); return; }
+                setSelectedEditExpense(expense);
+              }}
+              periodLabel={dateRange.label}
             />
-          </div>
-        )}
-      </div>
+          )}
 
-      {/* ─── ROW 1: KPIS EJECUTIVOS ─────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-        <FinanceDebtKpi summary={debtSummary} loading={financingLoading} error={financingError} onRefresh={refreshLoans} onViewLoans={() => setActiveTab('loans')} />
-        <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Dinero Líquido (Bolsillos)</span>
-            <div className="text-2xl font-black text-emerald-600 mt-1">
-              $ {metrics.cashOnHand.toLocaleString('es-CO')}
-            </div>
-            <span className="text-[10px] text-gray-400 font-semibold">{accounts.length} cuentas activas</span>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
-            <Wallet size={24} />
-          </div>
+          {opsSubTab === 'pnl' && (
+            <FinanceProfitLossTab
+              metrics={{
+                ...metrics,
+                grossSalesMonth: periodFilteredData.grossSales,
+                collectedSalesMonth: periodFilteredData.collectedSales,
+                totalExpensesMonth: periodFilteredData.totalExpenses,
+                interestExpensesMonth: periodFilteredData.interestExpenses,
+                netProfitMonth: periodFilteredData.netProfit
+              }}
+              periodLabel={dateRange.label}
+            />
+          )}
+
+          {opsSubTab === 'ledger' && (
+            <FinanceLedgerTab ledger={periodFilteredData.filteredLedger} />
+          )}
         </div>
+      )}
 
-        <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Cuentas por Cobrar (Fiados)</span>
-            <div className="text-2xl font-black text-amber-600 mt-1">
-              $ {metrics.totalReceivables.toLocaleString('es-CO')}
-            </div>
-            <span className="text-[10px] text-gray-400 font-semibold">{metrics.receivablesCount} pendientes en la calle</span>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center">
-            <Users size={24} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Gastos Registrados (Mes)</span>
-            <div className="text-2xl font-black text-rose-600 mt-1">
-              $ {metrics.totalExpensesMonth.toLocaleString('es-CO')}
-            </div>
-            <span className="text-[10px] text-gray-400 font-semibold">{expenses.length} egresos asentados</span>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-100 text-rose-600 flex items-center justify-center">
-            <ArrowDownRight size={24} />
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-3xl border border-gray-200/80 shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-gray-500 uppercase tracking-wider block">Resultado de Cobros y Gastos (Mes)</span>
-            <div className={`text-2xl font-black mt-1 ${metrics.netProfitMonth >= 0 ? 'text-teal-600' : 'text-rose-600'}`}>
-              $ {metrics.netProfitMonth.toLocaleString('es-CO')}
-            </div>
-            <span className="text-[10px] text-gray-400 font-semibold">Recaudos (-) Gastos</span>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-100 text-teal-600 flex items-center justify-center">
-            <TrendingUp size={24} />
-          </div>
-        </div>
-      </div>
-
-      {/* ─── ROW 2: BOLSILLOS & CUENTAS EN TIEMPO REAL ──────────────────────── */}
-      <FinancePocketsGrid
-        accounts={accounts}
-        cashOnHand={metrics.cashOnHand}
-        platformPockets={platformPockets}
-        onOpenPlatforms={() => {
-          window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { pageId: 'platforms', tab: 'batches' } }));
-        }}
-        onNewPocket={() => { setAccountToEdit(null); setShowAccountModal(true); }}
-        onEditPocket={(acc) => { setAccountToEdit(acc); setShowAccountModal(true); }}
-        onDeletePocket={(id) => {
-          if (financingError || financingLoading) { toast.error('Espera a que se carguen los préstamos antes de eliminar un bolsillo.'); return; }
-          if (loans.some(l => l.account_id === id || l.payments.some(p => p.account_id === id))) {
-            toast.error('Este bolsillo tiene préstamos o abonos registrados. Conserva el bolsillo para mantener su historial.'); return;
-          }
-          deleteAccount(id);
-        }}
-        onCountCash={(acc) => {
-          const cashAcc = acc && acc.type === 'cash' 
-            ? acc 
-            : (accounts.find(a => a.type === 'cash') || accounts[0]);
-          setCashCountTargetAccount(cashAcc || null);
-          setShowCashCountModal(true);
-        }}
-      />
-
-      {/* ─── TABS DE NAVEGACIÓN SECUNDARIA ─────────────────────────────────── */}
-      <div className="border-b border-gray-200 flex items-center gap-2 overflow-x-auto pb-1">
-        <button type="button" onClick={() => setActiveTab('loans')} className={`whitespace-nowrap rounded-2xl px-4 py-2.5 text-xs font-black ${activeTab === 'loans' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>Préstamos y aportes</button>
-        <button onClick={() => setActiveTab('income')} className={`px-4 py-2.5 rounded-2xl text-xs font-black flex items-center gap-2 whitespace-nowrap ${activeTab === 'income' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'}`}><TrendingUp size={15} /> Ingresos y ventas</button>
-        <button
-          onClick={() => setActiveTab('receivables')}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
-            activeTab === 'receivables'
-              ? 'bg-gray-900 text-white shadow-xs'
-              : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
-          <Users size={15} /> Cuentas por Cobrar (Cartera)
-          <span className="px-2 py-0.2 rounded-full bg-white/20 text-[10px]">{activeReceivables.length}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('expenses')}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
-            activeTab === 'expenses'
-              ? 'bg-gray-900 text-white shadow-xs'
-              : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
-          <ArrowDownRight size={15} /> Gastos & Egresos
-          <span className="px-2 py-0.2 rounded-full bg-white/20 text-[10px]">{expenses.length}</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('pnl')}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
-            activeTab === 'pnl'
-              ? 'bg-gray-900 text-white shadow-xs'
-              : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
-          <TrendingUp size={15} /> Estado de Resultados (P&L)
-        </button>
-
-        <button
-          onClick={() => setActiveTab('ledger')}
-          className={`px-4 py-2.5 rounded-2xl text-xs font-black transition-all flex items-center gap-2 ${
-            activeTab === 'ledger'
-              ? 'bg-gray-900 text-white shadow-xs'
-              : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
-          <FileText size={15} /> Libro Mayor (Auditoría)
-          <span className="px-2 py-0.2 rounded-full bg-white/20 text-[10px]">{ledger.length}</span>
-        </button>
-      </div>
-
-      {/* ─── CONTENIDO DE TABS ────────────────────────────────────────────── */}
-      {financingLoading && activeTab !== 'loans' && <p role="status" className="text-sm text-gray-500">Actualizando préstamos y saldos de bolsillos…</p>}
-      {financingError && activeTab !== 'loans' && <div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">No se pudieron actualizar los préstamos. Los saldos de bolsillos y gastos pueden estar incompletos. <button type="button" onClick={refreshLoans} className="font-bold underline">Reintentar</button></div>}
-      {activeTab === 'loans' && <FinanceLoansTab loans={loans} accounts={accounts} locations={locations || []} activeLocationId={activeLocationId} loading={financingLoading} error={financingError} onRefresh={refreshLoans} onRecord={recordLoan} onRepay={repayLoan} />}
-      {activeTab === 'income' && <FinanceIncomeTab orders={periodFilteredData.validOrders.filter(o => !discardedOrderIds.has(o.id))} periodLabel={dateRange.label} />}
-      {activeTab === 'receivables' && (
+      {/* ─── PILAR 3: CARTERA POR COBRAR ─────────────────────────────────────── */}
+      {activePillar === 'receivables' && (
         <FinanceReceivablesTab
           receivableView={receivableView}
           setReceivableView={setReceivableView}
@@ -514,34 +676,19 @@ export default function AdminFinance() {
         />
       )}
 
-      {activeTab === 'expenses' && (
-        <FinanceExpensesTab
-          expenses={periodFilteredData.filteredExpenses || expenses}
-          onOpenExpenseModal={() => setShowExpenseModal(true)}
-          onEditExpense={expense => {
-            if (expense.source === 'financing') { toast.error('Este movimiento pertenece al historial de préstamos y abonos. Consúltalo en Préstamos y aportes.'); return; }
-            setSelectedEditExpense(expense);
-          }}
-          periodLabel={dateRange.label}
+      {/* ─── PILAR 4: PRÉSTAMOS & APORTES ────────────────────────────────────── */}
+      {activePillar === 'loans' && (
+        <FinanceLoansTab
+          loans={loans}
+          accounts={accounts}
+          locations={locations || []}
+          activeLocationId={activeLocationId}
+          loading={financingLoading}
+          error={financingError}
+          onRefresh={refreshLoans}
+          onRecord={recordLoan}
+          onRepay={repayLoan}
         />
-      )}
-
-      {activeTab === 'pnl' && (
-        <FinanceProfitLossTab
-          metrics={{
-            ...metrics,
-            grossSalesMonth: periodFilteredData.grossSales,
-            collectedSalesMonth: periodFilteredData.collectedSales,
-            totalExpensesMonth: periodFilteredData.totalExpenses,
-            interestExpensesMonth: periodFilteredData.interestExpenses,
-            netProfitMonth: periodFilteredData.netProfit
-          }}
-          periodLabel={dateRange.label}
-        />
-      )}
-
-      {activeTab === 'ledger' && (
-        <FinanceLedgerTab ledger={periodFilteredData.filteredLedger} />
       )}
 
       {/* ─── MODALES ────────────────────────────────────────────────────────── */}
