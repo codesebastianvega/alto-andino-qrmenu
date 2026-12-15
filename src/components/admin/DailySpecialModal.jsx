@@ -30,9 +30,10 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
   // Daily Special Concept State
   const [config, setConfig] = useState({
     enabled: true,
-    label: 'El Bento del Día',
-    promo_price: 19000,
-    standard_price: 28000,
+    weekly_schedule_enabled: false,
+    label: 'Especiales del Día',
+    promo_price: 15000,
+    standard_price: 22000,
     manual_override_product_id: null,
     secondary_product_ids: [],
     custom_prices: {},
@@ -75,7 +76,9 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
           .order('name');
         
         if (pErr) throw pErr;
-        if (isMounted) setProducts(prods || []);
+        // Excluir platos eliminados/archivados (sin categoría e inactivos)
+        const visibleProds = (prods || []).filter(item => item.category_id !== null || item.is_active !== false);
+        if (isMounted) setProducts(visibleProds);
 
         // 2. Fetch restaurant_settings brand_concepts safely
         const { data: rsRows, error: rsErr } = await supabase
@@ -98,7 +101,8 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
           setConfig(prev => ({
             ...prev,
             enabled: existingConcept.enabled !== false,
-            label: existingConcept.label || (activeBrand.slug === 'boku-bento' ? 'El Bento del Día' : 'Plato del Día'),
+            weekly_schedule_enabled: existingConcept.weekly_schedule_enabled === true,
+            label: existingConcept.label || (activeBrand.slug === 'boku-bento' ? 'Especiales del Día' : 'Plato del Día'),
             promo_price: existingConcept.promo_price ?? 19000,
             standard_price: existingConcept.standard_price ?? 28000,
             manual_override_product_id: existingConcept.manual_override_product_id || null,
@@ -134,9 +138,9 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
 
   // Current primary special product
   const primaryProduct = useMemo(() => {
-    const targetId = config.manual_override_product_id || config.schedule?.[todayDayNum];
+    const targetId = config.manual_override_product_id || (config.weekly_schedule_enabled ? config.schedule?.[todayDayNum] : null);
     return targetId ? productMap.get(targetId) : null;
-  }, [config.manual_override_product_id, config.schedule, todayDayNum, productMap]);
+  }, [config.manual_override_product_id, config.weekly_schedule_enabled, config.schedule, todayDayNum, productMap]);
 
   // Current secondary special products
   const secondaryProducts = useMemo(() => {
@@ -246,8 +250,9 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
 
       const bentoConceptToSave = {
         id: 'bento_del_dia_config',
-        label: config.label?.trim() || (activeBrand?.slug === 'boku-bento' ? 'El Bento del Día' : 'Plato del Día'),
+        label: config.label?.trim() || 'Especiales del Día',
         enabled: Boolean(config.enabled),
+        weekly_schedule_enabled: Boolean(config.weekly_schedule_enabled),
         promo_price: Number(config.promo_price) || 19000,
         standard_price: Number(config.standard_price) || 28000,
         manual_override_product_id: config.manual_override_product_id || null,
@@ -860,58 +865,87 @@ export default function DailySpecialModal({ isOpen, onClose, onSaved }) {
                       </button>
                     </div>
                     <p className="text-[10px] text-neutral-500">
-                      Ejemplo: Si seleccionas <strong>Pasta Alfredo</strong>, aparecerá en el almuerzo a {formatCOP(config.promo_price)} con sopa y jugo, y a la vez seguirá disponible en su categoría Pastas al precio normal.
+                      Ejemplo: Si seleccionas un Bowl o Arroz, aparecerá en <strong>Especiales del Día</strong> al precio promo de hoy y seguirá disponible a su precio normal en su categoría.
                     </p>
                   </div>
                 </div>
 
               </div>
 
-              {/* Combo Summary Footer Banner */}
-              <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-white text-amber-700 flex items-center justify-center font-black shadow-xs shrink-0">
-                    💰
-                  </div>
-                  <div>
-                    <h5 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
-                      Resumen del Combo de Almuerzo
-                    </h5>
-                    <p className="text-xs text-amber-900 mt-0.5">
-                      Precio de Almuerzo: <strong>{formatCOP(config.promo_price)}</strong> (Antes: {formatCOP(config.standard_price)}) • {savingsAmount > 0 ? `Ahorras ${formatCOP(savingsAmount)}` : 'Precio Neto'}
-                    </p>
-                  </div>
-                </div>
+              {/* Combo Summary Footer Banner (sincronizado con el plato estrella real) */}
+              {(() => {
+                const starRegular = Number(primaryProduct?.price) || Number(config.standard_price) || 0;
+                const starCustom = primaryProduct ? (config.custom_prices?.[primaryProduct.id] || {}) : {};
+                const starPromo = primaryProduct
+                  ? (Number(starCustom.promo_price) || Number(config.promo_price) || starRegular)
+                  : (Number(config.promo_price) || 0);
+                const starStrike = primaryProduct
+                  ? Math.max(Number(starCustom.standard_price) || 0, starRegular)
+                  : (Number(config.standard_price) || 0);
+                const starSavings = Math.max(0, starStrike - starPromo);
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('combo')}
-                  className="text-xs font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer shrink-0"
-                >
-                  Modificar precios y acompañamientos ➔
-                </button>
-              </div>
+                return (
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-white text-amber-700 flex items-center justify-center font-black shadow-xs shrink-0">
+                        💰
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                          Resumen de Hoy {primaryProduct ? `· ${primaryProduct.name}` : ''}
+                        </h5>
+                        <p className="text-xs text-amber-900 mt-0.5">
+                          Precio Promo: <strong>{formatCOP(starPromo)}</strong>
+                          {starStrike > starPromo && (
+                            <> (Antes: {formatCOP(starStrike)}) • Ahorras {formatCOP(starSavings)}</>
+                          )}
+                          {secondaryProducts.length > 0 && ` • +${secondaryProducts.length} opción(es) adicional(es)`}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('combo')}
+                      className="text-xs font-bold text-amber-800 hover:text-amber-950 underline cursor-pointer shrink-0"
+                    >
+                      Modificar precios y acompañamientos ➔
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           ) : activeTab === 'weekly' ? (
             /* ═══════════════════════════════════════
                TAB 2: PROGRAMACIÓN SEMANAL AUTOMÁTICA
                ═══════════════════════════════════════ */
             <div className="space-y-5">
-              <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 flex items-start gap-3">
-                <Calendar className="text-amber-600 shrink-0 mt-0.5" size={20} />
-                <div className="text-xs text-neutral-600">
-                  <p className="font-bold text-neutral-900 mb-0.5">
-                    ¿Cómo funciona la rotación automática?
-                  </p>
-                  <p>
-                    A la medianoche, el menú digital cambia automáticamente el plato estrella según este calendario.
-                    Si dejas un día en "(Sin promoción)", no se mostrará plato del día ese día a menos que actives uno manual.
-                    <strong> Puedes seleccionar platos aunque estén inactivos o pausados en el catálogo general.</strong>
-                  </p>
+              <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <Calendar className="text-amber-600 shrink-0 mt-0.5" size={20} />
+                  <div className="text-xs text-neutral-600">
+                    <p className="font-bold text-neutral-900 mb-0.5">
+                      Rotación Semanal Automática ({config.weekly_schedule_enabled ? 'Activa' : 'Desactivada'})
+                    </p>
+                    <p>
+                      {config.weekly_schedule_enabled
+                        ? 'Activa: si no eliges un plato manual en "Almuerzo de Hoy", a medianoche se proyectará el plato asignado a cada día (incluso si está pausado en su categoría regular).'
+                        : 'Desactivada: solo se mostrarán los platos que elijas manualmente en "Almuerzo de Hoy". Este calendario no interfiere con tu carta.'}
+                    </p>
+                  </div>
                 </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0 self-end sm:self-center">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.weekly_schedule_enabled)}
+                    onChange={e => setConfig(prev => ({ ...prev, weekly_schedule_enabled: e.target.checked }))}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-600" />
+                </label>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 transition-opacity ${config.weekly_schedule_enabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>
                 {DAYS_OF_WEEK.map(day => {
                   const isToday = day.dayNum === todayDayNum;
                   const currentSelectedId = config.schedule?.[day.dayNum] || '';

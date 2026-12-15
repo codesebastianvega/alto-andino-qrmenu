@@ -101,6 +101,28 @@ export default async function handler(req, res) {
       return res.status(200).json({ success: true, log });
     }
 
+    if (req.query?.action === 'sync-recipe-suggested-prices') {
+      const { data: linkedProds, error } = await supabase
+        .from('products')
+        .select('id, name, price, recipe_id')
+        .eq('brand_id', brandId)
+        .not('recipe_id', 'is', null)
+        .not('category_id', 'is', null);
+      if (error) throw error;
+
+      let synced = 0;
+      for (const p of linkedProds || []) {
+        if (Number(p.price) > 0) {
+          const { error: uErr } = await supabase
+            .from('recipes')
+            .update({ suggested_price: Number(p.price) })
+            .eq('id', p.recipe_id);
+          if (!uErr) synced++;
+        }
+      }
+      return res.status(200).json({ success: true, synced });
+    }
+
     if (req.query?.action === 'apply-pricing-and-modifiers') {
       const sharedProteinId = '8f582795-7202-4232-8efc-cc8ac425f982';
       const nikkeiProteinId = 'b0000b38-0000-4000-a000-000000000001';
@@ -293,18 +315,24 @@ export default async function handler(req, res) {
       );
       const portionCost = yieldPortions > 0 ? Math.round(totalCost / yieldPortions) : totalCost;
 
-      // 3. Upsert recipe
+      // 3. Upsert recipe (also sync suggested_price if available)
+      let recipeSuggestedPrice = newPrice !== undefined && newPrice !== null ? Number(newPrice) : null;
+      if (recipeSuggestedPrice === null && productId) {
+        const { data: prodForSuggested } = await supabase.from('products').select('price').eq('id', productId).single();
+        if (prodForSuggested?.price) recipeSuggestedPrice = Number(prodForSuggested.price);
+      }
+
       let savedRecipeId = recipeId;
       if (savedRecipeId) {
         const { error } = await supabase
           .from('recipes')
-          .update({ name, total_cost: totalCost })
+          .update({ name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { suggested_price: recipeSuggestedPrice } : {}) })
           .eq('id', savedRecipeId);
         if (error) throw error;
       } else {
         const { data: insRec, error } = await supabase
           .from('recipes')
-          .insert({ brand_id: brandId, name, total_cost: totalCost })
+          .insert({ brand_id: brandId, name, total_cost: totalCost, ...(recipeSuggestedPrice !== null ? { suggested_price: recipeSuggestedPrice } : {}) })
           .select('id')
           .single();
         if (error) throw error;
