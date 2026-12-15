@@ -39,6 +39,7 @@ const AdminKitchenBarHub = lazy(() => import('../../pages/AdminKitchenBarHub'));
 const AdminDashboard = lazy(() => import('../../pages/AdminDashboard'));
 const AdminAnalytics = lazy(() => import('../../pages/AdminAnalytics'));
 const AdminFinance = lazy(() => import('../../pages/AdminFinance'));
+const AdminCRM = lazy(() => import('../../pages/AdminCRM'));
 const AdminVIPPlans = lazy(() => import('../../pages/AdminVIPPlans'));
 const AdminPlatforms = lazy(() => import('../../pages/AdminPlatforms'));
 const AdminPromotions = lazy(() => import('../../pages/AdminPromotions'));
@@ -437,6 +438,7 @@ export default function AdminLayout() {
             {currentPage === 'dashboard' && <AdminDashboard />}
             {currentPage === 'analytics' && <AdminAnalytics />}
             {currentPage === 'finance' && <AdminFinance />}
+            {currentPage === 'crm' && <AdminCRM />}
             {currentPage === 'vip_plans' && <AdminVIPPlans />}
             {currentPage === 'platforms' && <AdminPlatforms />}
             {currentPage === 'promotions' && <AdminPromotions />}

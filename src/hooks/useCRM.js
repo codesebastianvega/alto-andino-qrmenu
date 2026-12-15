@@ -105,6 +105,150 @@ export function useCRM() {
     }
   });
 
+  const [crmProfiles, setCrmProfiles] = useState(() => {
+    if (!brandId) return {};
+    try {
+      const fromBrand = activeBrand?.config?.crm_profiles;
+      if (fromBrand && typeof fromBrand === 'object') return fromBrand;
+      return JSON.parse(localStorage.getItem(`aa_crm_profiles_${brandId}`) || '{}');
+    } catch (e) {
+      return {};
+    }
+  });
+
+  const persistCrmProfiles = useCallback((nextProfiles) => {
+    if (!brandId) return;
+    try {
+      localStorage.setItem(`aa_crm_profiles_${brandId}`, JSON.stringify(nextProfiles));
+    } catch {}
+    supabase
+      .from('brands')
+      .select('config')
+      .eq('id', brandId)
+      .single()
+      .then(({ data }) => {
+        const currentConfig = data?.config || {};
+        supabase
+          .from('brands')
+          .update({
+            config: {
+              ...currentConfig,
+              crm_profiles: nextProfiles
+            }
+          })
+          .eq('id', brandId)
+          .then(() => {});
+      })
+      .catch(err => console.warn('Sync crm_profiles error:', err));
+  }, [brandId]);
+
+  const updateCustomerProfile = useCallback(async (customerKey, patch = {}, customerId = null) => {
+    if (!customerKey) return;
+    setCrmProfiles(prev => {
+      const existing = prev[customerKey] || {};
+      const next = {
+        ...prev,
+        [customerKey]: {
+          ...existing,
+          ...patch,
+          updatedAt: new Date().toISOString()
+        }
+      };
+      persistCrmProfiles(next);
+      return next;
+    });
+
+    if (customerId && brandId) {
+      const dbPatch = {};
+      if (patch.notes !== undefined) dbPatch.notes = patch.notes;
+      if (Array.isArray(patch.tags)) dbPatch.tags = patch.tags;
+      if (patch.name !== undefined && patch.name.trim()) dbPatch.name = patch.name.trim();
+      if (Object.keys(dbPatch).length > 0) {
+        supabase
+          .from('customers')
+          .update(dbPatch)
+          .eq('id', customerId)
+          .eq('brand_id', brandId)
+          .then(() => {});
+      }
+    }
+  }, [brandId, persistCrmProfiles]);
+
+  const logCustomerContact = useCallback((customerKey, contactType = 'general') => {
+    if (!customerKey) return;
+    setCrmProfiles(prev => {
+      const existing = prev[customerKey] || {};
+      const next = {
+        ...prev,
+        [customerKey]: {
+          ...existing,
+          lastContactedAt: new Date().toISOString(),
+          lastContactType: contactType
+        }
+      };
+      persistCrmProfiles(next);
+      return next;
+    });
+  }, [persistCrmProfiles]);
+
+  const createCustomer = useCallback(async ({
+    name,
+    phone = '',
+    email = '',
+    address = '',
+    preferences = '',
+    birthday = '',
+    tags = [],
+    notes = ''
+  }) => {
+    if (!brandId || !String(name || '').trim()) {
+      return { success: false, error: 'El nombre del cliente es obligatorio.' };
+    }
+    try {
+      const cleanName = String(name).trim();
+      const cleanPhone = normalizePhone(phone) || String(phone || '').trim();
+
+      const { data: inserted, error } = await supabase
+        .from('customers')
+        .insert({
+          brand_id: brandId,
+          name: cleanName,
+          phone: cleanPhone || null,
+          email: String(email || '').trim() || null,
+          notes: String(notes || '').trim() || null,
+          tags: Array.isArray(tags) ? tags : []
+        })
+        .select('id, name, phone')
+        .single();
+
+      if (error) throw error;
+
+      const profileKey = cleanPhone && cleanPhone.length >= 7 ? cleanPhone : `cust_${inserted.id}`;
+      setCrmProfiles(prev => {
+        const next = {
+          ...prev,
+          [profileKey]: {
+            ...(prev[profileKey] || {}),
+            address: String(address || '').trim(),
+            preferences: String(preferences || '').trim(),
+            birthday: String(birthday || '').trim(),
+            tags: Array.isArray(tags) ? tags : [],
+            notes: String(notes || '').trim(),
+            updatedAt: new Date().toISOString()
+          }
+        };
+        persistCrmProfiles(next);
+        return next;
+      });
+
+      await fetchData();
+      return { success: true, customer: inserted };
+    } catch (err) {
+      console.error('[useCRM] createCustomer error:', err);
+      return { success: false, error: err.message || 'No se pudo crear el cliente.' };
+    }
+  }, [brandId, persistCrmProfiles, fetchData]);
+
   const updateCustomerStage = useCallback((customerKey, newStage) => {
     setStageOverrides(prev => {
       const next = { ...prev, [customerKey]: newStage };
@@ -609,10 +753,96 @@ export function useCRM() {
         }
       }
       customer.isArchived = archivedKeys.includes(customer.key);
+
+      // ─── MEMORIA VIVA (crm_profiles) + RITMO REAL DE COMPRA + DEUDA FIADA ───
+      const phoneKey = normalizePhone(customer.phone);
+      const profile =
+        crmProfiles[customer.key] ||
+        (phoneKey ? crmProfiles[phoneKey] : null) ||
+        (customer.customerId ? crmProfiles[`cust_${customer.customerId}`] : null) ||
+        {};
+
+      customer.crmProfile = profile;
+      customer.tags = Array.isArray(profile.tags) && profile.tags.length > 0
+        ? profile.tags
+        : (Array.isArray(customer.tags) ? customer.tags : []);
+      customer.preferences = profile.preferences || '';
+      customer.birthday = profile.birthday || '';
+      customer.crmNotes = profile.notes ?? customer.notes ?? '';
+      if (!customer.address && profile.address) {
+        customer.address = profile.address;
+      }
+
+      // Último contacto WhatsApp
+      customer.lastContactedAt = profile.lastContactedAt || null;
+      customer.lastContactType = profile.lastContactType || null;
+      customer.daysSinceLastContact = profile.lastContactedAt
+        ? Math.max(0, Math.floor((Date.now() - new Date(profile.lastContactedAt).getTime()) / (1000 * 60 * 60 * 24)))
+        : null;
+
+      // Cumpleaños próximo (MM-DD o YYYY-MM-DD)
+      let daysUntilBirthday = null;
+      if (profile.birthday) {
+        const parts = String(profile.birthday).trim().split('-');
+        const m = parts.length === 3 ? Number(parts[1]) : parts.length === 2 ? Number(parts[0]) : 0;
+        const d = parts.length === 3 ? Number(parts[2]) : parts.length === 2 ? Number(parts[1]) : 0;
+        if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+          const today = new Date();
+          const startToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+          let nextBday = new Date(today.getFullYear(), m - 1, d);
+          if (nextBday < startToday) {
+            nextBday = new Date(today.getFullYear() + 1, m - 1, d);
+          }
+          daysUntilBirthday = Math.round((nextBday - startToday) / (1000 * 60 * 60 * 24));
+        }
+      }
+      customer.daysUntilBirthday = daysUntilBirthday;
+
+      // Ritmo real de compra (promedio de días entre pedidos no cancelados)
+      const validOrders = (customer.orderHistory || [])
+        .filter(o => o && o.status !== 'cancelled' && o.created_at)
+        .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+
+      if (validOrders.length >= 2) {
+        const spanDays = (new Date(validOrders[validOrders.length - 1].created_at) - new Date(validOrders[0].created_at)) / (1000 * 60 * 60 * 24);
+        customer.avgDaysBetweenOrders = Math.max(1, Math.round(spanDays / (validOrders.length - 1)));
+      } else {
+        customer.avgDaysBetweenOrders = null;
+      }
+
+      // Enfriamiento real: superó 1.8x su ritmo normal (mínimo 10d) o lleva >= 21d
+      customer.isCoolingDown =
+        customer.ordersCount > 0 &&
+        (
+          (customer.avgDaysBetweenOrders !== null &&
+            customer.daysSinceLastVisit >= Math.max(10, Math.round(customer.avgDaysBetweenOrders * 1.8))) ||
+          customer.daysSinceLastVisit >= 21
+        );
+
+      // Deuda fiada real pendiente
+      customer.pendingDebt = (customer.orderHistory || []).reduce((sum, o) => {
+        if (!o || o.status === 'cancelled') return sum;
+        const isUnpaid =
+          o.payment_status === 'pending' ||
+          String(o.payment_method || '').toLowerCase().includes('fiado') ||
+          String(o.delivery_notes || '').toLowerCase().includes('fiado');
+        if (!isUnpaid) return sum;
+        return sum + Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0));
+      }, 0);
+
+      // ¿Requiere acción de venta/reactivación hoy?
+      const recentlyContacted = customer.daysSinceLastContact !== null && customer.daysSinceLastContact < 7;
+      customer.needsActionToday =
+        !recentlyContacted &&
+        Boolean(
+          customer.hasCancelled ||
+          customer.isCoolingDown ||
+          (customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7)
+        );
     });
 
     return processedCustomers;
-  }, [orders, dbCustomers, leads, stageOverrides, archivedKeys, discardedSet]);
+  }, [orders, dbCustomers, leads, stageOverrides, archivedKeys, crmProfiles, discardedSet]);
 
   const activeCustomers = useMemo(() => {
     return customers.filter(c => !c.isArchived);
@@ -629,6 +859,12 @@ export function useCRM() {
     const dormantCustomers = activeCustomers.filter(c => c.segment === 'dormido').length;
     const lostCustomers = activeCustomers.filter(c => c.segment === 'perdido').length;
     const totalLTV = activeCustomers.reduce((sum, c) => sum + c.ltv, 0);
+    const buyersCount = activeCustomers.filter(c => c.ordersCount >= 1).length;
+    const repeatCustomersCount = activeCustomers.filter(c => c.ordersCount >= 2).length;
+    const repeatRatePct = buyersCount > 0 ? Math.round((repeatCustomersCount / buyersCount) * 100) : 0;
+    const toReactivateCount = activeCustomers.filter(c => c.needsActionToday).length;
+    const totalFiadoDebt = activeCustomers.reduce((sum, c) => sum + Number(c.pendingDebt || 0), 0);
+    const fiadoCustomersCount = activeCustomers.filter(c => Number(c.pendingDebt || 0) > 0).length;
 
     return {
       totalCustomers,
@@ -637,7 +873,13 @@ export function useCRM() {
       dormantCustomers,
       lostCustomers,
       totalLTV,
-      avgLTV: totalCustomers > 0 ? totalLTV / totalCustomers : 0
+      avgLTV: totalCustomers > 0 ? totalLTV / totalCustomers : 0,
+      buyersCount,
+      repeatCustomersCount,
+      repeatRatePct,
+      toReactivateCount,
+      totalFiadoDebt,
+      fiadoCustomersCount
     };
   }, [activeCustomers]);
 
@@ -651,6 +893,9 @@ export function useCRM() {
     updateCustomerStage,
     toggleArchiveCustomer,
     settleCustomerOrder,
-    adjustCustomerOrder
+    adjustCustomerOrder,
+    updateCustomerProfile,
+    logCustomerContact,
+    createCustomer
   };
 }

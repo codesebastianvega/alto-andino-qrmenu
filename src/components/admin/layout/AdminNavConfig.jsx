@@ -176,6 +176,7 @@ export const ADMIN_ROLES = ['admin', 'owner', 'superadmin', 'encargado'];
 export const ESTRATEGIA_ITEMS = [
   { id: 'analytics', label: 'Inteligencia', Icon: Icons.Strategy, roles: ADMIN_ROLES, feature: 'advanced_analytics' },
   { id: 'finance', label: 'Finanzas & Contabilidad', Icon: Icons.Finance, roles: ADMIN_ROLES },
+  { id: 'crm', label: 'Clientes (CRM)', Icon: Icons.Staff, roles: ADMIN_ROLES },
   { id: 'vip_plans', label: 'Planes VIP & Fiados', Icon: Icons.VipPlans, roles: ADMIN_ROLES },
   { id: 'platforms', label: 'Plataformas (Rappi / Apps)', Icon: Icons.Delivery, roles: ADMIN_ROLES },
   { id: 'live_menu', label: 'Carta & Opciones', Icon: Icons.LiveMenu, roles: ADMIN_ROLES },
@@ -215,6 +216,7 @@ export const WEB_ITEMS = [
 ];
 
 export const VENTAS_VIP_ITEMS = [
+  { id: 'crm', label: 'Clientes (CRM)', Icon: Icons.Staff, roles: ADMIN_ROLES },
   { id: 'vip_plans', label: 'Planes VIP & Fiados', Icon: Icons.VipPlans, roles: ADMIN_ROLES },
   { id: 'platforms', label: 'Plataformas (Rappi / Apps)', Icon: Icons.Delivery, roles: ADMIN_ROLES },
   { id: 'promotions', label: 'Campañas & Descuentos', Icon: Icons.Promotions, roles: ADMIN_ROLES },

@@ -76,7 +76,14 @@ const SEGMENT_CONFIG = {
   },
 };
 
-export default function CustomerProfileModal({ 
+const QUICK_CRM_TAGS = ['Oficina', 'Familia', 'Almuerzo diario', 'Buena paga', 'Vegetariano', 'Sin picante'];
+
+export default function CustomerProfileModal(props) {
+  if (!props.isOpen || !props.customer) return null;
+  return <CustomerProfileModalInner {...props} />;
+}
+
+function CustomerProfileModalInner({ 
   customer, 
   isOpen, 
   onClose, 
@@ -85,12 +92,45 @@ export default function CustomerProfileModal({
   onSettleOrder,
   onAdjustOrder,
   onUpdateStage,
-  onArchiveCustomer
+  onArchiveCustomer,
+  onUpdateProfile,
+  onLogContact
 }) {
-  if (!customer) return null;
-
   const { paymentMethods: brandMethods } = usePaymentMethods();
   const { activeBrand } = useAuth();
+
+  // Estado local editable para Memoria del Cliente
+  const [memTags, setMemTags] = useState(() => Array.isArray(customer.tags) ? customer.tags : []);
+  const [memPreferences, setMemPreferences] = useState(() => customer.preferences || '');
+  const [memBirthday, setMemBirthday] = useState(() => customer.birthday || '');
+  const [memNotes, setMemNotes] = useState(() => customer.crmNotes || '');
+  const [savingMem, setSavingMem] = useState(false);
+  const [memSavedMsg, setMemSavedMsg] = useState(false);
+
+  const toggleMemTag = (tag) => {
+    setMemTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
+  };
+
+  const handleSaveMemory = async () => {
+    if (!onUpdateProfile) return;
+    setSavingMem(true);
+    try {
+      await onUpdateProfile(
+        customer.key,
+        {
+          tags: memTags,
+          preferences: memPreferences.trim(),
+          birthday: memBirthday,
+          notes: memNotes.trim(),
+        },
+        customer.customerId || null
+      );
+      setMemSavedMsg(true);
+      setTimeout(() => setMemSavedMsg(false), 2500);
+    } finally {
+      setSavingMem(false);
+    }
+  };
 
   const availablePaymentMethods = useMemo(() => {
     const mapStyle = (name = '', type = '') => {
@@ -252,6 +292,7 @@ export default function CustomerProfileModal({
       return;
     }
     const firstName = customer.name?.split(' ')[0] || 'Hola';
+    const baseMenuUrl = `${window.location.origin}/${activeBrand?.slug || ''}`;
     let message = "";
 
     if (type === 'recovery' || isFriction) {
@@ -266,16 +307,24 @@ export default function CustomerProfileModal({
 
 Queremos pedirte una sincera disculpa${reasonDetail}. Para nosotros tu experiencia es lo más importante y lamentamos mucho no haberte podido atender como mereces.
 
-Para compensarte y que no te quedes con las ganas de disfrutar${dish}, te dejamos un descuento especial del 15% en tu próximo pedido usando el código DISCULPABOKU desde nuestro menú:
-https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
+Para compensarte y que no te quedes con las ganas de disfrutar${dish}, te dejamos un detalle especial en tu próximo pedido desde nuestro menú:
+${baseMenuUrl}?src=recuperacion
 
 ¡Esperamos tener la oportunidad de atenderte pronto! 🍱✨`;
+    } else if (type === 'birthday') {
+      message = `¡Feliz cumpleaños ${firstName}! 🎂🎉 Todo el equipo de ${brandName} te desea un día increíble. Queremos celebrarlo contigo con un detalle especial en tu próximo pedido: ${baseMenuUrl}?src=cumpleanos 🍱✨`;
+    } else if (type === 'reactivate') {
+      const dish = customer.favoriteProduct && customer.favoriteProduct !== 'Sin preferencia'
+        ? ` tu ${customer.favoriteProduct}`
+        : ' tus platos favoritos';
+      message = `Hola ${firstName}! 👋 Hace ${customer.daysSinceLastVisit || ''} días no sabemos de ti en ${brandName} y ya extrañamos prepararte${dish} 😋. Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=reactivacion 🍱`;
     } else if (type === 'feedback') {
       message = `Hola ${firstName}! 👋 Te escribimos de parte de ${brandName}. ¿Qué tal estuvo tu experiencia con nosotros hoy? ¡Nos encantaría saber tu opinión para seguir mejorando! 🍱`;
     } else if (type === 'vip') {
-      message = `Hola ${firstName}! ⭐ Como uno de nuestros clientes más especiales en ${brandName}, queríamos dejarte un saludo y un beneficio exclusivo para tu próximo pedido: https://aluna-qrmenu.vercel.app/boku-bento/?src=vip 🍱✨`;
+      message = `Hola ${firstName}! ⭐ Como uno de nuestros clientes más especiales en ${brandName}, queríamos dejarte un saludo y un beneficio exclusivo para tu próximo pedido: ${baseMenuUrl}?src=vip 🍱✨`;
     }
 
+    if (onLogContact) onLogContact(customer.key, type || 'general');
     const url = `https://wa.me/57${phone.slice(-10)}?text=${encodeURIComponent(message)}`;
     window.open(url, '_blank');
   };
@@ -307,6 +356,7 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
 
 ¡Muchísimas gracias por tu confianza y apoyo de siempre! 🍱🤝`;
 
+    if (onLogContact) onLogContact(customer.key, 'fiado');
     const url = `https://wa.me/57${phone.slice(-10)}?text=${encodeURIComponent(message)}`;
     window.open(url, '_blank');
   };
@@ -487,7 +537,114 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar bg-gray-50/30">
+            <div className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar bg-stone-50/40">
+
+              {/* ── MEMORIA VIVA DEL CLIENTE (ETIQUETAS, PREFERENCIAS, CUMPLEAÑOS, CONTACTO) ── */}
+              <div className="p-4 rounded-2xl bg-white border border-stone-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-stone-900">
+                      🧠 Memoria del Cliente
+                    </h4>
+                    <p className="text-[11px] text-stone-500">
+                      {customer.avgDaysBetweenOrders
+                        ? `Ritmo real: suele pedir cada ~${customer.avgDaysBetweenOrders} días · último pedido hace ${customer.daysSinceLastVisit}d`
+                        : `Último pedido hace ${customer.daysSinceLastVisit ?? 0} días`}
+                      {customer.daysSinceLastContact !== null && (
+                        <> · <strong className="text-emerald-700">Contactado hace {customer.daysSinceLastContact === 0 ? 'hoy' : `${customer.daysSinceLastContact}d`}</strong></>
+                      )}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7 && (
+                      <button
+                        type="button"
+                        onClick={() => sendWhatsApp('birthday')}
+                        className="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[11px] font-black cursor-pointer"
+                      >
+                        🎂 Felicitar ({customer.daysUntilBirthday === 0 ? 'Hoy' : `en ${customer.daysUntilBirthday}d`})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'vip_plans' } }));
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-black cursor-pointer"
+                    >
+                      🎟️ Planes VIP
+                    </button>
+                  </div>
+                </div>
+
+                {/* Etiquetas rápidas */}
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_CRM_TAGS.map(tag => {
+                    const active = memTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleMemTag(tag)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                          active
+                            ? 'bg-stone-900 text-white border-stone-900'
+                            : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}{tag}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                      Preferencias / Alergias
+                    </label>
+                    <input
+                      type="text"
+                      value={memPreferences}
+                      onChange={e => setMemPreferences(e.target.value)}
+                      placeholder="Ej: Sin cebolla, salsa teriyaki aparte..."
+                      className="w-full px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                      Cumpleaños (opcional)
+                    </label>
+                    <input
+                      type="date"
+                      value={memBirthday}
+                      onChange={e => setMemBirthday(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="text"
+                    value={memNotes}
+                    onChange={e => setMemNotes(e.target.value)}
+                    placeholder="Notas internas (ej: paga los viernes, trabaja en oficina del centro...)"
+                    className="flex-1 px-3 py-1.5 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-800 focus:outline-none"
+                  />
+                  {onUpdateProfile && (
+                    <button
+                      type="button"
+                      disabled={savingMem}
+                      onClick={handleSaveMemory}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      {savingMem ? 'Guardando...' : memSavedMsg ? '✓ Guardado' : 'Guardar Ficha'}
+                    </button>
+                  )}
+                </div>
+              </div>
               
               {/* ── CARD DE CARTERA / CUENTAS POR COBRAR (FIADOS) ── */}
               {totalOwed > 0 && (

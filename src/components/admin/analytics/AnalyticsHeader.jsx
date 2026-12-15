@@ -48,7 +48,6 @@ export default function AnalyticsHeader({
         <TabButton active={activeTab === 'resumen'} onClick={() => setActiveTab('resumen')} icon={Zap} label="Resumen" />
         <TabButton active={activeTab === 'analitica'} onClick={() => setActiveTab('analitica')} icon={TrendingUp} label="Rentabilidad & BCG" />
         <TabButton active={activeTab === 'operaciones'} onClick={() => setActiveTab('operaciones')} icon={Database} label="Pedidos (Log)" />
-        <TabButton active={activeTab === 'crm'} onClick={() => setActiveTab('crm')} icon={Users} label="Clientes (CRM)" />
         <TabButton active={activeTab === 'heatmaps'} onClick={() => setActiveTab('heatmaps')} icon={Flame} label="Tráfico & QRs" />
       </div>
     </div>

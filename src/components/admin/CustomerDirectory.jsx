@@ -13,7 +13,7 @@ import {
   ChevronRight, Calendar, DollarSign, TrendingUp,
   Star, Clock, Zap, Ghost, MinusCircle, ExternalLink,
   ArrowUpRight, AlertCircle, ShoppingBag, MapPin,
-  AlertTriangle, Tag, Sparkles, Trash2, Check
+  AlertTriangle, Tag, Sparkles, Trash2, Check, Plus, X, Repeat, Target
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomerProfileModal from './CustomerProfileModal';
@@ -85,7 +85,7 @@ const SEGMENT_CONFIG = {
   },
 };
 
-export default function CustomerDirectory() {
+export default function CustomerDirectory({ isStandalonePage = false }) {
   const { 
     customers, 
     archivedCustomers = [],
@@ -95,15 +95,31 @@ export default function CustomerDirectory() {
     updateCustomerStage,
     toggleArchiveCustomer,
     settleCustomerOrder,
-    adjustCustomerOrder
+    adjustCustomerOrder,
+    updateCustomerProfile,
+    logCustomerContact,
+    createCustomer
   } = useCRM();
   const { activeBrand } = useAuth();
+  const [crmTab, setCrmTab] = useState('directory'); // 'directory' | 'radar'
   const [searchTerm, setSearchTerm] = useState('');
   const [filterSegment, setFilterSegment] = useState('all');
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [viewMode, setViewMode] = useState('active'); // 'active' | 'archived'
   const [openStageMenuKey, setOpenStageMenuKey] = useState(null);
   const [vipPlans, setVipPlans] = useState([]);
+  const [showNewCustomerModal, setShowNewCustomerModal] = useState(false);
+  const [newCustForm, setNewCustForm] = useState({
+    name: '',
+    phone: '',
+    address: '',
+    preferences: '',
+    birthday: '',
+    notes: '',
+    tags: [],
+  });
+  const [savingNewCust, setSavingNewCust] = useState(false);
+  const [newCustError, setNewCustError] = useState('');
 
   const brandId = activeBrand?.id;
   const brandName = activeBrand?.name || 'Boku Bento';
@@ -212,7 +228,7 @@ export default function CustomerDirectory() {
     maximumFractionDigits: 0 
   }).format(val);
 
-  const sendDirectWhatsApp = (customer, e) => {
+  const sendDirectWhatsApp = (customer, e, forcedType = null) => {
     if (e) e.stopPropagation();
     const phone = (customer.phone || '').replace(/\D/g, '');
     if (!phone) {
@@ -220,12 +236,22 @@ export default function CustomerDirectory() {
       return;
     }
     const firstName = customer.name?.split(' ')[0] || 'Hola';
+    const baseMenuUrl = `${window.location.origin}/${activeBrand?.slug || ''}`;
+    const dish = customer.favoriteProduct && customer.favoriteProduct !== 'Sin preferencia'
+      ? ` tu ${customer.favoriteProduct}`
+      : ' tus platos favoritos';
 
     let message = '';
-    if (customer.hasCancelled || customer.segment === 'friccion') {
-      const dish = customer.favoriteProduct && customer.favoriteProduct !== 'Sin preferencia'
-        ? ` tu ${customer.favoriteProduct}` 
-        : ' tu pedido';
+    let contactType = forcedType || 'general';
+
+    if (forcedType === 'birthday' || (!forcedType && customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7)) {
+      contactType = 'birthday';
+      message = `¡Feliz cumpleaños ${firstName}! 🎂🎉 Todo el equipo de ${brandName} te desea un día increíble. Queremos celebrarlo contigo con un detalle especial en tu próximo pedido: ${baseMenuUrl}?src=cumpleanos 🍱✨`;
+    } else if (forcedType === 'fiado') {
+      contactType = 'fiado';
+      message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. Te compartimos tu resumen de cuenta al día de hoy: tienes un saldo pendiente de ${formatCurrency(customer.pendingDebt || 0)}. ¡Muchas gracias por tu apoyo! 🍱🤝`;
+    } else if (forcedType === 'recovery' || customer.hasCancelled || customer.segment === 'friccion') {
+      contactType = 'recovery';
       const reasonDetail = customer.lastCancellationReason 
         ? ` por el inconveniente con tu pedido ("${customer.lastCancellationReason}")` 
         : ' por la cancelación de tu pedido';
@@ -234,23 +260,112 @@ export default function CustomerDirectory() {
 
 Queremos pedirte una sincera disculpa${reasonDetail}. Para nosotros tu experiencia es lo más importante y lamentamos mucho no haberte podido atender como mereces.
 
-Para compensarte y que no te quedes con las ganas de disfrutar${dish}, te dejamos un descuento especial del 15% en tu próximo pedido usando el código DISCULPABOKU desde nuestro menú:
-https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
+Para compensarte y que no te quedes con las ganas de disfrutar${dish}, te dejamos un detalle especial en tu próximo pedido desde nuestro menú:
+${baseMenuUrl}?src=recuperacion
 
 ¡Esperamos tener la oportunidad de atenderte pronto! 🍱✨`;
+    } else if (forcedType === 'reactivate' || customer.isCoolingDown) {
+      contactType = 'reactivate';
+      message = `Hola ${firstName}! 👋 Hace ${customer.daysSinceLastVisit || ''} días no sabemos de ti en ${brandName} y ya extrañamos prepararte${dish} 😋. Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=reactivacion 🍱`;
     } else if (customer.isWhale || customer.segment === 'vip') {
-      message = `Hola ${firstName}! ⭐ Como uno de nuestros clientes más especiales en ${brandName}, queríamos saludarte y agradecerte por tu preferencia constante. ¡Esperamos verte pronto! 🍱`;
+      contactType = 'vip';
+      message = `Hola ${firstName}! ⭐ Como uno de nuestros clientes más especiales en ${brandName}, queríamos saludarte y agradecerte por tu preferencia constante. ¡Esperamos verte pronto! ${baseMenuUrl}?src=vip 🍱`;
     } else {
-      message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. ¿Qué tal estuvo tu experiencia con nosotros? ¡Nos encantaría saber cómo podemos hacer tu próximo pedido aún más delicioso! 🍱`;
+      message = `Hola ${firstName}! 👋 Te saludamos de ${brandName}. ¿Qué tal estuvo tu experiencia con nosotros? Mira lo que tenemos hoy en nuestra carta: ${baseMenuUrl}?src=crm 🍱`;
     }
 
+    if (logCustomerContact) logCustomerContact(customer.key, contactType);
     const url = `https://wa.me/57${phone.slice(-10)}?text=${encodeURIComponent(message)}`;
     window.open(url, '_blank');
   };
 
+  // Lista priorizada del Radar Diario ("A quién escribirle hoy")
+  const radarItems = useMemo(() => {
+    const items = [];
+    sourceList.forEach(c => {
+      if (!c.phone) return;
+      const contactedToday = c.daysSinceLastContact === 0;
+      const contactedRecently = c.daysSinceLastContact !== null && c.daysSinceLastContact < 7;
+
+      if (c.daysUntilBirthday !== null && c.daysUntilBirthday <= 7) {
+        items.push({
+          customer: c,
+          priority: 1,
+          type: 'birthday',
+          badge: c.daysUntilBirthday === 0 ? '🎂 Cumple HOY' : `🎂 Cumple en ${c.daysUntilBirthday}d`,
+          badgeCls: 'bg-amber-50 text-amber-900 border-amber-200',
+          reason: `Oportunidad de fidelización · Favorito: ${c.favoriteProduct || 'Sin registro'}`,
+          cta: '🎂 Felicitar por WhatsApp',
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (c.hasCancelled || c.segment === 'friccion') {
+        items.push({
+          customer: c,
+          priority: 2,
+          type: 'recovery',
+          badge: '🚨 Pedido Cancelado',
+          badgeCls: 'bg-rose-50 text-rose-800 border-rose-200',
+          reason: c.lastCancellationReason ? `Motivo: ${c.lastCancellationReason}` : 'Requiere disculpa y recuperación',
+          cta: '📲 Enviar disculpa',
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (c.isCoolingDown) {
+        items.push({
+          customer: c,
+          priority: 3,
+          type: 'reactivate',
+          badge: c.avgDaysBetweenOrders
+            ? `🧊 Enfriándose (pide c/${c.avgDaysBetweenOrders}d)`
+            : `🕒 Inactivo (${c.daysSinceLastVisit}d)`,
+          badgeCls: 'bg-orange-50 text-orange-800 border-orange-200',
+          reason: `Lleva ${c.daysSinceLastVisit} días sin pedir · ${c.ordersCount} pedidos · Favorito: ${c.favoriteProduct || '—'}`,
+          cta: '📲 Reactivar por WhatsApp',
+          contactedToday,
+          contactedRecently,
+        });
+      } else if (c.pendingDebt > 0 && c.daysSinceLastVisit >= 7) {
+        items.push({
+          customer: c,
+          priority: 4,
+          type: 'fiado',
+          badge: `🤝 Fiado ${formatCurrency(c.pendingDebt)}`,
+          badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+          reason: `Saldo pendiente hace ${c.daysSinceLastVisit} días`,
+          cta: '📲 Recordar saldo',
+          contactedToday,
+          contactedRecently,
+        });
+      }
+    });
+
+    return items.sort((a, b) => {
+      if (a.contactedRecently !== b.contactedRecently) return a.contactedRecently ? 1 : -1;
+      return a.priority - b.priority || (b.customer.ltv || 0) - (a.customer.ltv || 0);
+    });
+  }, [sourceList]);
+
+  const handleCreateCustomerSubmit = async (e) => {
+    e.preventDefault();
+    if (!newCustForm.name.trim()) {
+      setNewCustError('Escribe el nombre del cliente.');
+      return;
+    }
+    setSavingNewCust(true);
+    setNewCustError('');
+    const res = await createCustomer(newCustForm);
+    setSavingNewCust(false);
+    if (!res?.success) {
+      setNewCustError(res?.error || 'Error creando cliente');
+      return;
+    }
+    setShowNewCustomerModal(false);
+    setNewCustForm({ name: '', phone: '', address: '', preferences: '', birthday: '', notes: '', tags: [] });
+  };
+
   const navigateToPromotions = () => {
-    window.location.hash = '#admin?page=promotions';
-    window.location.reload();
+    window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'promotions' } }));
   };
 
   if (loading) {
@@ -263,109 +378,212 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
   }
 
   return (
-    <div className="space-y-6 pb-20">
-      {/* Alerta Destacada si hay clientes con pedidos cancelados */}
-      {stats.frictionCustomers > 0 && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-500/10 via-rose-500/5 to-white border border-rose-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <AlertTriangle className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <p className="text-sm font-black text-rose-900">
-                {stats.frictionCustomers} {stats.frictionCustomers === 1 ? 'cliente con pedido cancelado requiere atención' : 'clientes con pedidos cancelados requieren atención'}
-              </p>
-              <p className="text-xs text-rose-700 mt-0.5">
-                No dejes que se vayan a la competencia. Envíales un mensaje de disculpa y un cupón de compensación por WhatsApp.
-              </p>
-            </div>
+    <div className="space-y-5 pb-16">
+      {/* Cabecera CRM Global estilo Aluna */}
+      {isStandalonePage && (
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-black text-stone-900 tracking-tight">
+              Clientes (CRM)
+            </h1>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Base unificada de clientes, ritmo de recompra, memoria de preferencias y radar diario de ventas por WhatsApp.
+            </p>
           </div>
-          <div className="flex items-center gap-2 self-end sm:self-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200/80">
+              <button
+                type="button"
+                onClick={() => setCrmTab('directory')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  crmTab === 'directory' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                👥 Directorio ({stats.totalCustomers})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCrmTab('radar')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  crmTab === 'radar' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500 hover:text-stone-900'
+                }`}
+              >
+                🎯 Radar de Hoy
+                {stats.toReactivateCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-emerald-600 text-white text-[10px]">
+                    {stats.toReactivateCount}
+                  </span>
+                )}
+              </button>
+            </div>
             <button
-              onClick={() => setFilterSegment('friccion')}
-              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all"
+              type="button"
+              onClick={() => setShowNewCustomerModal(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black shadow-2xs transition-colors cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5" />
-              Ver Afectados ({stats.frictionCustomers})
+              <Plus className="w-3.5 h-3.5" /> Nuevo Cliente
             </button>
-            <button
-              onClick={navigateToPromotions}
-              className="px-3.5 py-2 rounded-xl bg-white hover:bg-gray-50 text-rose-700 border border-rose-200 font-bold text-xs flex items-center gap-1.5 transition-all"
-              title="Abrir módulo de cupones y descuentos"
-            >
-              <Tag className="w-3.5 h-3.5" />
-              Crear Cupón
-            </button>
+          </div>
+        </header>
+      )}
+
+      {/* 4 KPI Cards Clickeables estilo Aluna */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => { setCrmTab('directory'); setFilterSegment('all'); }}
+          className={`text-left bg-white border rounded-2xl p-4 transition-all cursor-pointer ${
+            crmTab === 'directory' && filterSegment === 'all'
+              ? 'border-stone-900 ring-2 ring-stone-900/10'
+              : 'border-stone-200/90 hover:border-stone-300'
+          }`}
+        >
+          <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 block">
+            👥 Total Clientes
+          </span>
+          <span className="text-2xl font-black text-stone-900 mt-1 block tabular-nums">
+            {stats.totalCustomers}
+          </span>
+          <span className="text-[11px] text-stone-500 mt-0.5 block">
+            Ventas acumuladas: {formatCurrency(stats.totalLTV)}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setCrmTab('directory'); setFilterSegment('vip_freq'); }}
+          className={`text-left bg-white border rounded-2xl p-4 transition-all cursor-pointer ${
+            crmTab === 'directory' && filterSegment === 'vip_freq'
+              ? 'border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-500/15'
+              : 'border-stone-200/90 hover:border-emerald-300'
+          }`}
+        >
+          <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 block">
+            🔁 Tasa de Recompra
+          </span>
+          <span className="text-2xl font-black text-emerald-700 mt-1 block tabular-nums">
+            {stats.repeatRatePct || 0}%
+          </span>
+          <span className="text-[11px] text-stone-500 mt-0.5 block">
+            {stats.repeatCustomersCount || 0} de {stats.buyersCount || 0} compradores repiten
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setCrmTab('radar')}
+          className={`text-left bg-white border rounded-2xl p-4 transition-all cursor-pointer ${
+            crmTab === 'radar'
+              ? 'border-orange-500 bg-orange-50/40 ring-2 ring-orange-500/15'
+              : 'border-stone-200/90 hover:border-orange-300'
+          }`}
+        >
+          <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 block">
+            🎯 Para Reactivar Hoy
+          </span>
+          <span className={`text-2xl font-black mt-1 block tabular-nums ${stats.toReactivateCount > 0 ? 'text-orange-600' : 'text-emerald-700'}`}>
+            {stats.toReactivateCount || 0}
+          </span>
+          <span className="text-[11px] text-stone-500 mt-0.5 block">
+            Enfriándose, cumpleaños o cancelados sin contactar
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setCrmTab('directory'); setFilterSegment('fiado'); }}
+          className={`text-left bg-white border rounded-2xl p-4 transition-all cursor-pointer ${
+            crmTab === 'directory' && filterSegment === 'fiado'
+              ? 'border-amber-500 bg-amber-50/40 ring-2 ring-amber-500/15'
+              : 'border-stone-200/90 hover:border-amber-300'
+          }`}
+        >
+          <span className="text-[11px] font-black uppercase tracking-wider text-stone-500 block">
+            🤝 Cartera Fiado
+          </span>
+          <span className={`text-2xl font-black mt-1 block tabular-nums ${stats.totalFiadoDebt > 0 ? 'text-rose-600' : 'text-stone-900'}`}>
+            {formatCurrency(stats.totalFiadoDebt || 0)}
+          </span>
+          <span className="text-[11px] text-stone-500 mt-0.5 block">
+            {stats.fiadoCustomersCount || 0} cliente{stats.fiadoCustomersCount === 1 ? '' : 's'} con saldo pendiente
+          </span>
+        </button>
+      </div>
+
+      {/* ─── VISTA 2: RADAR DIARIO ("A QUIÉN ESCRIBIRLE HOY") ─── */}
+      {crmTab === 'radar' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-stone-50 border border-stone-200/80 px-4 py-2.5 text-xs text-stone-600">
+            💡 <strong>Radar Diario de Ventas:</strong> Aquí aparecen en orden de prioridad los clientes a los que más vale la pena escribirles hoy por WhatsApp (cumpleañeros, cancelados, frecuentes que superaron su ritmo normal de compra y fiados). Al tocar <strong>WhatsApp</strong>, se marca automáticamente como contactado hoy para no repetir mensajes.
+          </div>
+
+          <div className="bg-white rounded-3xl border border-stone-200/90 overflow-hidden divide-y divide-stone-100">
+            {radarItems.length === 0 ? (
+              <div className="px-6 py-14 text-center text-stone-400 text-xs">
+                ¡Todo al día! No tienes clientes enfriándose ni alertas pendientes por contactar hoy 🎉
+              </div>
+            ) : (
+              radarItems.map(item => (
+                <div
+                  key={`${item.customer.key}_${item.type}`}
+                  className={`p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                    item.contactedRecently ? 'bg-stone-50/60 opacity-75' : 'hover:bg-stone-50/70'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0 cursor-pointer" onClick={() => setSelectedCustomer(item.customer)}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black text-stone-900 text-sm">{item.customer.name}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${item.badgeCls}`}>
+                        {item.badge}
+                      </span>
+                      {item.contactedToday && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          ✓ Contactado hoy
+                        </span>
+                      )}
+                      {!item.contactedToday && item.contactedRecently && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-stone-100 text-stone-600">
+                          Contactado hace {item.customer.daysSinceLastContact}d
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-stone-500">{item.reason}</p>
+                    {item.customer.preferences && (
+                      <p className="text-[11px] text-emerald-800 font-semibold">
+                        🍽️ Preferencia: {item.customer.preferences}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => sendDirectWhatsApp(item.customer, e, item.type)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black transition-colors cursor-pointer ${
+                        item.contactedRecently
+                          ? 'bg-stone-100 hover:bg-stone-200 text-stone-700'
+                          : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                      }`}
+                    >
+                      {item.contactedToday ? 'Volver a escribir' : item.cta}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCustomer(item.customer)}
+                      className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                    >
+                      Ficha
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
 
-      {/* Tarjetas de Métricas Ejecutivas */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Clientes */}
-        <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-gray-500 text-[11px] font-bold uppercase tracking-wider">Total Clientes</p>
-            <p className="text-2xl font-black text-gray-900 mt-1">{stats.totalCustomers}</p>
-            <p className="text-[11px] text-gray-400 mt-0.5">En agenda y base de datos</p>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100">
-            <Users className="w-6 h-6" />
-          </div>
-        </div>
-
-        {/* LTV Total */}
-        <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-gray-500 text-[11px] font-bold uppercase tracking-wider">Valor de Vida (LTV)</p>
-            <p className="text-2xl font-black text-emerald-600 mt-1">{formatCurrency(stats.totalLTV)}</p>
-            <p className="text-[11px] text-gray-400 mt-0.5">Ventas totales acumuladas</p>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
-            <DollarSign className="w-6 h-6" />
-          </div>
-        </div>
-
-        {/* Clientes en Fricción / Cancelados */}
-        <div 
-          onClick={() => setFilterSegment('friccion')}
-          className={`cursor-pointer bg-white border rounded-2xl p-5 shadow-xs flex items-center justify-between transition-all hover:border-rose-300 ${
-            stats.frictionCustomers > 0 ? 'border-rose-200 bg-rose-50/20' : 'border-gray-200/90'
-          }`}
-        >
-          <div>
-            <div className="flex items-center gap-1.5">
-              <p className="text-gray-500 text-[11px] font-bold uppercase tracking-wider">Cancelados / Fricción</p>
-              {stats.frictionCustomers > 0 && (
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
-              )}
-            </div>
-            <p className={`text-2xl font-black mt-1 ${stats.frictionCustomers > 0 ? 'text-rose-600' : 'text-gray-900'}`}>
-              {stats.frictionCustomers}
-            </p>
-            <p className="text-[11px] text-rose-500 font-bold mt-0.5">
-              {stats.frictionCustomers > 0 ? 'Requieren recuperación urgente' : 'Cero cancelaciones'}
-            </p>
-          </div>
-          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center border ${
-            stats.frictionCustomers > 0 ? 'bg-rose-100 text-rose-600 border-rose-200' : 'bg-gray-50 text-gray-400 border-gray-100'
-          }`}>
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-        </div>
-
-        {/* Ticket Promedio */}
-        <div className="bg-white border border-gray-200/90 rounded-2xl p-5 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-gray-500 text-[11px] font-bold uppercase tracking-wider">Ticket Promedio</p>
-            <p className="text-2xl font-black text-purple-600 mt-1">{formatCurrency(stats.avgLTV)}</p>
-            <p className="text-[11px] text-gray-400 mt-0.5">Por cliente recurrente</p>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100">
-            <TrendingUp className="w-6 h-6" />
-          </div>
-        </div>
-      </div>
+      {crmTab === 'directory' && (
+      <>
 
       {/* Toolbar & Filtros */}
       <div className="flex flex-col md:flex-row gap-3 items-center justify-between bg-white p-4 rounded-2xl border border-gray-200/90 shadow-xs">
@@ -562,9 +780,38 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
                           ) : (
                             <div className="flex items-center gap-1 mt-0.5 text-gray-400 text-xs">
                               <Phone className="w-3 h-3 text-gray-400 shrink-0" />
-                              <span className="font-mono text-[11px]">{customer.phone}</span>
+                              <span className="font-mono text-[11px]">{customer.phone || 'Sin teléfono'}</span>
                             </div>
                           )}
+
+                          {/* Memoria viva: ritmo, etiquetas, preferencias, cumpleaños y último contacto */}
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {customer.avgDaysBetweenOrders && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-stone-100 text-stone-600">
+                                Pide c/{customer.avgDaysBetweenOrders}d
+                              </span>
+                            )}
+                            {customer.daysUntilBirthday !== null && customer.daysUntilBirthday <= 7 && (
+                              <span className="text-[9px] font-black px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                🎂 {customer.daysUntilBirthday === 0 ? 'Cumple hoy' : `Cumple en ${customer.daysUntilBirthday}d`}
+                              </span>
+                            )}
+                            {(customer.tags || []).slice(0, 2).map(t => (
+                              <span key={t} className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-stone-900/5 text-stone-700">
+                                #{t}
+                              </span>
+                            ))}
+                            {customer.preferences && (
+                              <span className="text-[10px] text-emerald-800 font-semibold truncate max-w-[180px]" title={customer.preferences}>
+                                🍽️ {customer.preferences}
+                              </span>
+                            )}
+                            {customer.daysSinceLastContact !== null && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-50 text-emerald-700">
+                                ✓ Contactado {customer.daysSinceLastContact === 0 ? 'hoy' : `hace ${customer.daysSinceLastContact}d`}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -759,6 +1006,116 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
           </table>
         </div>
       </div>
+      </>
+      )}
+
+      {/* Modal: Crear Nuevo Cliente Manual */}
+      {showNewCustomerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200">
+            <div className="px-6 py-4 bg-stone-900 text-white flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-widest text-emerald-400 block">
+                  Clientes (CRM)
+                </span>
+                <h3 className="text-base font-black">Nuevo Cliente</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNewCustomerModal(false)}
+                className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateCustomerSubmit} className="p-5 space-y-3">
+              <div>
+                <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">Nombre *</label>
+                <input
+                  type="text"
+                  required
+                  value={newCustForm.name}
+                  onChange={e => setNewCustForm(f => ({ ...f, name: e.target.value }))}
+                  placeholder="Ej: Laura Gómez"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">WhatsApp / Teléfono</label>
+                  <input
+                    type="tel"
+                    value={newCustForm.phone}
+                    onChange={e => setNewCustForm(f => ({ ...f, phone: e.target.value }))}
+                    placeholder="312..."
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">Cumpleaños (opcional)</label>
+                  <input
+                    type="date"
+                    value={newCustForm.birthday}
+                    onChange={e => setNewCustForm(f => ({ ...f, birthday: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">Dirección habitual</label>
+                <input
+                  type="text"
+                  value={newCustForm.address}
+                  onChange={e => setNewCustForm(f => ({ ...f, address: e.target.value }))}
+                  placeholder="Ej: Cra 7 #3-15 Oficina 201"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">Preferencias / Alergias</label>
+                <input
+                  type="text"
+                  value={newCustForm.preferences}
+                  onChange={e => setNewCustForm(f => ({ ...f, preferences: e.target.value }))}
+                  placeholder="Ej: Sin cebolla, salsa aparte"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">Notas internas</label>
+                <input
+                  type="text"
+                  value={newCustForm.notes}
+                  onChange={e => setNewCustForm(f => ({ ...f, notes: e.target.value }))}
+                  placeholder="Ej: Preguntó por planes de almuerzo"
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs font-semibold text-stone-900 focus:outline-none"
+                />
+              </div>
+              {newCustError && (
+                <p className="text-xs font-bold text-rose-600 bg-rose-50 border border-rose-200 rounded-xl p-2.5">
+                  {newCustError}
+                </p>
+              )}
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewCustomerModal(false)}
+                  className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNewCust}
+                  className="flex-1 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-50 cursor-pointer"
+                >
+                  {savingNewCust ? 'Guardando...' : '✓ Guardar Cliente'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Customer Profile Modal */}
       <CustomerProfileModal 
@@ -767,6 +1124,25 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
         onClose={() => setSelectedCustomer(null)}
         brandName={brandName}
         onNavigateToPromotions={navigateToPromotions}
+        onUpdateProfile={async (custKey, patch, custId) => {
+          await updateCustomerProfile(custKey, patch, custId);
+          setSelectedCustomer(prev => prev ? {
+            ...prev,
+            tags: patch.tags ?? prev.tags,
+            preferences: patch.preferences ?? prev.preferences,
+            birthday: patch.birthday ?? prev.birthday,
+            crmNotes: patch.notes ?? prev.crmNotes,
+          } : null);
+        }}
+        onLogContact={(custKey, cType) => {
+          logCustomerContact(custKey, cType);
+          setSelectedCustomer(prev => prev ? {
+            ...prev,
+            lastContactedAt: new Date().toISOString(),
+            lastContactType: cType,
+            daysSinceLastContact: 0,
+          } : null);
+        }}
         onSettleOrder={async (orderId, method, options = {}) => {
           await settleCustomerOrder(orderId, method, options);
           await refresh();
