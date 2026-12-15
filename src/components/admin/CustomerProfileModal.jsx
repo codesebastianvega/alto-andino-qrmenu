@@ -10,20 +10,12 @@ import { usePaymentMethods } from '../../hooks/usePaymentMethods';
 import { useAuth } from '../../context/AuthContext';
 
 const SEGMENT_CONFIG = {
-  friccion: { 
-    label: 'Cancelados / Fricción', 
-    color: 'text-rose-700', 
-    bg: 'bg-rose-50', 
-    border: 'border-rose-200', 
-    badgeBg: 'bg-rose-100 text-rose-800 border-rose-300',
-    icon: AlertTriangle 
-  },
   vip: { 
     label: 'VIP', 
-    color: 'text-amber-800', 
-    bg: 'bg-amber-50', 
-    border: 'border-amber-200', 
-    badgeBg: 'bg-amber-100 text-amber-900 border-amber-300',
+    color: 'text-emerald-800', 
+    bg: 'bg-emerald-50', 
+    border: 'border-emerald-200', 
+    badgeBg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     icon: Star 
   },
   frecuente: { 
@@ -31,52 +23,42 @@ const SEGMENT_CONFIG = {
     color: 'text-emerald-700', 
     bg: 'bg-emerald-50', 
     border: 'border-emerald-200', 
-    badgeBg: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+    badgeBg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     icon: TrendingUp 
   },
   nuevo: { 
     label: 'Nuevo', 
-    color: 'text-blue-700', 
-    bg: 'bg-blue-50', 
-    border: 'border-blue-200', 
-    badgeBg: 'bg-blue-100 text-blue-800 border-blue-300',
+    color: 'text-sky-700', 
+    bg: 'bg-sky-50', 
+    border: 'border-sky-200', 
+    badgeBg: 'bg-sky-50 text-sky-800 border-sky-200',
     icon: Zap 
   },
   dormido: { 
-    label: 'Inactivo (+21d)', 
-    color: 'text-orange-700', 
-    bg: 'bg-orange-50', 
-    border: 'border-orange-200', 
-    badgeBg: 'bg-orange-100 text-orange-800 border-orange-300',
+    label: 'Enfriándose', 
+    color: 'text-amber-800', 
+    bg: 'bg-amber-50', 
+    border: 'border-amber-200', 
+    badgeBg: 'bg-amber-50 text-amber-900 border-amber-200',
     icon: Clock 
   },
   perdido: { 
-    label: 'Perdido (+45d)', 
-    color: 'text-gray-700', 
-    bg: 'bg-gray-100', 
-    border: 'border-gray-300', 
-    badgeBg: 'bg-gray-200 text-gray-800 border-gray-300',
+    label: 'En riesgo', 
+    color: 'text-orange-700', 
+    bg: 'bg-orange-50', 
+    border: 'border-orange-200', 
+    badgeBg: 'bg-orange-50 text-orange-800 border-orange-200',
     icon: Ghost 
   },
-  prospecto: { 
-    label: 'Prospecto', 
-    color: 'text-indigo-700', 
-    bg: 'bg-indigo-50', 
-    border: 'border-indigo-200', 
-    badgeBg: 'bg-indigo-100 text-indigo-800 border-indigo-300',
-    icon: Users 
-  },
-  ocasional: { 
-    label: 'Ocasional', 
-    color: 'text-gray-700', 
-    bg: 'bg-gray-50', 
-    border: 'border-gray-200', 
-    badgeBg: 'bg-gray-100 text-gray-700 border-gray-200',
-    icon: MinusCircle 
+  friccion: { 
+    label: 'Cancelado', 
+    color: 'text-rose-700', 
+    bg: 'bg-rose-50', 
+    border: 'border-rose-200', 
+    badgeBg: 'bg-rose-50 text-rose-800 border-rose-200',
+    icon: AlertTriangle 
   },
 };
-
-const QUICK_CRM_TAGS = ['Oficina', 'Familia', 'Almuerzo diario', 'Buena paga', 'Vegetariano', 'Sin picante'];
 
 export default function CustomerProfileModal(props) {
   if (!props.isOpen || !props.customer) return null;
@@ -87,7 +69,7 @@ function CustomerProfileModalInner({
   customer, 
   isOpen, 
   onClose, 
-  brandName = 'Boku Bento', 
+  brandName = 'Nuestro Restaurante', 
   onNavigateToPromotions,
   onSettleOrder,
   onAdjustOrder,
@@ -99,16 +81,24 @@ function CustomerProfileModalInner({
   const { paymentMethods: brandMethods } = usePaymentMethods();
   const { activeBrand } = useAuth();
 
-  // Estado local editable para Memoria del Cliente
+  // Estado local editable para Memoria del Cliente (100% libre, cero etiquetas quemadas)
   const [memTags, setMemTags] = useState(() => Array.isArray(customer.tags) ? customer.tags : []);
+  const [tagDraft, setTagDraft] = useState('');
   const [memPreferences, setMemPreferences] = useState(() => customer.preferences || '');
   const [memBirthday, setMemBirthday] = useState(() => customer.birthday || '');
   const [memNotes, setMemNotes] = useState(() => customer.crmNotes || '');
   const [savingMem, setSavingMem] = useState(false);
   const [memSavedMsg, setMemSavedMsg] = useState(false);
 
-  const toggleMemTag = (tag) => {
-    setMemTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
+  const addCustomTag = () => {
+    const clean = tagDraft.trim();
+    if (!clean) return;
+    setMemTags(prev => (prev.includes(clean) ? prev : [...prev, clean]));
+    setTagDraft('');
+  };
+
+  const removeCustomTag = (tag) => {
+    setMemTags(prev => prev.filter(t => t !== tag));
   };
 
   const handleSaveMemory = async () => {
@@ -398,13 +388,13 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
             className="absolute inset-0 bg-black/50 backdrop-blur-xs"
           />
 
-          {/* Sheet Drawer */}
+          {/* Sheet Drawer (ancho generoso max-w-3xl) */}
           <motion.div
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-            className="relative w-full max-w-xl h-full bg-white border-l border-gray-200 shadow-2xl flex flex-col z-10"
+            transition={{ type: 'spring', damping: 28, stiffness: 260 }}
+            className="relative w-full max-w-3xl h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col z-10"
           >
             {/* Header */}
             <div className="p-6 border-b border-gray-200 bg-gray-50/50 flex items-start justify-between">
@@ -429,12 +419,12 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
 
                 <div>
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <h2 className="text-xl font-black text-gray-900 tracking-tight">
+                    <h2 className="text-xl font-black text-[#1C2B1E] tracking-tight">
                       {customer.name}
                     </h2>
                     {customer.isWhale && (
-                      <span className="bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full text-[10px] font-black uppercase">
-                        Whale
+                      <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-black">
+                        Top Cliente
                       </span>
                     )}
                   </div>
@@ -578,25 +568,48 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                   </div>
                 </div>
 
-                {/* Etiquetas rápidas */}
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_CRM_TAGS.map(tag => {
-                    const active = memTags.includes(tag);
-                    return (
+                {/* Etiquetas propias (sin lista hardcodeada) */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {memTags.map(tag => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#1C2B1E] text-white"
+                    >
+                      #{tag}
                       <button
-                        key={tag}
                         type="button"
-                        onClick={() => toggleMemTag(tag)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                          active
-                            ? 'bg-stone-900 text-white border-stone-900'
-                            : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-stone-100'
-                        }`}
+                        onClick={() => removeCustomTag(tag)}
+                        className="opacity-70 hover:opacity-100 cursor-pointer"
+                        title="Quitar etiqueta"
                       >
-                        {active ? '✓ ' : '+ '}{tag}
+                        ×
                       </button>
-                    );
-                  })}
+                    </span>
+                  ))}
+                  <div className="inline-flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={tagDraft}
+                      onChange={e => setTagDraft(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomTag();
+                        }
+                      }}
+                      placeholder="+ Nueva etiqueta (Enter)"
+                      className="px-2.5 py-1 rounded-lg border border-stone-200 bg-stone-50 focus:bg-white text-[11px] font-semibold text-stone-700 w-40 focus:outline-none focus:border-emerald-500"
+                    />
+                    {tagDraft.trim() && (
+                      <button
+                        type="button"
+                        onClick={addCustomTag}
+                        className="px-2 py-1 rounded-lg bg-stone-200 hover:bg-stone-300 text-[11px] font-black text-stone-800 cursor-pointer"
+                      >
+                        Agregar
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
