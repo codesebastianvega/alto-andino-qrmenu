@@ -10,6 +10,14 @@ import { parseCustomerInfo } from '../../hooks/useCRM';
 import { resolveOrCreateCustomer, syncCollectionToFinancials } from '../../utils/customerSync';
 import { filterManualOrderProducts } from '../../utils/menuCatalog.js';
 import { getInitialManualOrderStatus } from '../../utils/orderTiming';
+import {
+  getConfiguredMealPlans,
+  findSubscriberPlan,
+  fetchPlanUsage,
+  PLAN_MODES,
+  getPlanMode,
+  evaluateFiadoTopePricing
+} from '../../utils/mealPlans';
 
 const isValidUUID = (id) => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
@@ -94,6 +102,26 @@ export default function ManualOrderModal({
   const [splitDigitalMethod, setSplitDigitalMethod] = useState('nequi');
   const [digitalAccountsList, setDigitalAccountsList] = useState([]);
   const [selectedDigitalAccountId, setSelectedDigitalAccountId] = useState('');
+  const [matchedFiadoUsage, setMatchedFiadoUsage] = useState(null);
+
+  const effectiveRestaurantSettings = propRestaurantSettings || menuData?.restaurantSettings;
+  const matchedVipPlan = useMemo(() => {
+    if (!customerPhone || String(customerPhone).replace(/\D/g, '').length < 10) return null;
+    const plans = getConfiguredMealPlans(effectiveRestaurantSettings);
+    return findSubscriberPlan(plans, { phone: customerPhone });
+  }, [customerPhone, effectiveRestaurantSettings]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isOpen || !brandId || !matchedVipPlan || getPlanMode(matchedVipPlan) !== PLAN_MODES.FIADO_TOPE) {
+      setMatchedFiadoUsage(null);
+      return;
+    }
+    fetchPlanUsage(supabase, brandId, matchedVipPlan).then(res => {
+      if (!cancelled) setMatchedFiadoUsage(res);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, brandId, matchedVipPlan]);
 
   // Fetch catalog of products and locations
   useEffect(() => {
@@ -1554,11 +1582,50 @@ export default function ManualOrderModal({
                     </div>
 
                     {pendingType === 'fiado' && (
-                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1">
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs space-y-1.5">
                         <div className="flex items-center gap-1.5 text-amber-900 font-black text-xs">
                           <Icon icon="heroicons:information-circle" className="text-base text-amber-700" />
                           <span>Cuenta por cobrar a: {customerName.trim() || 'Cliente'}</span>
                         </div>
+                        {matchedVipPlan && getPlanMode(matchedVipPlan) === PLAN_MODES.FIADO_TOPE && (() => {
+                          const fEval = evaluateFiadoTopePricing(matchedVipPlan, itemsSubtotal, {
+                            currentDebt: matchedFiadoUsage?.fiadoCurrentDebt ?? 0,
+                            orders30d: matchedFiadoUsage?.fiadoOrdersLast30d ?? 0,
+                            hasOverdue: Boolean(matchedFiadoUsage?.fiadoHasOverdue)
+                          });
+                          return (
+                            <div className={`p-2 rounded-lg border text-[11px] space-y-1 ${
+                              fEval.isOverLimit
+                                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                                : 'bg-white border-amber-300/80 text-amber-950'
+                            }`}>
+                              <div className="flex items-center justify-between font-black">
+                                <span>Plan Fiado VIP (#{matchedVipPlan.code})</span>
+                                <span className={fEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
+                                  {fEval.tierLabel}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-neutral-600">
+                                <span>
+                                  Deuda actual: <strong>{formatCOP(fEval.currentDebt)}</strong>
+                                  {fEval.fiadoLimit > 0 ? ` / Tope ${formatCOP(fEval.fiadoLimit)}` : ''}
+                                </span>
+                                <span>{fEval.orders30d} ped./30d</span>
+                              </div>
+                              {(fEval.surchargeAmount > 0 || fEval.loyaltyDiscountAmount > 0) && (
+                                <div className="flex items-center justify-between text-[11px] font-bold pt-0.5 border-t border-amber-100">
+                                  <span>Total sugerido con tarifa fiado:</span>
+                                  <span className="font-black text-neutral-900">{formatCOP(fEval.finalOrderTotal)}</span>
+                                </div>
+                              )}
+                              {fEval.isOverLimit && (
+                                <p className="font-black text-rose-700">
+                                  ⚠️ Este pedido excede el tope de fiado por {formatCOP(fEval.excessOverLimit)}.
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
                         <p className="text-[11px] text-amber-800 leading-tight">
                           El pedido se creará y los ingredientes se descuentan del inventario de una vez. Quedará marcado como <strong>🤝 FIADO</strong> para que lleves el saldo exacto y puedas registrar el pago cuando te cancelen.
                         </p>

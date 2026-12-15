@@ -12,7 +12,8 @@ import {
   getConfiguredMealPlans,
   getMealPlanProgramConfig,
   fetchPlanUsage,
-  getPlanSoupMode
+  getPlanSoupMode,
+  evaluateFiadoTopePricing
 } from '../../utils/mealPlans';
 import {
   Ticket,
@@ -76,6 +77,13 @@ export default function MealPlansAdminSection({
     bowl_value: 17000,
     wallet_initial_balance: 150000,
     wallet_discount_pct: 10,
+    fiado_limit: 150000,
+    base_surcharge_pct: 3,
+    payment_due_days: 15,
+    loyalty_enabled: true,
+    loyalty_tier1_orders: 8,
+    loyalty_tier2_orders: 15,
+    loyalty_tier2_discount_pct: 5,
     includes_delivery: true,
     delivery_fee: 0,
     soup_preference: 'flexible',
@@ -355,6 +363,13 @@ export default function MealPlansAdminSection({
       bowl_value: firstTier.bowl_value || programConfig.default_unit_value || 17000,
       wallet_initial_balance: 150000,
       wallet_discount_pct: 10,
+      fiado_limit: 150000,
+      base_surcharge_pct: 3,
+      payment_due_days: 15,
+      loyalty_enabled: true,
+      loyalty_tier1_orders: 8,
+      loyalty_tier2_orders: 15,
+      loyalty_tier2_discount_pct: 5,
       includes_delivery: Boolean(firstTier.includes_delivery),
       delivery_fee: Number(firstTier.delivery_fee) || 0,
       soup_preference: programConfig.default_soup_preference || 'flexible',
@@ -405,6 +420,13 @@ export default function MealPlansAdminSection({
       bowl_value: Number(plan.bowl_value) || 17000,
       wallet_initial_balance: Number(plan.wallet_initial_balance) || 150000,
       wallet_discount_pct: Number(plan.wallet_discount_pct ?? 10),
+      fiado_limit: Number(plan.fiado_limit ?? 150000),
+      base_surcharge_pct: Number(plan.base_surcharge_pct ?? 3),
+      payment_due_days: Number(plan.payment_due_days ?? 15),
+      loyalty_enabled: plan.loyalty_enabled !== false,
+      loyalty_tier1_orders: Number(plan.loyalty_tier1_orders ?? 8),
+      loyalty_tier2_orders: Number(plan.loyalty_tier2_orders ?? 15),
+      loyalty_tier2_discount_pct: Number(plan.loyalty_tier2_discount_pct ?? 5),
       includes_delivery: Boolean(plan.includes_delivery),
       delivery_fee: Number(plan.delivery_fee) || 0,
       soup_preference: detectedSoup,
@@ -454,6 +476,7 @@ export default function MealPlansAdminSection({
       ? plans.find(p => (p.id || p.code) === editingPlanId)
       : null;
     const isWalletMode = form.plan_mode === PLAN_MODES.PREPAID_WALLET;
+    const isFiadoTopeMode = form.plan_mode === PLAN_MODES.FIADO_TOPE;
 
     const newPlanObj = {
       id: editingPlanId || `plan-${Date.now()}`,
@@ -462,16 +485,25 @@ export default function MealPlansAdminSection({
       customer_phone: form.customer_phone.trim(),
       customer_email: form.customer_email.trim(),
       plan_mode: form.plan_mode || PLAN_MODES.CREDITS,
-      template_id: isWalletMode ? '' : form.template_id,
+      template_id: isWalletMode || isFiadoTopeMode ? '' : form.template_id,
       plan_label: isWalletMode
         ? `Recarga Prepaga VIP (-${Number(form.wallet_discount_pct) || 0}%)`
-        : (tpl?.label || programConfig.program_title || 'Plan Tiquetera'),
-      total_credits: isWalletMode ? 0 : (Number(form.total_credits) || 5),
+        : isFiadoTopeMode
+          ? `Fiado con Tope (${formatCOP(form.fiado_limit || 0)})`
+          : (tpl?.label || programConfig.program_title || 'Plan Tiquetera'),
+      total_credits: isWalletMode || isFiadoTopeMode ? 0 : (Number(form.total_credits) || 5),
       manual_used_adjustment: existingPlan ? Number(existingPlan.manual_used_adjustment) || 0 : 0,
-      bowl_value: isWalletMode ? 0 : (Number(form.bowl_value) || 17000),
+      bowl_value: isWalletMode || isFiadoTopeMode ? 0 : (Number(form.bowl_value) || 17000),
       wallet_initial_balance: isWalletMode ? Math.max(0, Number(form.wallet_initial_balance) || 0) : 0,
       wallet_topups_total: isWalletMode ? (Number(existingPlan?.wallet_topups_total) || 0) : 0,
       wallet_discount_pct: isWalletMode ? Math.max(0, Math.min(80, Number(form.wallet_discount_pct) || 0)) : 0,
+      fiado_limit: isFiadoTopeMode ? Math.max(0, Number(form.fiado_limit) || 0) : 0,
+      base_surcharge_pct: isFiadoTopeMode ? Math.max(0, Number(form.base_surcharge_pct ?? 3)) : 0,
+      payment_due_days: isFiadoTopeMode ? Math.max(1, Number(form.payment_due_days ?? 15)) : 15,
+      loyalty_enabled: isFiadoTopeMode ? Boolean(form.loyalty_enabled) : false,
+      loyalty_tier1_orders: isFiadoTopeMode ? Math.max(1, Number(form.loyalty_tier1_orders ?? 8)) : 8,
+      loyalty_tier2_orders: isFiadoTopeMode ? Math.max(2, Number(form.loyalty_tier2_orders ?? 15)) : 15,
+      loyalty_tier2_discount_pct: isFiadoTopeMode ? Math.max(0, Number(form.loyalty_tier2_discount_pct ?? 5)) : 5,
       includes_delivery: Boolean(form.includes_delivery),
       delivery_fee: form.includes_delivery ? 0 : (Number(form.delivery_fee) || 5000),
       soup_preference: soupPref,
@@ -882,8 +914,55 @@ export default function MealPlansAdminSection({
                       </div>
                     </div>
 
-                    {/* ZONA 2 (4 cols): Barra limpia de Créditos o Saldo Prepago */}
-                    {planMode === PLAN_MODES.PREPAID_WALLET ? (() => {
+                    {/* ZONA 2 (4 cols): Barra limpia de Créditos, Saldo Prepago o Cupo Fiado */}
+                    {planMode === PLAN_MODES.FIADO_TOPE ? (() => {
+                      const currentDebt = Math.max(
+                        Number(crmMatch?.totalOwed || 0),
+                        Number(u.fiadoCurrentDebt || 0)
+                      );
+                      const fiadoEval = evaluateFiadoTopePricing(plan, 20000, {
+                        currentDebt,
+                        orders30d: Number(u.fiadoOrdersLast30d || 0),
+                        hasOverdue: Boolean(u.fiadoHasOverdue)
+                      });
+                      const limit = Math.max(1, fiadoEval.fiadoLimit || 1);
+                      const pctUsed = fiadoEval.fiadoLimit > 0
+                        ? Math.min(100, Math.round((currentDebt / limit) * 100))
+                        : 0;
+                      return (
+                        <div className={`lg:col-span-4 rounded-xl px-3.5 py-2.5 border space-y-1.5 ${
+                          fiadoEval.hasOverdue || pctUsed >= 100
+                            ? 'bg-rose-50/70 border-rose-200'
+                            : 'bg-amber-50/50 border-amber-200/80'
+                        }`}>
+                          <div className="flex items-baseline justify-between text-xs">
+                            <span className="font-bold text-amber-900">Cupo Fiado</span>
+                            <span className="font-black text-stone-900 tabular-nums">
+                              {formatCOP(currentDebt)}{' '}
+                              <span className="font-medium text-stone-400 text-[10px]">
+                                / {fiadoEval.fiadoLimit > 0 ? formatCOP(fiadoEval.fiadoLimit) : 'Sin tope'}
+                              </span>
+                            </span>
+                          </div>
+                          {fiadoEval.fiadoLimit > 0 && (
+                            <div className="w-full h-1.5 rounded-full bg-amber-200/70 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  pctUsed >= 100 ? 'bg-rose-600' : pctUsed >= 75 ? 'bg-amber-500' : 'bg-emerald-600'
+                                }`}
+                                style={{ width: `${pctUsed}%` }}
+                              />
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between text-[10px] font-bold">
+                            <span className={fiadoEval.tierStatus === 'overdue' ? 'text-rose-700' : fiadoEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
+                              {fiadoEval.tierLabel}
+                            </span>
+                            <span className="text-stone-400">{fiadoEval.orders30d} ped./30d</span>
+                          </div>
+                        </div>
+                      );
+                    })() : planMode === PLAN_MODES.PREPAID_WALLET ? (() => {
                       const totalLoaded = Math.max(1, Number(u.walletTotalLoaded) || Number(plan.wallet_initial_balance) || 1);
                       const remainingBal = Math.max(0, Number(u.walletRemaining ?? totalLoaded));
                       const pctBal = Math.min(100, Math.max(0, Math.round((remainingBal / totalLoaded) * 100)));
@@ -1285,7 +1364,7 @@ export default function MealPlansAdminSection({
                   <label className="block text-[11px] font-black uppercase text-stone-600 mb-1.5">
                     Modalidad del Plan *
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
                       onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.CREDITS }))}
@@ -1295,9 +1374,9 @@ export default function MealPlansAdminSection({
                           : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
                       }`}
                     >
-                      <span className="text-xs font-black block">🎟️ Tiquetera (Créditos)</span>
+                      <span className="text-xs font-black block">🎟️ Tiquetera</span>
                       <span className={`text-[10px] block mt-0.5 ${(form.plan_mode || PLAN_MODES.CREDITS) === PLAN_MODES.CREDITS ? 'text-white/70' : 'text-stone-400'}`}>
-                        Paquete de 5, 10, 20 o 30 comidas
+                        5, 10, 20 o 30 comidas
                       </span>
                     </button>
                     <button
@@ -1309,15 +1388,137 @@ export default function MealPlansAdminSection({
                           : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
                       }`}
                     >
-                      <span className="text-xs font-black block">💳 Recarga Prepaga VIP</span>
+                      <span className="text-xs font-black block">💳 Recarga VIP</span>
                       <span className={`text-[10px] block mt-0.5 ${form.plan_mode === PLAN_MODES.PREPAID_WALLET ? 'text-violet-100' : 'text-stone-400'}`}>
-                        Saldo libre + % OFF en toda la carta
+                        Saldo + % OFF en carta
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setForm(prev => ({ ...prev, plan_mode: PLAN_MODES.FIADO_TOPE }))}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        form.plan_mode === PLAN_MODES.FIADO_TOPE
+                          ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                          : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                      }`}
+                    >
+                      <span className="text-xs font-black block">🤝 Fiado con Tope</span>
+                      <span className={`text-[10px] block mt-0.5 ${form.plan_mode === PLAN_MODES.FIADO_TOPE ? 'text-amber-100' : 'text-stone-400'}`}>
+                        Cupo + recargo / fidelidad
                       </span>
                     </button>
                   </div>
                 </div>
 
-                {form.plan_mode === PLAN_MODES.PREPAID_WALLET ? (
+                {form.plan_mode === PLAN_MODES.FIADO_TOPE ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Tope Máximo Deuda ($)
+                        </label>
+                        <input
+                          type="number"
+                          step="10000"
+                          min="0"
+                          value={form.fiado_limit === 0 ? '' : form.fiado_limit}
+                          onChange={e => setForm(prev => ({ ...prev, fiado_limit: Number(e.target.value) || 0 }))}
+                          placeholder="150000"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-amber-800"
+                        />
+                        <span className="text-[10px] text-stone-400 block mt-0.5">0 = sin tope.</span>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Recargo Base Fiado (%)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="30"
+                          step="0.5"
+                          value={form.base_surcharge_pct === 0 ? '' : form.base_surcharge_pct}
+                          onChange={e => setForm(prev => ({ ...prev, base_surcharge_pct: Number(e.target.value) || 0 }))}
+                          placeholder="3"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-black text-stone-900"
+                        />
+                        <span className="text-[10px] text-stone-400 block mt-0.5">Ej: 3% por fiar.</span>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                          Plazo Pago (Días)
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="60"
+                          value={form.payment_due_days === 0 ? '' : form.payment_due_days}
+                          onChange={e => setForm(prev => ({ ...prev, payment_due_days: Number(e.target.value) || 15 }))}
+                          placeholder="15"
+                          className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-bold"
+                        />
+                        <span className="text-[10px] text-stone-400 block mt-0.5">Marca mora tras plazo.</span>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 space-y-2.5">
+                      <label className="flex items-center gap-2 text-xs font-black text-amber-950 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(form.loyalty_enabled)}
+                          onChange={e => setForm(prev => ({ ...prev, loyalty_enabled: e.target.checked }))}
+                          className="w-4 h-4 accent-amber-600 cursor-pointer"
+                        />
+                        <span>🏆 Premiar frecuencia y pago puntual (bajar recargo automáticamente)</span>
+                      </label>
+
+                      {form.loyalty_enabled && (
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div>
+                            <label className="block text-[10px] font-bold text-amber-900 mb-0.5">
+                              Pedidos/30d → 0%
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              value={form.loyalty_tier1_orders}
+                              onChange={e => setForm(prev => ({ ...prev, loyalty_tier1_orders: Number(e.target.value) || 8 }))}
+                              className="w-full px-2 py-1.5 rounded-lg border border-amber-300 bg-white font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-amber-900 mb-0.5">
+                              Pedidos/30d → OFF
+                            </label>
+                            <input
+                              type="number"
+                              min="2"
+                              value={form.loyalty_tier2_orders}
+                              onChange={e => setForm(prev => ({ ...prev, loyalty_tier2_orders: Number(e.target.value) || 15 }))}
+                              className="w-full px-2 py-1.5 rounded-lg border border-amber-300 bg-white font-bold"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-bold text-amber-900 mb-0.5">
+                              Descuento Nivel 2 (%)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              max="30"
+                              value={form.loyalty_tier2_discount_pct}
+                              onChange={e => setForm(prev => ({ ...prev, loyalty_tier2_discount_pct: Number(e.target.value) || 5 }))}
+                              className="w-full px-2 py-1.5 rounded-lg border border-amber-300 bg-white font-bold"
+                            />
+                          </div>
+                        </div>
+                      )}
+                      <p className="text-[10px] text-amber-900/80 leading-snug">
+                        Solo aplica con sesión iniciada en Google. Si el cliente tiene saldo vencido (&gt;{form.payment_due_days || 15}d), vuelve a tarifa base (+{form.base_surcharge_pct || 0}%).
+                      </p>
+                    </div>
+                  </div>
+                ) : form.plan_mode === PLAN_MODES.PREPAID_WALLET ? (
                   <div className="space-y-3 pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>

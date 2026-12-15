@@ -374,6 +374,47 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
     const usedCredits = Math.max(0, validOrders.length + manualAdj);
     const remainingCredits = Math.max(0, totalCredits - usedCredits);
 
+    // Métricas de Fiado con Tope (deuda actual, pedidos últimos 30 días, mora)
+    let fiadoCurrentDebt = 0;
+    let fiadoOrdersLast30d = 0;
+    let fiadoHasOverdue = false;
+    const phone10 = normalizePhoneDigits(plan.customer_phone);
+    if (planMode === PLAN_MODES.FIADO_TOPE || planMode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
+      let fiadoOrders = [];
+      if (phone10.length >= 10) {
+        const { data: phoneOrders } = await supabase
+          .from('orders')
+          .select('id, created_at, status, total_amount, paid_amount, payment_status, payment_method, delivery_notes')
+          .eq('brand_id', brandId)
+          .neq('status', 'cancelled')
+          .ilike('customer_phone', `%${phone10}%`)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (Array.isArray(phoneOrders)) fiadoOrders = phoneOrders;
+      }
+      const nowMs = Date.now();
+      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+      const dueDaysMs = (Number(plan.payment_due_days) || 15) * 24 * 60 * 60 * 1000;
+
+      fiadoOrders.forEach(ord => {
+        const createdMs = new Date(ord.created_at).getTime();
+        if (nowMs - createdMs <= thirtyDaysMs) {
+          fiadoOrdersLast30d += 1;
+        }
+        const isFiadoUnpaid =
+          ord.payment_status === 'pending' ||
+          String(ord.payment_method || '').toLowerCase().includes('fiado') ||
+          String(ord.delivery_notes || '').toLowerCase().includes('fiado');
+        const rem = Math.max(0, (Number(ord.total_amount) || 0) - (Number(ord.paid_amount) || 0));
+        if (isFiadoUnpaid && rem > 0) {
+          fiadoCurrentDebt += rem;
+          if (nowMs - createdMs > dueDaysMs) {
+            fiadoHasOverdue = true;
+          }
+        }
+      });
+    }
+
     // Consumo de billetera prepaga: lee [WALLET:monto] si existe, o fallback a discount_amount
     const walletOrdersSpent = validOrders.reduce((sum, ord) => {
       const reason = String(ord.discount_reason || '');
@@ -400,6 +441,9 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
       walletTotalLoaded,
       walletSpent,
       walletRemaining,
+      fiadoCurrentDebt,
+      fiadoOrdersLast30d,
+      fiadoHasOverdue,
       ordersHistory: validOrders
     };
   } catch (err) {
@@ -486,7 +530,89 @@ export function buildPlanPromoObject(plan, programConfig = null, usage = null) {
     allow_hybrid_upgrade: true,
     wallet_discount_pct: Number(plan.wallet_discount_pct) || 0,
     wallet_remaining_balance: walletRemaining,
+    fiado_limit: Number(plan.fiado_limit) || 0,
+    base_surcharge_pct: Number(plan.base_surcharge_pct ?? 3),
+    payment_due_days: Number(plan.payment_due_days ?? 15),
+    loyalty_enabled: plan.loyalty_enabled !== false,
+    loyalty_tier1_orders: Number(plan.loyalty_tier1_orders ?? 8),
+    loyalty_tier2_orders: Number(plan.loyalty_tier2_orders ?? 15),
+    loyalty_tier2_discount_pct: Number(plan.loyalty_tier2_discount_pct ?? 5),
+    fiado_current_debt: Number(usage?.fiadoCurrentDebt ?? 0),
+    fiado_orders_30d: Number(usage?.fiadoOrdersLast30d ?? 0),
+    fiado_has_overdue: Boolean(usage?.fiadoHasOverdue),
     require_google_auth: true
+  };
+}
+
+export function evaluateFiadoTopePricing(planOrPromo, cartTotal = 0, liveMetrics = null) {
+  const safeTotal = Math.max(0, Number(cartTotal) || 0);
+  const fiadoLimit = Math.max(0, Number(planOrPromo?.fiado_limit) || 0);
+  const baseSurchargePct = Number(planOrPromo?.base_surcharge_pct ?? 3);
+  const loyaltyEnabled = planOrPromo?.loyalty_enabled !== false;
+  const tier1Orders = Math.max(1, Number(planOrPromo?.loyalty_tier1_orders ?? 8));
+  const tier2Orders = Math.max(tier1Orders + 1, Number(planOrPromo?.loyalty_tier2_orders ?? 15));
+  const tier2DiscountPct = Math.max(0, Number(planOrPromo?.loyalty_tier2_discount_pct ?? 5));
+
+  const currentDebt = Math.max(
+    0,
+    Number(liveMetrics?.currentDebt ?? planOrPromo?.fiado_current_debt ?? 0)
+  );
+  const orders30d = Math.max(
+    0,
+    Number(liveMetrics?.orders30d ?? planOrPromo?.fiado_orders_30d ?? 0)
+  );
+  const hasOverdue = Boolean(liveMetrics?.hasOverdue ?? planOrPromo?.fiado_has_overdue);
+
+  let effectiveRatePct = baseSurchargePct;
+  let tierLabel = baseSurchargePct > 0 ? `Recargo Fiado (+${baseSurchargePct}%)` : 'Tarifa Carta (0%)';
+  let tierStatus = 'base'; // 'base' | 'overdue' | 'tier1_zero' | 'tier2_discount'
+
+  if (hasOverdue) {
+    effectiveRatePct = baseSurchargePct;
+    tierLabel = `Saldo vencido · Tarifa base (+${baseSurchargePct}%)`;
+    tierStatus = 'overdue';
+  } else if (loyaltyEnabled && orders30d >= tier2Orders && tier2DiscountPct > 0) {
+    effectiveRatePct = -tier2DiscountPct;
+    tierLabel = `Nivel VIP Puntual (-${tier2DiscountPct}% OFF)`;
+    tierStatus = 'tier2_discount';
+  } else if (loyaltyEnabled && orders30d >= tier1Orders) {
+    effectiveRatePct = 0;
+    tierLabel = 'Nivel Frecuente Puntual (0% recargo)';
+    tierStatus = 'tier1_zero';
+  }
+
+  const adjustmentAmount = Math.round(safeTotal * (effectiveRatePct / 100)); // >0 surcharge, <0 discount
+  const surchargeAmount = Math.max(0, adjustmentAmount);
+  const loyaltyDiscountAmount = Math.max(0, -adjustmentAmount);
+  const finalOrderTotal = Math.max(0, safeTotal + adjustmentAmount);
+  const remainingCredit = fiadoLimit > 0 ? Math.max(0, fiadoLimit - currentDebt) : Infinity;
+  const projectedDebt = currentDebt + finalOrderTotal;
+  const isOverLimit = fiadoLimit > 0 && projectedDebt > fiadoLimit;
+  const excessOverLimit = isOverLimit ? projectedDebt - fiadoLimit : 0;
+
+  return {
+    fiadoLimit,
+    currentDebt,
+    remainingCredit,
+    projectedDebt,
+    isOverLimit,
+    excessOverLimit,
+    orders30d,
+    hasOverdue,
+    effectiveRatePct,
+    tierLabel,
+    tierStatus,
+    surchargeAmount,
+    loyaltyDiscountAmount,
+    finalOrderTotal,
+    nextTierOrdersNeeded:
+      hasOverdue || !loyaltyEnabled
+        ? 0
+        : orders30d < tier1Orders
+          ? tier1Orders - orders30d
+          : orders30d < tier2Orders
+            ? tier2Orders - orders30d
+            : 0
   };
 }
 

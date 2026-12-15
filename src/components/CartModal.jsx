@@ -40,7 +40,9 @@ import {
   fetchPlanUsage,
   buildPlanPromoObject,
   getMealPlanProgramConfig,
-  evaluateMealPlanCartDiscount
+  evaluateMealPlanCartDiscount,
+  evaluateFiadoTopePricing,
+  PLAN_MODES
 } from "@/utils/mealPlans";
 import { safeStorage as localStorage, safeSessionStorage as sessionStorage } from "@/utils/safeStorage";
 import { createClientOrderId, submitOrderResilient } from "@/services/orderSync";
@@ -389,10 +391,13 @@ export default function CartModal({ open, onClose }) {
   const calculateDiscountForPromo = useCallback((promo, cartItems, cartTotal) => {
     if (!promo) return 0;
 
-    // CANDADO SEGURIDAD GOOGLE + TIQUETERA / BILLETERA PREPAGA VIP:
+    // CANDADO SEGURIDAD GOOGLE + TIQUETERA / BILLETERA PREPAGA / FIADO CON TOPE:
     if (promo.is_meal_plan) {
       if (promo.require_google_auth !== false && !authUser?.email) {
         return 0;
+      }
+      if (promo.plan_mode === PLAN_MODES.FIADO_TOPE) {
+        return evaluateFiadoTopePricing(promo, cartTotal).loyaltyDiscountAmount;
       }
       return evaluateMealPlanCartDiscount(promo, cartItems, cartTotal).discountAmount;
     }
@@ -459,8 +464,15 @@ export default function CartModal({ open, onClose }) {
 
   const mealPlanBreakdown = useMemo(() => {
     if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE) return null;
     return evaluateMealPlanCartDiscount(effectivePromo, items, total);
   }, [effectivePromo, items, total, mealPlanGoogleLocked]);
+
+  const fiadoTopeEval = useMemo(() => {
+    if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (effectivePromo.plan_mode !== PLAN_MODES.FIADO_TOPE) return null;
+    return evaluateFiadoTopePricing(effectivePromo, total);
+  }, [effectivePromo, total, mealPlanGoogleLocked]);
 
   // 4. Discount amount
   const discountAmount = useMemo(() => {
@@ -587,8 +599,9 @@ export default function CartModal({ open, onClose }) {
     const delivery = fulfillmentType === 'delivery' ? deliveryFee : 0;
     const packaging = (fulfillmentType === 'takeaway' || fulfillmentType === 'delivery') ? packagingFeeTotal : 0;
     const subtotalAfterDiscount = Math.max(0, total - discountAmount);
-    return subtotalAfterDiscount + delivery + packaging + serviceFeeAmount;
-  }, [fulfillmentType, total, discountAmount, deliveryFee, packagingFeeTotal, serviceFeeAmount]);
+    const fiadoSurcharge = fiadoTopeEval?.surchargeAmount || 0;
+    return subtotalAfterDiscount + fiadoSurcharge + delivery + packaging + serviceFeeAmount;
+  }, [fulfillmentType, total, discountAmount, fiadoTopeEval?.surchargeAmount, deliveryFee, packagingFeeTotal, serviceFeeAmount]);
 
   const handleApplyCoupon = async (codeToApply) => {
     const rawCode = (typeof codeToApply === 'string' ? codeToApply : couponInput).trim();
@@ -609,12 +622,13 @@ export default function CartModal({ open, onClose }) {
 
       if (matchedMealPlan) {
         const usageRes = await fetchPlanUsage(supabase, activeBrandId, matchedMealPlan);
-        if (usageRes.remainingCredits <= 0) {
+        const mode = matchedMealPlan.plan_mode || PLAN_MODES.CREDITS;
+        if (mode === PLAN_MODES.CREDITS && usageRes.remainingCredits <= 0) {
           toast.error(`Tu Plan Tiquetera (${matchedMealPlan.code}) ya agotó sus ${usageRes.totalCredits} créditos. ¡Contáctanos para renovarlo!`);
           return;
         }
         saveActiveMemberSession(activeBrandId, matchedMealPlan);
-        const planPromo = buildPlanPromoObject(matchedMealPlan, mealPlanProgramConfig);
+        const planPromo = buildPlanPromoObject(matchedMealPlan, mealPlanProgramConfig, usageRes);
         setAppliedCoupon(planPromo);
         localStorage.setItem("aa_applied_coupon", JSON.stringify(planPromo));
         if (matchedMealPlan.customer_name) setCustomerName(matchedMealPlan.customer_name);
@@ -1887,6 +1901,38 @@ export default function CartModal({ open, onClose }) {
               >
                 Google
               </button>
+            </div>
+          )}
+
+          {fiadoTopeEval && (
+            <div className={`mb-2 p-2.5 rounded-xl border text-[11px] space-y-1 ${
+              fiadoTopeEval.isOverLimit
+                ? 'bg-rose-50 border-rose-300 text-rose-900'
+                : 'bg-amber-50/80 border-amber-200 text-amber-950'
+            }`}>
+              <div className="flex items-center justify-between font-black">
+                <span>🤝 Cuenta Fiada VIP (#{effectivePromo.code})</span>
+                <span className={fiadoTopeEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
+                  {fiadoTopeEval.tierLabel}
+                </span>
+              </div>
+              {fiadoTopeEval.surchargeAmount > 0 && (
+                <div className="flex items-center justify-between text-amber-900">
+                  <span>Recargo por fiado (+{fiadoTopeEval.effectiveRatePct}%)</span>
+                  <span className="font-bold">+{formatCOP(fiadoTopeEval.surchargeAmount)}</span>
+                </div>
+              )}
+              {fiadoTopeEval.fiadoLimit > 0 && (
+                <div className="flex items-center justify-between text-[10px] text-stone-600">
+                  <span>Cupo disponible: <strong>{formatCOP(fiadoTopeEval.remainingCredit)}</strong> / {formatCOP(fiadoTopeEval.fiadoLimit)}</span>
+                  <span>{fiadoTopeEval.orders30d} ped./30d</span>
+                </div>
+              )}
+              {fiadoTopeEval.isOverLimit && (
+                <p className="font-black text-rose-700 pt-0.5">
+                  ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoTopeEval.excessOverLimit)}. Abona primero o paga hoy por otro medio.
+                </p>
+              )}
             </div>
           )}
 
