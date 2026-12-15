@@ -1,6 +1,13 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useCRM } from '../../hooks/useCRM';
 import { useAuth } from '../../context/AuthContext';
+import { supabase } from '../../config/supabase';
+import {
+  getConfiguredMealPlans,
+  normalizePhoneDigits,
+  getPlanMode,
+  PLAN_MODES,
+} from '../../utils/mealPlans';
 import { 
   Users, Search, Filter, MessageSquare, Phone, 
   ChevronRight, Calendar, DollarSign, TrendingUp,
@@ -96,10 +103,73 @@ export default function CustomerDirectory() {
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [viewMode, setViewMode] = useState('active'); // 'active' | 'archived'
   const [openStageMenuKey, setOpenStageMenuKey] = useState(null);
+  const [vipPlans, setVipPlans] = useState([]);
 
+  const brandId = activeBrand?.id;
   const brandName = activeBrand?.name || 'Boku Bento';
 
-  const sourceList = viewMode === 'archived' ? archivedCustomers : customers;
+  useEffect(() => {
+    let cancelled = false;
+    if (!brandId) return;
+    supabase
+      .from('restaurant_settings')
+      .select('brand_concepts')
+      .eq('brand_id', brandId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data) {
+          setVipPlans(getConfiguredMealPlans(data).filter(p => p && p.status !== 'cancelled'));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [brandId]);
+
+  const rawSourceList = viewMode === 'archived' ? archivedCustomers : customers;
+
+  // Enriquecer cada cliente con su Plan VIP activo y saldo fiado real (fuente única de verdad)
+  const sourceList = useMemo(() => {
+    return (rawSourceList || []).map(c => {
+      const p10 = normalizePhoneDigits(c.phone);
+      const cleanName = String(c.name || '').trim().toLowerCase();
+      const vipPlan =
+        vipPlans.find(p => {
+          const vp10 = normalizePhoneDigits(p.customer_phone);
+          if (p10.length >= 7 && vp10.length >= 7 && p10 === vp10) return true;
+          const vName = String(p.customer_name || '').trim().toLowerCase();
+          if (cleanName && vName && (vName === cleanName || cleanName.includes(vName) || vName.includes(cleanName))) {
+            return true;
+          }
+          return false;
+        }) || null;
+
+      const pendingDebt = (c.orderHistory || []).reduce((sum, o) => {
+        if (!o || o.status === 'cancelled') return sum;
+        const isUnpaid =
+          o.payment_status === 'pending' ||
+          String(o.payment_method || '').toLowerCase().includes('fiado') ||
+          String(o.delivery_notes || '').toLowerCase().includes('fiado');
+        if (!isUnpaid) return sum;
+        const rem = Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0));
+        return sum + rem;
+      }, 0);
+
+      return { ...c, vipPlan, pendingDebt };
+    });
+  }, [rawSourceList, vipPlans]);
+
+  const fiadoCustomersCount = useMemo(
+    () => sourceList.filter(c => c.pendingDebt > 0).length,
+    [sourceList]
+  );
+  const vipFreqCount = useMemo(
+    () => sourceList.filter(c => c.vipPlan || c.isWhale || c.segment === 'vip' || c.segment === 'frecuente' || c.ordersCount >= 2).length,
+    [sourceList]
+  );
+  const riskCount = useMemo(
+    () => sourceList.filter(c => c.segment === 'dormido' || c.segment === 'perdido').length,
+    [sourceList]
+  );
 
   const filteredCustomers = useMemo(() => {
     return sourceList.filter(c => {
@@ -113,10 +183,10 @@ export default function CustomerDirectory() {
       let matchesFilter = true;
       if (filterSegment === 'friccion') {
         matchesFilter = c.segment === 'friccion';
-      } else if (filterSegment === 'whales' || filterSegment === 'vip') {
-        matchesFilter = c.isWhale || c.segment === 'vip';
-      } else if (filterSegment === 'frecuente') {
-        matchesFilter = c.segment === 'frecuente' || c.ordersCount >= 2;
+      } else if (filterSegment === 'vip_freq') {
+        matchesFilter = Boolean(c.vipPlan || c.isWhale || c.segment === 'vip' || c.segment === 'frecuente' || c.ordersCount >= 2);
+      } else if (filterSegment === 'fiado') {
+        matchesFilter = c.pendingDebt > 0;
       } else if (filterSegment === 'dormido') {
         matchesFilter = c.segment === 'dormido' || c.segment === 'perdido';
       } else if (filterSegment !== 'all') {
@@ -125,6 +195,9 @@ export default function CustomerDirectory() {
       
       return matchesSearch && matchesFilter;
     }).sort((a, b) => {
+      if (filterSegment === 'fiado') {
+        return (b.pendingDebt || 0) - (a.pendingDebt || 0);
+      }
       if (filterSegment === 'all' || filterSegment === 'friccion') {
         if (a.hasCancelled && !b.hasCancelled) return -1;
         if (!a.hasCancelled && b.hasCancelled) return 1;
@@ -308,80 +381,72 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
           />
         </div>
 
-        {/* Tabs de Filtro */}
+        {/* Tabs de Filtro simplificados y accionables */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 custom-scrollbar w-full md:w-auto">
           <button 
+            type="button"
             onClick={() => setFilterSegment('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+            className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
               filterSegment === 'all' 
-                ? 'bg-gray-900 text-white shadow-xs' 
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                ? 'bg-stone-900 text-white shadow-2xs' 
+                : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
             }`}
           >
-            Todos ({customers.length})
-          </button>
-
-          {stats.frictionCustomers > 0 && (
-            <button 
-              onClick={() => setFilterSegment('friccion')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap ${
-                filterSegment === 'friccion' 
-                  ? 'bg-rose-600 text-white shadow-xs' 
-                  : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-              }`}
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              🚨 Cancelados ({stats.frictionCustomers})
-            </button>
-          )}
-
-          <button 
-            onClick={() => setFilterSegment('whales')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              filterSegment === 'whales' 
-                ? 'bg-amber-500 text-white shadow-xs' 
-                : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-            }`}
-          >
-            <Star className="w-3.5 h-3.5 fill-current" />
-            VIPs ({customers.filter(c => c.isWhale || c.segment === 'vip').length})
+            Todos ({sourceList.length})
           </button>
 
           <button 
-            onClick={() => setFilterSegment('frecuente')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              filterSegment === 'frecuente' 
-                ? 'bg-emerald-600 text-white shadow-xs' 
+            type="button"
+            onClick={() => setFilterSegment('vip_freq')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+              filterSegment === 'vip_freq' 
+                ? 'bg-emerald-600 text-white shadow-2xs' 
                 : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
             }`}
           >
-            <TrendingUp className="w-3.5 h-3.5" />
-            Frecuentes ({customers.filter(c => c.ordersCount >= 2).length})
+            <Star className="w-3.5 h-3.5 fill-current" />
+            VIP & Frecuentes ({vipFreqCount})
           </button>
 
           <button 
+            type="button"
+            onClick={() => setFilterSegment('fiado')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+              filterSegment === 'fiado' 
+                ? 'bg-amber-600 text-white shadow-2xs' 
+                : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            🤝 Con Fiado ({fiadoCustomersCount})
+          </button>
+
+          <button 
+            type="button"
             onClick={() => setFilterSegment('dormido')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
               filterSegment === 'dormido' 
-                ? 'bg-orange-500 text-white shadow-xs' 
+                ? 'bg-orange-600 text-white shadow-2xs' 
                 : 'bg-orange-50 text-orange-800 border border-orange-200 hover:bg-orange-100'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            Inactivos (+21d)
+            En Riesgo +21d ({riskCount})
           </button>
 
-          <button 
-            onClick={() => setFilterSegment('prospecto')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
-              filterSegment === 'prospecto' 
-                ? 'bg-indigo-600 text-white shadow-xs' 
-                : 'bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            Prospectos
-          </button>
+          {stats.frictionCustomers > 0 && (
+            <button 
+              type="button"
+              onClick={() => setFilterSegment('friccion')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all whitespace-nowrap cursor-pointer ${
+                filterSegment === 'friccion' 
+                  ? 'bg-rose-600 text-white shadow-2xs' 
+                  : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Cancelados ({stats.frictionCustomers})
+            </button>
+          )}
 
           {archivedCustomers.length > 0 && (
             <button 
@@ -453,11 +518,32 @@ https://aluna-qrmenu.vercel.app/boku-bento/?src=recuperacion
                         </div>
 
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-gray-900 font-bold text-sm tracking-tight truncate max-w-[220px]">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-stone-900 font-bold text-sm tracking-tight truncate max-w-[200px]">
                               {customer.name}
                             </p>
-                            {customer.isWhale && (
+                            {customer.vipPlan && (() => {
+                              const vm = getPlanMode(customer.vipPlan);
+                              const lbl =
+                                vm === PLAN_MODES.FIADO_MARGIN_FLOOR
+                                  ? '💚 Fiado VIP'
+                                  : vm === PLAN_MODES.FIADO_TOPE
+                                  ? '🤝 Fiado Tope'
+                                  : vm === PLAN_MODES.PREPAID_WALLET
+                                  ? '💳 Prepago'
+                                  : '🎟️ Tiquetera';
+                              return (
+                                <span className="text-[9px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded-full font-black whitespace-nowrap">
+                                  {lbl}
+                                </span>
+                              );
+                            })()}
+                            {customer.pendingDebt > 0 && (
+                              <span className="text-[9px] bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-full font-black tabular-nums whitespace-nowrap">
+                                Debe {formatCurrency(customer.pendingDebt)}
+                              </span>
+                            )}
+                            {!customer.vipPlan && customer.isWhale && (
                               <span className="text-[9px] bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.2 rounded-full font-black uppercase">
                                 VIP
                               </span>
