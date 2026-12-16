@@ -22,6 +22,7 @@ export function InsumosToolbar({
   sortBy = 'name_asc',
   setSortBy,
   isAllLocations = false,
+  hasMultipleLocations = false,
   onOpenLinkModal,
   onOpenBatchModal,
   onOpenCreate
@@ -165,10 +166,10 @@ export function InsumosToolbar({
           </div>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto shrink-0">
-          {!isAllLocations && (
+          {hasMultipleLocations && !isAllLocations && (
             <button
               onClick={onOpenLinkModal}
-              className="flex items-center justify-center gap-1.5 px-3.5 h-9 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold transition-all border border-slate-200 shadow-2xs w-full sm:w-auto"
+              className="flex items-center justify-center gap-1.5 px-3.5 h-9 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold transition-all border border-slate-200 shadow-2xs w-full sm:w-auto cursor-pointer"
             >
               <LinkIcon size={14} className="text-slate-500" />
               Vincular del Catálogo

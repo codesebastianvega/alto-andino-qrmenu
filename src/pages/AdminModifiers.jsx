@@ -15,23 +15,25 @@ const TABS = [
 ];
 
 export default function AdminModifiers() {
-  const { activeLocationId } = useLocation();
+  const { activeLocationId, locations = [] } = useLocation();
+  const hasMultipleLocations = Array.isArray(locations) && locations.length > 1;
+  const effectiveLocationId = hasMultipleLocations ? activeLocationId : 'all';
   const [activeTab, setActiveTab] = useState('inventario');
   const { ingredients, fetchIngredients } = useAdminIngredients();
 
   useEffect(() => {
-    fetchIngredients(activeLocationId);
-  }, [activeLocationId, fetchIngredients]);
+    fetchIngredients(effectiveLocationId);
+  }, [effectiveLocationId, fetchIngredients]);
 
   return (
-    <div className="p-8 w-full max-w-[1600px] mx-auto space-y-8 animate-fade-in">
+    <div className="px-4 sm:px-6 lg:px-8 py-5 pb-24 w-full min-w-0 max-w-full overflow-x-hidden space-y-6 animate-fade-in">
       {/* Tabs Menu */}
-      <div className="flex flex-row overflow-x-auto scrollbar-hide flex-nowrap bg-slate-100 p-1 mb-6 rounded-xl w-full sm:w-fit mx-auto border border-slate-200/80 shadow-2xs sticky top-4 z-40">
+      <div className="flex flex-row overflow-x-auto scrollbar-hide flex-nowrap bg-slate-100 p-1 rounded-xl w-full sm:w-fit mx-auto border border-slate-200/80 shadow-2xs sticky top-4 z-40">
         {TABS.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`whitespace-nowrap shrink-0 px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 ${
+            className={`whitespace-nowrap shrink-0 px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
                 : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/50'
@@ -43,7 +45,7 @@ export default function AdminModifiers() {
         ))}
       </div>
 
-      {activeTab === 'inventario' && <InsumosTab activeLocationId={activeLocationId} />}
+      {activeTab === 'inventario' && <InsumosTab activeLocationId={effectiveLocationId} hasMultipleLocations={hasMultipleLocations} />}
       {activeTab === 'categorias' && <CategoriasTab ingredients={ingredients} />}
       {activeTab === 'proveedores' && <ProveedoresTab ingredients={ingredients} />}
       {activeTab === 'lista_compras' && <ListaComprasTab activeLocationId={activeLocationId} />}

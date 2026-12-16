@@ -7,7 +7,7 @@ import { InsumoFormModal } from './InsumoFormModal';
 import { LinkCatalogModal } from '../LinkCatalogModal';
 import { BatchProductionModal } from '../BatchProductionModal';
 
-export function InsumosTab({ activeLocationId }) {
+export function InsumosTab({ activeLocationId, hasMultipleLocations = false }) {
   const {
     ingredients,
     loading,
@@ -138,6 +138,7 @@ export function InsumosTab({ activeLocationId }) {
         sortBy={sortBy}
         setSortBy={setSortBy}
         isAllLocations={isAllLocations}
+        hasMultipleLocations={hasMultipleLocations}
         onOpenLinkModal={() => setIsLinkModalOpen(true)}
         onOpenBatchModal={() => setBatchModalItem({ is_subrecipe: true })}
         onOpenCreate={openCreate}
