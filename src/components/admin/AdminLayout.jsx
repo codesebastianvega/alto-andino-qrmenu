@@ -131,7 +131,7 @@ export default function AdminLayout() {
 
   useEffect(() => {
     const handleAlunaAction = (e) => {
-      const pageId = e.detail?.target || e.detail?.pageId;
+      const pageId = e.detail?.target || e.detail?.pageId || e.detail?.page;
       if (e.detail?.tab && pageId === 'platforms') {
         try { sessionStorage.setItem('aa_platforms_initial_tab', e.detail.tab); } catch {}
       }
