@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLocation } from '../context/LocationContext';
 import { toast } from '../components/Toast';
 import { getDiscardedOrderIdsSet } from '../utils/customerSync';
+import { parsePlatformOrderTag } from '../utils/deliveryPlatforms';
 
 /**
  * Devuelve el inicio del día actual en UTC considerando la zona horaria
@@ -171,8 +172,8 @@ export function useOperations() {
       .eq('orders.brand_id', brandId)
       .gte('created_at', startOfDay);
 
-    if (!isAllLocations) {
-      query = query.eq('orders.location_id', activeLocationId);
+    if (!isAllLocations && activeLocationId) {
+      query = query.or(`location_id.eq.${activeLocationId},location_id.is.null`, { foreignTable: 'orders' });
     }
 
     const { data, error } = await query;
@@ -299,8 +300,82 @@ export function useOperations() {
         .single();
 
       if (error) throw error;
+
+      // Sincronizar sobrante / faltante de cierre con Finanzas (Libro Mayor + Gastos)
+      if (difference !== 0 && brandId) {
+        try {
+          const { data: brandRow } = await supabase
+            .from('brands')
+            .select('config')
+            .eq('id', brandId)
+            .single();
+          const cfg = brandRow?.config || {};
+          const fin = cfg.financials || {};
+          const accounts = Array.isArray(fin.accounts) ? fin.accounts : [];
+          const cashAcc = accounts.find(a => a.type === 'cash') || accounts[0];
+          const nowIso = new Date().toISOString();
+          const absDiff = Math.abs(Math.round(difference));
+          const noteSuffix = closingNotes ? ` · ${closingNotes}` : '';
+          let nextExpenses = Array.isArray(fin.expenses) ? [...fin.expenses] : [];
+          let nextLedger = Array.isArray(fin.ledger) ? [...fin.ledger] : [];
+
+          if (difference > 0) {
+            nextLedger = [{
+              id: `leg_shift_surplus_${Date.now()}`,
+              timestamp: nowIso,
+              type: 'credit',
+              amount: absDiff,
+              accountId: cashAcc?.id || 'cash',
+              accountName: cashAcc?.name || 'Gaveta Física (Efectivo)',
+              category: 'Arqueo de Caja (Sobrante)',
+              concept: `Sobrante en cierre de turno (esperado $${Math.round(expectedCash).toLocaleString('es-CO')} → contado $${Math.round(actual).toLocaleString('es-CO')})${noteSuffix}`,
+              balanceAfter: Math.round(actual),
+            }, ...nextLedger];
+          } else {
+            nextExpenses = [{
+              id: `exp_shift_short_${Date.now()}`,
+              category: 'Faltante / Fuga de Caja',
+              amount: absDiff,
+              description: `Faltante en cierre de turno (esperado $${Math.round(expectedCash).toLocaleString('es-CO')} → contado $${Math.round(actual).toLocaleString('es-CO')})${noteSuffix}`,
+              beneficiary: closedBy || 'Cierre de Turno',
+              accountId: cashAcc?.id || 'cash',
+              accountName: cashAcc?.name || 'Gaveta Física (Efectivo)',
+              date: nowIso,
+              isCashCountAdjustment: true,
+            }, ...nextExpenses];
+            nextLedger = [{
+              id: `leg_shift_short_${Date.now()}`,
+              timestamp: nowIso,
+              type: 'debit',
+              amount: absDiff,
+              accountId: cashAcc?.id || 'cash',
+              accountName: cashAcc?.name || 'Gaveta Física (Efectivo)',
+              category: 'Arqueo de Caja (Faltante)',
+              concept: `Faltante / fuga en cierre de turno (esperado $${Math.round(expectedCash).toLocaleString('es-CO')} → contado $${Math.round(actual).toLocaleString('es-CO')})${noteSuffix}`,
+              balanceAfter: Math.round(actual),
+            }, ...nextLedger];
+          }
+
+          await supabase
+            .from('brands')
+            .update({
+              config: {
+                ...cfg,
+                financials: { ...fin, expenses: nextExpenses, ledger: nextLedger }
+              }
+            })
+            .eq('id', brandId);
+        } catch (syncErr) {
+          console.warn('[useOperations] No se pudo sincronizar descuadre de cierre a Finanzas:', syncErr);
+        }
+      }
+
       setActiveShift(null);
-      toast.success('Turno de caja cerrado exitosamente');
+      toast.success(
+        difference === 0
+          ? 'Turno cerrado y cuadrado exacto'
+          : `Turno cerrado (${difference > 0 ? 'sobrante' : 'faltante'} sincronizado con Finanzas)`
+      );
       return { data, error: null };
     } catch (err) {
       console.error('[useOperations] closeCashShift error:', err);
@@ -480,13 +555,10 @@ export function useOperations() {
       byPaymentMethod[name].count += 1;
     };
 
-    payments.forEach(p => {
-      const rawName = p.payment_methods?.name || 'Otro';
-      const type = p.payment_methods?.type || 'other';
-      const amt = Number(p.amount || 0);
-      const key = (rawName + type).toLowerCase();
-
-      if (key.includes('efectivo') || key.includes('cash')) {
+    const classifyPayment = (rawName, type, amt) => {
+      if (!amt || amt <= 0) return;
+      const key = `${rawName || ''} ${type || ''}`.toLowerCase();
+      if (key.includes('efectivo') || key.includes('cash') || key.includes('gaveta')) {
         totalCashSales += amt;
         recordMethod('Efectivo', 'cash', amt);
       } else if (key.includes('nequi') || key.includes('bre-b') || key.includes('breb')) {
@@ -498,7 +570,7 @@ export function useOperations() {
       } else if (key.includes('bancolombia')) {
         totalBancolombiaSales += amt;
         recordMethod('Bancolombia QR', 'transfer', amt);
-      } else if (key.includes('tarjeta') || key.includes('card') || key.includes('débito') || key.includes('crédito') || key.includes('datafono') || key.includes('bold')) {
+      } else if (key.includes('tarjeta') || key.includes('card') || key.includes('débito') || key.includes('crédito') || key.includes('datafono') || key.includes('datáfono') || key.includes('bold')) {
         totalCardSales += amt;
         recordMethod('Datáfono / Bold', 'card', amt);
       } else if (key.includes('transfer')) {
@@ -506,50 +578,64 @@ export function useOperations() {
         recordMethod('Transferencia Bancaria', 'transfer', amt);
       } else {
         totalOtherSales += amt;
-        recordMethod(rawName, type, amt);
+        recordMethod(rawName || 'Otro Medio', type || 'other', amt);
+      }
+    };
+
+    // Indexar pagos registrados hoy en order_payments por order_id (para no omitir pedidos sin filas en order_payments)
+    const orderIdsWithPayments = new Set();
+    const paymentsByOrderId = new Map();
+    payments.forEach(p => {
+      const oid = p.orders?.id;
+      if (oid) {
+        orderIdsWithPayments.add(oid);
+        if (!paymentsByOrderId.has(oid)) paymentsByOrderId.set(oid, []);
+        paymentsByOrderId.get(oid).push(p);
+      } else {
+        classifyPayment(p.payment_methods?.name || 'Otro', p.payment_methods?.type || 'other', Number(p.amount || 0));
       }
     });
 
-    if (payments.length === 0 && delivered.length > 0) {
-      delivered.forEach(o => {
-        const pm = (o.payment_method || '').toLowerCase();
-        // No sumar ajustes históricos al arqueo de caja del turno de hoy
-        if (pm.includes('ajuste histórico')) return;
+    // Procesar pedido por pedido (excluyendo cancelados y plataformas externas como Rappi/Uber/DiDi)
+    validOrders.forEach(o => {
+      if (o.status === 'cancelled') return;
+      if (parsePlatformOrderTag(o)) return;
 
-        const paidAmt = Number(o.paid_amount || 0);
-        if (o.payment_status !== 'paid' && paidAmt <= 0) return;
+      const pm = (o.payment_method || '').toLowerCase();
+      if (pm.includes('ajuste histórico')) return;
 
-        const amt = paidAmt > 0 ? paidAmt : Number(o.total_amount || 0);
+      const orderPayments = (o.order_payments && o.order_payments.length > 0)
+        ? o.order_payments
+        : (paymentsByOrderId.get(o.id) || []);
 
-        if (pm.includes('efectivo') || pm.includes('cash') || pm.includes('gaveta')) {
-          totalCashSales += amt;
-          recordMethod('Efectivo', 'cash', amt);
-        } else if (pm.includes('nequi') || pm.includes('bre-b') || pm.includes('breb')) {
-          totalNequiSales += amt;
-          recordMethod('Nequi / Bre-B', 'transfer', amt);
-        } else if (pm.includes('daviplata')) {
-          totalDaviplataSales += amt;
-          recordMethod('Daviplata', 'transfer', amt);
-        } else if (pm.includes('bancolombia')) {
-          totalBancolombiaSales += amt;
-          recordMethod('Bancolombia QR', 'transfer', amt);
-        } else if (pm.includes('tarjeta') || pm.includes('card') || pm.includes('datafono') || pm.includes('bold')) {
-          totalCardSales += amt;
-          recordMethod('Datáfono / Bold', 'card', amt);
-        } else if (pm.includes('transfer')) {
-          totalBancolombiaSales += amt;
-          recordMethod('Transferencia Bancaria', 'transfer', amt);
-        } else {
-          totalOtherSales += amt;
-          recordMethod(o.payment_method || 'Otro Medio', 'other', amt);
-        }
-      });
-    }
+      if (orderPayments.length > 0) {
+        orderPayments.forEach(p => {
+          classifyPayment(p.payment_methods?.name || 'Otro', p.payment_methods?.type || 'other', Number(p.amount || 0));
+        });
+        return;
+      }
+
+      // Fallback para pedidos pagados sin fila en order_payments (ManualOrderModal / App / pagos rápidos)
+      const paidAmt = Number(o.paid_amount || 0);
+      if (o.payment_status !== 'paid' && paidAmt <= 0) return;
+      const amt = paidAmt > 0 ? paidAmt : Number(o.total_amount || 0);
+      classifyPayment(o.payment_method || 'Otro Medio', 'other', amt);
+    });
+
+    // Pagos registrados hoy correspondientes a pedidos de días anteriores (ej. abonos de fiados viejos cobrados hoy)
+    const todayOrderIds = new Set(validOrders.map(o => o.id));
+    payments.forEach(p => {
+      const oid = p.orders?.id;
+      if (oid && !todayOrderIds.has(oid)) {
+        classifyPayment(p.payment_methods?.name || 'Otro', p.payment_methods?.type || 'other', Number(p.amount || 0));
+      }
+    });
 
     // Cuentas por Cobrar (Fiados) del turno:
-    // Todo pedido no cancelado con saldo pendiente mayor a 0
+    // Todo pedido no cancelado, NO plataforma (Rappi/Uber/DiDi), con saldo pendiente > 0
     const fiadosList = validOrders.filter(o => {
       if (o.status === 'cancelled') return false;
+      if (parsePlatformOrderTag(o)) return false;
       const isPendingOrFiado =
         o.payment_status !== 'paid' ||
         o.payment_method === 'fiado' ||

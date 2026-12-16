@@ -99,7 +99,7 @@ export default function AdminOperations() {
           amount: paymentAmount,
           paymentMethod,
           isHistorical: false,
-          notes: `Cobro en Turno & Caja (#${String(orderId).slice(0, 4).toUpperCase()})`
+          notes: `Cobro en Turno & Caja (#${String(orderId).slice(-4).toUpperCase()})`
         });
       }
 
@@ -141,20 +141,7 @@ export default function AdminOperations() {
     loadStaff();
   }, [activeBrand?.id, activeLocationId, isAllLocations]);
 
-  // Pop-up automático de preconfiguración diaria si la sede no tiene turno abierto
-  useEffect(() => {
-    if (loading) return;
-    const skipKey = `skip_open_shift_${activeBrand?.id}_${activeLocationId || 'all'}`;
-    const wasDismissed = sessionStorage.getItem(skipKey);
-
-    if (!activeShift && !wasDismissed) {
-      setIsOpenShiftModalOpen(true);
-    }
-  }, [loading, activeShift, activeBrand?.id, activeLocationId]);
-
   const handleDismissOpenShift = () => {
-    const skipKey = `skip_open_shift_${activeBrand?.id}_${activeLocationId || 'all'}`;
-    sessionStorage.setItem(skipKey, 'true');
     setIsOpenShiftModalOpen(false);
   };
 
@@ -179,51 +166,51 @@ export default function AdminOperations() {
   const currentLocationName = activeLocation?.name || (isAllLocations ? 'Todas las Sedes' : 'Sede Principal');
 
   return (
-    <div className="p-4 md:p-8 pb-28 max-w-[1700px] mx-auto min-h-screen">
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <header className="flex items-center justify-between mb-8 flex-wrap gap-4">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 pb-24 min-h-screen space-y-6">
+      {/* ── Header Aluna Unificado ──────────────────────────────────────────── */}
+      <header className="bg-white rounded-2xl border border-stone-200/90 px-5 py-4 flex items-center justify-between flex-wrap gap-4 shadow-2xs">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-block w-1.5 h-8 bg-[#2f4131] rounded-full" />
-            <h1 className="text-2xl md:text-3xl font-black text-gray-900 uppercase tracking-tight">
-              Centro de Operaciones
-            </h1>
-          </div>
-          <p className="text-gray-400 text-xs md:text-sm font-medium mt-1 pl-4 flex items-center gap-2">
-            <span>Visión en vivo del turno activo</span>
-            <span>•</span>
-            <span className="text-emerald-700 font-bold">{currentLocationName}</span>
+          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+            Operación en Vivo · {currentLocationName}
+          </span>
+          <h1 className="text-xl font-black text-[#1C2B1E] tracking-tight mt-1.5 leading-none">
+            Turno & Caja
+          </h1>
+          <p className="text-stone-500 text-xs mt-1">
+            Control de gaveta, arqueo del turno, cobro de cartera del día y pulso operativo.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setIsManualOrderModalOpen(true)}
-            className="p-3 bg-[#2f4131] hover:bg-[#243326] text-white rounded-2xl transition-all shadow-sm flex items-center gap-2 font-black text-xs md:text-sm active:scale-95 cursor-pointer"
+            className="px-4 py-2.5 bg-[#1C2B1E] hover:bg-[#2a3f2d] text-white rounded-xl transition-colors shadow-xs flex items-center gap-2 font-black text-xs cursor-pointer"
           >
             <Icon icon="solar:user-plus-bold" className="text-base text-emerald-300" />
             <span>+ Nuevo Pedido / Fiado</span>
           </button>
 
           <button
+            type="button"
             onClick={refresh}
             disabled={loading}
-            className="p-3 bg-white border border-gray-200 rounded-2xl hover:bg-gray-50 text-gray-700 transition-colors shadow-2xs flex items-center gap-2 font-bold text-xs md:text-sm disabled:opacity-50"
+            className="px-3.5 py-2.5 bg-white border border-stone-200 rounded-xl hover:bg-stone-50 text-stone-700 transition-colors flex items-center gap-1.5 font-bold text-xs disabled:opacity-50 cursor-pointer"
           >
-            <Icon icon="solar:restart-bold" className={`text-lg ${loading ? 'animate-spin' : ''}`} />
-            Actualizar
+            <Icon icon="solar:restart-bold" className={`text-base ${loading ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
           </button>
         </div>
       </header>
 
       {loading ? (
         <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#2f4131]" />
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#1C2B1E]" />
         </div>
       ) : (
-        <div className="space-y-8">
-          {/* ── 3.2 Caja del Turno ──────────────────────────────────────── */}
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6">
+        <div className="space-y-6">
+          {/* ── Caja del Turno ──────────────────────────────────────────── */}
+          <div className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-5">
             <ShiftCashSummary
               metrics={metrics}
               orders={orders}
@@ -237,34 +224,35 @@ export default function AdminOperations() {
             />
           </div>
 
-          {/* ── 3.3 Mapa de Mesas ────────────────────────────────────────── */}
-          <div className="bg-[#0F170F] rounded-3xl border border-white/5 shadow-xl p-6">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="w-8 h-8 rounded-xl bg-white/5 flex items-center justify-center text-white/50">
-                <Icon icon="solar:chair-2-bold" width="18" />
+          {/* ── Mapa de Mesas (solo si la marca tiene mesas configuradas) ── */}
+          {tablesWithStatus.length > 0 && (
+            <div className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-5">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-8 h-8 rounded-xl bg-stone-100 flex items-center justify-center text-[#1C2B1E]">
+                  <Icon icon="solar:chair-2-bold" width="18" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-black text-[#1C2B1E] tracking-tight">Mapa de Mesas</h2>
+                  <p className="text-[11px] text-stone-400 font-medium">Estado físico del salón en tiempo real</p>
+                </div>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">En vivo</span>
+                </div>
               </div>
-              <div>
-                <h2 className="text-sm font-bold text-white uppercase tracking-wider">Mapa de Mesas</h2>
-                <p className="text-[10px] text-white/30 font-medium">Estado en tiempo real</p>
-              </div>
-              {/* Pulso live */}
-              <div className="ml-auto flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-[10px] font-bold text-white/30 uppercase tracking-wider">Live</span>
-              </div>
+              <TableMap
+                tablesWithStatus={tablesWithStatus}
+                areas={areas}
+                loading={loading}
+                onUpdateTableStatus={updateTablePhysicalStatus}
+              />
             </div>
-            <TableMap 
-              tablesWithStatus={tablesWithStatus} 
-              areas={areas} 
-              loading={loading} 
-              onUpdateTableStatus={updateTablePhysicalStatus}
-            />
-          </div>
+          )}
 
-          {/* ── 3.4 Inteligencia de Cocina + Feed ────────────────────────── */}
+          {/* ── Inteligencia de Cocina + Feed ────────────────────────── */}
           <KitchenStats orders={orders} liveEvents={liveEvents} loading={loading} />
 
-          {/* 3.5 Active Staff */}
+          {/* ── Equipo en Turno ──────────────────────────────────────── */}
           <div className="h-full">
             <ActiveStaff orders={orders} />
           </div>
