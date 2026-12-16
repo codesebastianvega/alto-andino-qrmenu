@@ -113,7 +113,7 @@ export default function MealPlanVIPBanner({ onOpenCart, onInstallPWA, isPWAInsta
     (plan, showWelcomeToast = false, autoOpenDrawer = false) => {
       if (!plan || !activeBrandId) return;
 
-      const activationKey = `${activeBrandId}_${plan.code}_${plan.id}`;
+      const activationKey = `${activeBrandId}_${plan.code}_${plan.id}_${getPlanMode(plan)}_${plan.updated_at || ''}_${plan.fiado_limit || ''}_${plan.pricing_strategy || ''}_${plan.min_profit_cop || ''}_${plan.vip_discount_pct || ''}_${plan.min_margin_pct || ''}_${plan.wallet_discount_pct || ''}`;
       if (lastActivatedCodeRef.current === activationKey && !showWelcomeToast && !autoOpenDrawer) {
         return; // Ya activado previamente, corta loops infinitos de render
       }

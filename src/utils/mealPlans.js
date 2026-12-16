@@ -307,7 +307,14 @@ export function getConfiguredMealPlans(restaurantSettings) {
 }
 
 export function findSubscriberPlan(plans = [], { code = '', phone = '', email = '' } = {}) {
-  const activePlans = (plans || []).filter(p => p && p.status !== 'paused' && p.status !== 'cancelled');
+  // Ordenar por fecha de actualización/creación más reciente primero para que un plan nuevo/editado siempre prevalezca sobre uno viejo
+  const activePlans = (plans || [])
+    .filter(p => p && p.status !== 'paused' && p.status !== 'cancelled')
+    .sort((a, b) => {
+      const ta = new Date(a.updated_at || a.created_at || 0).getTime();
+      const tb = new Date(b.updated_at || b.created_at || 0).getTime();
+      return tb - ta;
+    });
   const cleanCode = String(code || '').trim().toUpperCase();
   const cleanPhone = normalizePhoneDigits(phone);
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -383,10 +390,15 @@ export function getActiveMemberSession(brandId, configuredPlans = [], authUserEm
     const parsed = JSON.parse(raw);
     if (!parsed) return null;
 
-    const matched = findSubscriberPlan(configuredPlans, {
-      code: parsed.planCode,
+    // Primero buscar el plan activo más reciente por correo o teléfono (evita quedar pegado a un planCode viejo en localStorage)
+    const byIdentity = findSubscriberPlan(configuredPlans, {
       phone: parsed.customerPhone,
       email: parsed.customerEmail
+    });
+    if (byIdentity) return byIdentity;
+
+    const matched = findSubscriberPlan(configuredPlans, {
+      code: parsed.planCode
     });
     return matched || null;
   } catch {

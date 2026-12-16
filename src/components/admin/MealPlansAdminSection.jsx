@@ -567,14 +567,34 @@ export default function MealPlansAdminSection({
       dietary_notes: form.dietary_notes.trim() || autoNotes,
       status: existingPlan?.status || 'active',
       cycle_start_at: editingPlanId
-        ? plans.find(p => (p.id || p.code) === editingPlanId)?.cycle_start_at || new Date().toISOString()
+        ? existingPlan?.cycle_start_at || new Date().toISOString()
         : new Date().toISOString(),
-      created_at: new Date().toISOString()
+      created_at: existingPlan?.created_at || new Date().toISOString(),
+      updated_at: new Date().toISOString()
     };
 
-    const nextPlans = editingPlanId
+    const newPhoneDigits = String(newPlanObj.customer_phone || '').replace(/\D/g, '').slice(-10);
+    const newEmailLower = String(newPlanObj.customer_email || '').trim().toLowerCase();
+
+    // Si este plan queda activo, pausar automáticamente cualquier otro plan activo anterior del mismo cliente (evita conflictos Tiquetera vs Fiado VIP)
+    const isSameCustomer = (p) => {
+      if ((p.id || p.code) === (newPlanObj.id || newPlanObj.code)) return false;
+      const pPhone = String(p.customer_phone || '').replace(/\D/g, '').slice(-10);
+      const pEmail = String(p.customer_email || '').trim().toLowerCase();
+      return (newPhoneDigits.length >= 10 && pPhone === newPhoneDigits) || (newEmailLower && pEmail === newEmailLower);
+    };
+
+    const basePlans = editingPlanId
       ? plans.map(p => ((p.id || p.code) === editingPlanId ? newPlanObj : p))
       : [newPlanObj, ...plans];
+
+    const nextPlans = newPlanObj.status !== 'paused'
+      ? basePlans.map(p =>
+          isSameCustomer(p) && p.status !== 'paused' && p.status !== 'cancelled'
+            ? { ...p, status: 'paused', paused_at: new Date().toISOString() }
+            : p
+        )
+      : basePlans;
 
     const ok = await persistMealPlansConcept(nextPlans, programConfig);
     if (ok) {

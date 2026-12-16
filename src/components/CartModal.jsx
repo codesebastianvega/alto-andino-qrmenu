@@ -376,7 +376,19 @@ export default function CartModal({ open, onClose }) {
       if (e?.detail) {
         setSkipPlanCreditForOrder(false);
         setAppliedCoupon(prev => {
-          if (prev?.id === e.detail.id && prev?.code === e.detail.code && prev?.discount_amount === e.detail.discount_amount) {
+          if (
+            prev?.id === e.detail.id &&
+            prev?.code === e.detail.code &&
+            prev?.discount_amount === e.detail.discount_amount &&
+            prev?.plan_mode === e.detail.plan_mode &&
+            prev?.fiado_limit === e.detail.fiado_limit &&
+            prev?.pricing_strategy === e.detail.pricing_strategy &&
+            prev?.min_profit_cop === e.detail.min_profit_cop &&
+            prev?.vip_discount_pct === e.detail.vip_discount_pct &&
+            prev?.min_margin_pct === e.detail.min_margin_pct &&
+            prev?.wallet_discount_pct === e.detail.wallet_discount_pct &&
+            prev?.value === e.detail.value
+          ) {
             return prev;
           }
           return e.detail;
@@ -469,7 +481,12 @@ export default function CartModal({ open, onClose }) {
 
   const mealPlanBreakdown = useMemo(() => {
     if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
-    if (effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE) return null;
+    if (
+      effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE ||
+      effectivePromo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+    ) {
+      return null;
+    }
     return evaluateMealPlanCartDiscount(effectivePromo, items, total);
   }, [effectivePromo, items, total, mealPlanGoogleLocked]);
 
@@ -532,10 +549,10 @@ export default function CartModal({ open, onClose }) {
   const activeMemberPlanSession = useMemo(() => {
     if (!activeBrandId) return null;
     const configuredPlans = getConfiguredMealPlans(settings);
-    return getActiveMemberSession(activeBrandId, configuredPlans);
-  }, [activeBrandId, settings, open]);
+    return getActiveMemberSession(activeBrandId, configuredPlans, authUser?.email || '');
+  }, [activeBrandId, settings, open, authUser?.email]);
 
-  // Si el dispositivo tiene una Tiquetera BOKU Fit activa o guardó un cupón durante la pausa, sincronizar al abrir el carrito
+  // Si el dispositivo tiene un Plan VIP activo (Tiquetera / Recarga / Fiado VIP) o guardó un cupón durante la pausa, sincronizar al abrir el carrito
   useEffect(() => {
     if (!open || !activeBrandId) return;
 
@@ -549,13 +566,34 @@ export default function CartModal({ open, onClose }) {
         if (activeMemberPlanSession.dietary_notes) parts.push(activeMemberPlanSession.dietary_notes);
         setDeliveryNotes(parts.join(' • '));
       }
-      if (!appliedCoupon && !skipPlanCreditForOrder) {
+      if (!skipPlanCreditForOrder && (!appliedCoupon || appliedCoupon.is_meal_plan)) {
         const planPromo = buildPlanPromoObject(activeMemberPlanSession, mealPlanProgramConfig);
         if (planPromo) {
-          setAppliedCoupon(planPromo);
-          localStorage.setItem("aa_applied_coupon", JSON.stringify(planPromo));
+          const isDifferent =
+            !appliedCoupon ||
+            appliedCoupon.id !== planPromo.id ||
+            appliedCoupon.code !== planPromo.code ||
+            appliedCoupon.plan_mode !== planPromo.plan_mode ||
+            appliedCoupon.fiado_limit !== planPromo.fiado_limit ||
+            appliedCoupon.pricing_strategy !== planPromo.pricing_strategy ||
+            appliedCoupon.min_profit_cop !== planPromo.min_profit_cop ||
+            appliedCoupon.vip_discount_pct !== planPromo.vip_discount_pct ||
+            appliedCoupon.min_margin_pct !== planPromo.min_margin_pct ||
+            appliedCoupon.wallet_discount_pct !== planPromo.wallet_discount_pct ||
+            appliedCoupon.value !== planPromo.value;
+          if (isDifferent) {
+            setAppliedCoupon(planPromo);
+            localStorage.setItem("aa_applied_coupon", JSON.stringify(planPromo));
+          }
         }
       }
+      return;
+    }
+
+    // Si ya no tiene plan activo pero quedó un cupón de plan viejo pegado en localStorage, limpiarlo
+    if (appliedCoupon?.is_meal_plan) {
+      setAppliedCoupon(null);
+      localStorage.removeItem("aa_applied_coupon");
       return;
     }
 
