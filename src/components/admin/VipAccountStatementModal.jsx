@@ -229,6 +229,8 @@ export default function VipAccountStatementModal({
       monthCount,
       totalBilled,
       totalNetProfit,
+      totalCount: enrichedOrders.length,
+      monthMarginPct: monthBilled > 0 ? Math.round((monthNetProfit / monthBilled) * 100) : 0,
       marginPct: totalBilled > 0 ? Math.round((totalNetProfit / totalBilled) * 100) : 0,
     };
   }, [enrichedOrders, plan]);
@@ -244,6 +246,20 @@ export default function VipAccountStatementModal({
     }
     return enrichedOrders;
   }, [enrichedOrders, filterMode]);
+
+  const tableTotals = useMemo(() => {
+    return filteredOrders.reduce(
+      (acc, o) => ({
+        regular: acc.regular + (o.regularSum || 0),
+        savings: acc.savings + (o.clientSavings || 0),
+        charged: acc.charged + (o.foodRevenue || 0),
+        cost: acc.cost + (o.costSum || 0),
+        profit: acc.profit + (o.netProfit || 0),
+        debt: acc.debt + (o.pendingDebt || 0),
+      }),
+      { regular: 0, savings: 0, charged: 0, cost: 0, profit: 0, debt: 0 }
+    );
+  }, [filteredOrders]);
 
   const billingInfo = useMemo(() => getNextBillingDueDate(plan), [plan]);
   const planMode = getPlanMode(plan);
@@ -456,22 +472,23 @@ export default function VipAccountStatementModal({
               )}
             </div>
 
-            {/* KPI 4: Tu Ganancia Neta Real */}
+            {/* KPI 4: Ganancia sobre Insumos (Este mes + Histórico claro) */}
             <div className="rounded-2xl p-4 border border-emerald-200 bg-emerald-50/70">
               <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-emerald-800">
-                <span>Tu Ganancia Neta Real</span>
+                <span>Ganancia Insumos (Mes)</span>
                 <TrendingUp className="w-3.5 h-3.5 text-emerald-700" />
               </div>
               <p className={`text-xl font-black mt-1 tabular-nums ${
-                metrics.totalNetProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
+                metrics.monthNetProfit >= 0 ? 'text-emerald-800' : 'text-rose-700'
               }`}>
-                {metrics.totalNetProfit >= 0 ? '+' : ''}{formatCOP(metrics.totalNetProfit)}
+                {metrics.monthNetProfit >= 0 ? '+' : ''}{formatCOP(metrics.monthNetProfit)}
               </p>
-              <p className="text-[11px] text-emerald-900/80 mt-0.5">
-                Este mes: <strong>{formatCOP(metrics.monthNetProfit)}</strong> · Margen {metrics.marginPct}%
+              <p className="text-[11px] text-emerald-900/85 mt-0.5">
+                Margen {metrics.monthMarginPct}% este mes · Histórica ({metrics.totalCount} ped.):{' '}
+                <strong>{metrics.totalNetProfit >= 0 ? '+' : ''}{formatCOP(metrics.totalNetProfit)}</strong>
               </p>
-              <p className="text-[10px] text-emerald-800/70 mt-1">
-                Calculado sobre costo real de recetas
+              <p className="text-[10px] text-emerald-800/75 mt-1">
+                Cobrado − costo de receta (antes de arriendo/nómina)
               </p>
             </div>
           </div>
@@ -606,6 +623,15 @@ export default function VipAccountStatementModal({
             </div>
           </div>
 
+          {/* Ayuda de lectura de columnas */}
+          <div className="rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong className="text-stone-900">💡 Cómo leer esta tabla:</strong>{' '}
+              <strong>Ahorro cliente</strong> = Carta − Cobrado ·{' '}
+              <strong>Ganancia insumos</strong> = Cobrado − Costo de receta (lo que queda libre después de ingredientes, antes de gastos fijos).
+            </span>
+          </div>
+
           {/* Tabla Cronológica con Rentabilidad Real */}
           <div className="rounded-2xl bg-white border border-stone-200 overflow-hidden">
             {loading ? (
@@ -624,9 +650,10 @@ export default function VipAccountStatementModal({
                       <th className="py-2.5 px-3">Fecha y Hora</th>
                       <th className="py-2.5 px-3">Qué Pidió</th>
                       <th className="py-2.5 px-3 text-right">Carta</th>
+                      <th className="py-2.5 px-3 text-right">Ahorro Cliente</th>
                       <th className="py-2.5 px-3 text-right">Cobrado</th>
                       <th className="py-2.5 px-3 text-right">Costo Receta</th>
-                      <th className="py-2.5 px-3 text-right">Tu Ganancia</th>
+                      <th className="py-2.5 px-3 text-right" title="Cobrado menos costo de ingredientes (receta)">Ganancia Insumos</th>
                       <th className="py-2.5 px-3 text-right">Estado</th>
                     </tr>
                   </thead>
@@ -642,6 +669,10 @@ export default function VipAccountStatementModal({
                         minute: '2-digit',
                         hour12: true,
                       });
+                      const discountPct =
+                        ord.regularSum > 0 && ord.clientSavings > 0
+                          ? Math.round((ord.clientSavings / ord.regularSum) * 100)
+                          : 0;
                       return (
                         <tr key={ord.id} className="hover:bg-stone-50/80 transition-colors">
                           <td className="py-2.5 px-3 whitespace-nowrap">
@@ -650,7 +681,7 @@ export default function VipAccountStatementModal({
                               <Clock className="w-2.5 h-2.5" /> {timeStr}
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 max-w-[260px]">
+                          <td className="py-2.5 px-3 max-w-[240px]">
                             {ord.parsedItems.length > 0 ? (
                               <div className="space-y-0.5">
                                 {ord.parsedItems.map(it => (
@@ -665,6 +696,22 @@ export default function VipAccountStatementModal({
                           </td>
                           <td className="py-2.5 px-3 text-right tabular-nums text-stone-400 line-through">
                             {formatCOP(ord.regularSum)}
+                          </td>
+                          <td className="py-2.5 px-3 text-right tabular-nums">
+                            {ord.clientSavings > 0 ? (
+                              <div className="inline-flex flex-col items-end">
+                                <span className="font-bold text-amber-700">
+                                  -{formatCOP(ord.clientSavings)}
+                                </span>
+                                {discountPct > 0 && (
+                                  <span className="text-[10px] text-amber-600/80 font-semibold">
+                                    -{discountPct}% desc.
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-stone-300">—</span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3 text-right tabular-nums font-black text-stone-900">
                             {formatCOP(ord.foodRevenue)}
@@ -711,6 +758,31 @@ export default function VipAccountStatementModal({
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr className="bg-stone-50 border-t-2 border-stone-200 text-xs font-black text-stone-900">
+                      <td colSpan={2} className="py-2.5 px-3 uppercase text-[10px] tracking-wider text-stone-500">
+                        Totales ({filteredOrders.length} pedidos)
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-stone-400 line-through font-bold">
+                        {formatCOP(tableTotals.regular)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-amber-700">
+                        -{formatCOP(tableTotals.savings)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums">
+                        {formatCOP(tableTotals.charged)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-stone-600 font-bold">
+                        {formatCOP(tableTotals.cost)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-emerald-800">
+                        {tableTotals.profit >= 0 ? '+' : ''}{formatCOP(tableTotals.profit)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums text-rose-700">
+                        {tableTotals.debt > 0 ? `Debe ${formatCOP(tableTotals.debt)}` : '✓ Al día'}
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}
