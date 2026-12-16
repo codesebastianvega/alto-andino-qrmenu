@@ -1,5 +1,7 @@
 import { safeStorage as localStorage } from './safeStorage';
 import { getDeviceFingerprint } from './couponSecurity';
+import { customerOrderBalance } from './customerAccount';
+import { getDiscardedOrderIdsSet } from './customerSync';
 
 export const MEAL_PLAN_TEMPLATES = [
   {
@@ -456,6 +458,21 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
     const usedCredits = Math.max(0, validOrders.length + manualAdj);
     const remainingCredits = Math.max(0, totalCredits - usedCredits);
 
+    // Cargar pedidos descartados / de prueba de la marca para usar la MISMA fuente de verdad que Mi Cuenta y Finanzas
+    let discardedIds = getDiscardedOrderIdsSet(null, brandId);
+    try {
+      const { data: brandCfgRow } = await supabase
+        .from('brands')
+        .select('config')
+        .eq('id', brandId)
+        .maybeSingle();
+      if (brandCfgRow) {
+        discardedIds = getDiscardedOrderIdsSet({ id: brandId, config: brandCfgRow.config }, brandId);
+      }
+    } catch {
+      // fallback to cached set
+    }
+
     // Métricas de Fiado con Tope / Fiado VIP Margen (deuda actual, pedidos últimos 30 días, mora, historial público SIN costos)
     let fiadoCurrentDebt = 0;
     let fiadoOrdersLast30d = 0;
@@ -468,13 +485,15 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
       if (phone10.length >= 10) {
         const { data: phoneOrders } = await supabase
           .from('orders')
-          .select('id, created_at, status, total_amount, paid_amount, discount_amount, discount_reason, payment_status, payment_method, delivery_notes, order_items ( id, quantity, unit_price, product_id, products ( name, price ) )')
+          .select('id, brand_id, created_at, status, total_amount, paid_amount, discount_amount, discount_reason, payment_status, payment_method, delivery_notes, order_items ( id, quantity, unit_price, product_id, products ( name, price ) )')
           .eq('brand_id', brandId)
           .neq('status', 'cancelled')
           .ilike('customer_phone', `%${phone10}%`)
           .order('created_at', { ascending: false })
           .limit(60);
-        if (Array.isArray(phoneOrders)) fiadoOrders = phoneOrders;
+        if (Array.isArray(phoneOrders)) {
+          fiadoOrders = phoneOrders.filter(o => !discardedIds.has(o.id));
+        }
       }
       const nowMs = Date.now();
       const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
@@ -489,12 +508,9 @@ export async function fetchPlanUsage(supabase, brandId, plan) {
         if (nowMs - createdMs <= thirtyDaysMs) {
           fiadoOrdersLast30d += 1;
         }
-        const isFiadoUnpaid =
-          ord.payment_status === 'pending' ||
-          String(ord.payment_method || '').toLowerCase().includes('fiado') ||
-          String(ord.delivery_notes || '').toLowerCase().includes('fiado');
-        const rem = Math.max(0, (Number(ord.total_amount) || 0) - (Number(ord.paid_amount) || 0));
-        if (isFiadoUnpaid && rem > 0) {
+        // Única fuente de verdad compartida con ProfilePage: customerOrderBalance excluye pagados, cancelados y descartados
+        const rem = customerOrderBalance({ ...ord, brand_id: ord.brand_id || brandId }, brandId, discardedIds);
+        if (rem > 0) {
           fiadoCurrentDebt += rem;
           if (nowMs - createdMs > dueDaysMs) {
             fiadoHasOverdue = true;

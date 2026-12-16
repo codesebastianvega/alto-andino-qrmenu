@@ -281,18 +281,18 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
                 type="button"
                 onClick={handleAdd}
                 disabled={isOutOfStock}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all cursor-pointer active:scale-95 shadow-2xs"
+                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[40px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all cursor-pointer active:scale-95 shadow-2xs touch-manipulation shrink-0"
                 title={scheduleNotice}
               >
                 <span>📅</span>
-                <span className="text-[11px]">Programar</span>
+                <span className="text-xs">Programar</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleAdd}
                 disabled={isOutOfStock}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-primary hover:brightness-105 active:scale-95 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
+                className="flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-brand-primary hover:brightness-105 active:scale-95 text-white font-bold text-xs shadow-xs transition-all cursor-pointer touch-manipulation shrink-0"
               >
                 <span>Pedir</span>
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -462,7 +462,7 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
                 type="button"
                 onClick={handleAdd}
                 disabled={isOutOfStock}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all cursor-pointer active:scale-95 shadow-2xs"
+                className="flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all cursor-pointer active:scale-95 shadow-2xs touch-manipulation shrink-0"
                 title={scheduleNotice}
               >
                 <span>📅</span>
@@ -474,7 +474,7 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
                 aria-label={`Agregar ${item.name || "producto"}`}
                 onClick={handleAdd}
                 disabled={isOutOfStock}
-                className="flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-md shadow-brand-primary/25 transition-all duration-200 active:scale-90 hover:scale-110 h-8 w-8 sm:h-9 sm:w-9 text-lg"
+                className="flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-md shadow-brand-primary/25 transition-all duration-200 active:scale-90 hover:scale-105 h-10 w-10 text-xl touch-manipulation shrink-0"
               >
                 <span style={{ transform: "translateY(-1px)" }}>+</span>
               </button>
@@ -536,7 +536,7 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
               type="button"
               onClick={handleAdd}
               disabled={isOutOfStock}
-              className="px-2.5 py-1 flex items-center gap-1 rounded-full bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold shadow-2xs"
+              className="px-3 py-2 min-h-[38px] flex items-center gap-1 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold shadow-2xs touch-manipulation shrink-0 cursor-pointer active:scale-95"
               title={scheduleNotice}
             >
               <span>📅</span>
@@ -547,7 +547,7 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
               type="button"
               onClick={handleAdd}
               disabled={isOutOfStock}
-              className="h-7 w-7 flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-sm transition-all active:scale-95 disabled:opacity-40"
+              className="h-9 w-9 flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-sm transition-all active:scale-95 disabled:opacity-40 touch-manipulation shrink-0 cursor-pointer"
             >
               <span style={{ transform: "translateY(-1px)" }}>+</span>
             </button>
@@ -693,15 +693,15 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
           ) : null}
         </div>
 
-        {/* CONTENEDOR DE PRECIO Y BOTON */}
-        <div className="mt-auto pt-4 flex items-center justify-between gap-2">
-          <div className="flex flex-col">
+        {/* CONTENEDOR DE PRECIO Y BOTON (apila limpio en 2x2 cuando está en modo Programar para evitar solapamientos) */}
+        <div className={`mt-auto pt-3 ${isScheduleRestricted ? 'flex flex-col items-stretch gap-2' : 'flex items-center justify-between gap-2'}`}>
+          <div className="flex flex-col min-w-0">
             {item.original_price && item.original_price > item.price && (
               <span className="text-[11px] md:text-xs text-neutral-400 line-through font-bold leading-none mb-0.5">
                 {formatCOP(item.original_price)}
               </span>
             )}
-            <div className={`font-extrabold tracking-tight text-neutral-900 ${isCompact || isCompactGrid ? "text-[13px] md:text-sm" : "text-[16px] md:text-lg"}`}>
+            <div className={`font-extrabold tracking-tight text-neutral-900 tabular-nums ${isCompact || isCompactGrid ? "text-[14px] md:text-sm" : "text-[16px] md:text-lg"}`}>
               {typeof item.price === "number" ? formatCOP(item.price) : item.price}
             </div>
           </div>
@@ -712,11 +712,11 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
               aria-label={`Programar ${item.name}`}
               onClick={handleAdd}
               disabled={isOutOfStock}
-              className="flex items-center justify-center rounded-full bg-sky-600 hover:bg-sky-700 text-white font-bold transition-all px-2.5 py-1.5 text-xs gap-1 shadow-2xs cursor-pointer active:scale-95"
+              className="w-full min-h-[38px] flex items-center justify-center rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold transition-all px-3 py-2 text-xs gap-1.5 shadow-2xs cursor-pointer active:scale-95 disabled:opacity-40 touch-manipulation"
               title={scheduleNotice}
             >
-              <span className="text-xs">📅</span>
-              <span className="text-[10px] font-bold">Programar</span>
+              <span className="text-xs leading-none">📅</span>
+              <span className="text-[11px] font-black">Programar</span>
             </button>
           ) : (
             <button
@@ -724,8 +724,8 @@ const ProductCard = React.memo(({ item, onAdd, onQuickView, variant = "standard"
               aria-label={`Agregar ${item.name || "producto"}`}
               onClick={handleAdd}
               disabled={isOutOfStock}
-              className={`flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-md shadow-brand-primary/25 transition-all duration-200 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 hover:scale-110 ${
-                isCompact || isCompactGrid ? "h-8 w-8 text-[18px]" : "h-9 w-9 md:h-10 md:w-10 text-[20px] md:text-[22px] leading-none"
+              className={`flex items-center justify-center rounded-full bg-brand-primary text-white font-bold shadow-md shadow-brand-primary/25 transition-all duration-200 active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 hover:scale-105 touch-manipulation shrink-0 cursor-pointer ${
+                isCompact || isCompactGrid ? "h-9 w-9 text-[19px]" : "h-10 w-10 text-[22px] leading-none"
               }`}
             >
               <span style={{ transform: "translateY(-1px)" }}>+</span>

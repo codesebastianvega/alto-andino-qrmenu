@@ -28,6 +28,15 @@ import { toast } from '../components/Toast';
 import { normalizeWhatsAppNumber } from '../utils/formatters';
 import { getDiscardedOrderIdsSet } from '../utils/customerSync';
 import { customerOrderBalance, customerOrderPaymentLabel } from '../utils/customerAccount';
+import {
+  getConfiguredMealPlans,
+  getActiveMemberSession,
+  fetchPlanUsage,
+  getPlanMode,
+  PLAN_MODES,
+  getNextBillingDueDate
+} from '../utils/mealPlans';
+import { formatCOP } from '../utils/money';
 
 export default function ProfilePage() {
   const { restaurantSettings, brand } = useMenuData();
@@ -43,7 +52,56 @@ export default function ProfilePage() {
   const [orders, setOrders] = useState([]);
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [copiedAccount, setCopiedAccount] = useState(null);
+  const [vipUsage, setVipUsage] = useState(null);
   const ordersRequest = useRef(0);
+
+  // Plan VIP activo del usuario (soporta las 4 modalidades: Tiquetera, Recarga VIP, Fiado con Tope, Fiado VIP Margen)
+  const activeVipPlan = useMemo(() => {
+    if (!brand?.id) return null;
+    const configuredPlans = getConfiguredMealPlans(restaurantSettings);
+    return getActiveMemberSession(brand.id, configuredPlans, authUser?.email || '');
+  }, [brand?.id, restaurantSettings, authUser?.email]);
+
+  const activeVipMode = useMemo(() => (activeVipPlan ? getPlanMode(activeVipPlan) : null), [activeVipPlan]);
+
+  // Si el usuario tiene plan VIP con teléfono y aún no había guardado teléfono local, adoptarlo para cargar su historial real
+  useEffect(() => {
+    if (!customerPhone && activeVipPlan?.customer_phone) {
+      const clean = String(activeVipPlan.customer_phone).replace(/\D/g, '').slice(-10);
+      if (clean.length >= 10) {
+        setCustomerPhone(clean);
+        setPhoneInput(clean);
+      }
+    }
+  }, [customerPhone, activeVipPlan?.customer_phone]);
+
+  // Cargar métricas reales del Plan VIP activo (usa la misma fuente de verdad customerOrderBalance + discardedIds)
+  useEffect(() => {
+    let cancelled = false;
+    if (!brand?.id || !activeVipPlan) {
+      setVipUsage(null);
+      return;
+    }
+    fetchPlanUsage(supabase, brand.id, activeVipPlan).then((res) => {
+      if (!cancelled) setVipUsage(res);
+    });
+    return () => { cancelled = true; };
+  }, [brand?.id, activeVipPlan]);
+
+  // Sincronizar correo de Google a public.customers para que el CRM detecte con 100% certeza que usa la App
+  useEffect(() => {
+    if (!brand?.id || !authUser?.email) return;
+    const cleanPhone = String(customerPhone || activeVipPlan?.customer_phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length < 10) return;
+    supabase
+      .from('customers')
+      .update({ email: authUser.email, updated_at: new Date().toISOString() })
+      .eq('brand_id', brand.id)
+      .ilike('phone', `%${cleanPhone}%`)
+      .is('email', null)
+      .then(() => {})
+      .catch(() => {});
+  }, [brand?.id, authUser?.email, customerPhone, activeVipPlan?.customer_phone]);
   const discardedIds = useMemo(() => {
     const ids = getDiscardedOrderIdsSet(brand);
     const financials = restaurantSettings?.brand_concepts?.find(c => c.id === 'financials_config')?.data;
@@ -254,7 +312,7 @@ export default function ProfilePage() {
 
   // Mensaje de WhatsApp para pago de saldo
   const pendingDebtWppMessage = useMemo(() => {
-    const ids = pendingOrders.map(o => `#${o.id.slice(0, 4).toUpperCase()}`).join(', ');
+    const ids = pendingOrders.map(o => `#${o.id.slice(-4).toUpperCase()}`).join(', ');
     return encodeURIComponent(
       `¡Hola ${brandName}! 👋\nAcabo de realizar la transferencia de mi saldo pendiente por $${totalPendingDebt.toLocaleString('es-CO')} COP correspondiente a mis pedidos (${ids}).\n\nAdjunto aquí el comprobante de pago.`
     );
@@ -419,6 +477,91 @@ export default function ProfilePage() {
       </motion.div>
 
       {/* ========================================================
+          MÓDULO 0: TU PLAN VIP ACTIVO (4 MODALIDADES)
+      ======================================================== */}
+      {activeVipPlan && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6 rounded-3xl bg-[#1C2B1E] text-white p-5 sm:p-6 shadow-md border border-emerald-500/20 space-y-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-emerald-400/20 text-emerald-200 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
+                <Sparkles size={11} />
+                {activeVipMode === PLAN_MODES.PREPAID_WALLET
+                  ? 'Recarga VIP Activa'
+                  : activeVipMode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                    ? 'Fiado VIP · Precio Preferencial'
+                    : activeVipMode === PLAN_MODES.FIADO_TOPE
+                      ? 'Fiado con Tope Activo'
+                      : 'Tiquetera Activa'}
+              </span>
+              <h2 className="text-lg font-black tracking-tight mt-1.5 leading-snug">
+                {activeVipPlan.plan_label || 'Beneficio VIP'}
+              </h2>
+              <p className="text-[11px] text-white/70 mt-0.5">
+                Código: <strong className="font-mono text-white">{activeVipPlan.code}</strong>
+                {(activeVipMode === PLAN_MODES.FIADO_TOPE || activeVipMode === PLAN_MODES.FIADO_MARGIN_FLOOR) && (
+                  <> · Corte <strong className="text-white capitalize">{activeVipPlan.billing_cycle || 'quincenal'}</strong></>
+                )}
+              </p>
+            </div>
+
+            {activeVipMode === PLAN_MODES.CREDITS && (
+              <div className="text-right shrink-0">
+                <span className="text-[10px] text-white/60 uppercase font-bold block">Disponibles</span>
+                <span className="text-2xl font-black text-emerald-300 tabular-nums">
+                  {vipUsage?.remainingCredits ?? activeVipPlan.total_credits ?? 0}
+                  <span className="text-xs text-white/60 font-bold"> / {vipUsage?.totalCredits ?? activeVipPlan.total_credits ?? 0}</span>
+                </span>
+              </div>
+            )}
+
+            {activeVipMode === PLAN_MODES.PREPAID_WALLET && (
+              <div className="text-right shrink-0">
+                <span className="text-[10px] text-white/60 uppercase font-bold block">Saldo VIP</span>
+                <span className="text-2xl font-black text-emerald-300 tabular-nums">
+                  {formatCOP(vipUsage?.walletRemaining ?? 0)}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {(activeVipMode === PLAN_MODES.FIADO_TOPE || activeVipMode === PLAN_MODES.FIADO_MARGIN_FLOOR) && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+              <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
+                <span className="text-[10px] text-white/65 font-bold uppercase block">Cupo Disponible</span>
+                <span className="text-base font-black text-emerald-300 tabular-nums mt-0.5 block">
+                  {Number(activeVipPlan.fiado_limit) > 0
+                    ? formatCOP(Math.max(0, Number(activeVipPlan.fiado_limit) - totalPendingDebt))
+                    : 'Sin tope'}
+                </span>
+                {Number(activeVipPlan.fiado_limit) > 0 && (
+                  <span className="text-[10px] text-white/55">de {formatCOP(activeVipPlan.fiado_limit)}</span>
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-white/10 border border-white/10 p-3">
+                <span className="text-[10px] text-white/65 font-bold uppercase block">Ahorro este Mes</span>
+                <span className="text-base font-black text-white tabular-nums mt-0.5 block">
+                  {formatCOP(vipUsage?.fiadoMonthSavings || 0)}
+                </span>
+                <span className="text-[10px] text-white/55">precio VIP vs carta</span>
+              </div>
+
+              <div className="rounded-2xl bg-white/10 border border-white/10 p-3 col-span-2 sm:col-span-1">
+                <span className="text-[10px] text-white/65 font-bold uppercase block">Próximo Corte</span>
+                <span className="text-sm font-black text-white mt-0.5 block">
+                  {getNextBillingDueDate(activeVipPlan)?.label || activeVipPlan.billing_cycle || 'Quincenal'}
+                </span>
+              </div>
+            </div>
+          )}
+        </motion.div>
+      )}
+
+      {/* ========================================================
           MÓDULO 1: ESTADO DE CUENTA (¿CUÁNTO DEBO? / FIADOS)
       ======================================================== */}
       <motion.div
@@ -507,7 +650,7 @@ export default function ProfilePage() {
                 <div key={o.id} className="p-3 bg-white rounded-xl border border-rose-100 flex items-center justify-between text-xs">
                   <div>
                     <span className="font-black text-slate-800 block">
-                      Pedido #{o.id.slice(0, 4).toUpperCase()}
+                      Pedido #{o.id.slice(-4).toUpperCase()}
                     </span>
                     <span className="text-[10px] text-slate-400">
                       {new Date(o.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
