@@ -14,6 +14,9 @@ function SubLoader() {
 
 export default function AdminKitchenBarHub({ initialTab = 'kitchen' }) {
   const [activeTab, setActiveTab] = useState(initialTab === 'bar' ? 'bar' : 'kitchen');
+  const [isDark, setIsDark] = useState(() => {
+    try { return localStorage.getItem('aluna_kds_dark') === 'true'; } catch { return false; }
+  });
 
   useEffect(() => {
     if (initialTab === 'bar' || initialTab === 'kitchen') {
@@ -21,21 +24,35 @@ export default function AdminKitchenBarHub({ initialTab = 'kitchen' }) {
     }
   }, [initialTab]);
 
+  useEffect(() => {
+    const onThemeChange = (e) => {
+      if (typeof e.detail?.isDark === 'boolean') setIsDark(e.detail.isDark);
+    };
+    window.addEventListener('aluna:kds-theme', onThemeChange);
+    return () => window.removeEventListener('aluna:kds-theme', onThemeChange);
+  }, []);
+
   return (
     <div className="w-full min-h-full">
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-stone-200/80 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3">
+      <div className={`sticky top-0 z-20 backdrop-blur-md border-b px-4 sm:px-6 py-2 flex items-center justify-between gap-3 transition-colors ${
+        isDark
+          ? 'bg-[#0d1320]/95 border-gray-800 text-gray-100'
+          : 'bg-white/95 border-stone-200/80 text-stone-900'
+      }`}>
         <div className="flex items-center gap-2">
-          <span className="text-xs font-black uppercase tracking-wider text-stone-400 hidden sm:inline">
+          <span className={`text-[10px] font-black uppercase tracking-wider hidden sm:inline ${isDark ? 'text-gray-500' : 'text-stone-400'}`}>
             Producción en Vivo
           </span>
-          <div className="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200/80">
+          <div className={`inline-flex p-0.5 rounded-xl border ${
+            isDark ? 'bg-gray-900 border-gray-800' : 'bg-stone-100 border-stone-200/80'
+          }`}>
             <button
               type="button"
               onClick={() => setActiveTab('kitchen')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'kitchen'
                   ? 'bg-orange-600 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  : isDark ? 'text-gray-400 hover:text-white' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <Flame className="w-3.5 h-3.5" />
@@ -44,10 +61,10 @@ export default function AdminKitchenBarHub({ initialTab = 'kitchen' }) {
             <button
               type="button"
               onClick={() => setActiveTab('bar')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === 'bar'
                   ? 'bg-cyan-600 text-white shadow-xs'
-                  : 'text-stone-600 hover:text-stone-900'
+                  : isDark ? 'text-gray-400 hover:text-white' : 'text-stone-600 hover:text-stone-900'
               }`}
             >
               <Wine className="w-3.5 h-3.5" />
@@ -55,9 +72,6 @@ export default function AdminKitchenBarHub({ initialTab = 'kitchen' }) {
             </button>
           </div>
         </div>
-        <span className="text-[11px] font-semibold text-stone-400 hidden md:inline">
-          Cambia entre pantallas de Cocina y Barra sin salir de Operación
-        </span>
       </div>
 
       <Suspense fallback={<SubLoader />}>

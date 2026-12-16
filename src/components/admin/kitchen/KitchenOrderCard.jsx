@@ -1,7 +1,8 @@
 import { Icon } from '@iconify-icon/react';
 import TicketTimer from './TicketTimer';
 import { printThermalDocument } from '../../../utils/thermalPrint';
-import { resolveOrderItemName } from '../../../utils/formatters';
+import { resolveOrderItemName, translateGroup } from '../../../utils/formatters';
+import { parsePlatformOrderTag } from '../../../utils/deliveryPlatforms';
 import { isBarItem, isKitchenItem } from '../../../utils/kdsHelpers';
 
 export default function KitchenOrderCard({
@@ -25,6 +26,9 @@ export default function KitchenOrderCard({
   if (itemsToShow.length === 0) return null;
 
   const isPreparing = order.status === 'preparing';
+  const platTag = parsePlatformOrderTag(order);
+  const totalUnits = itemsToShow.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0);
+  const hasMultiQty = itemsToShow.some(it => (Number(it.quantity) || 1) > 1);
 
   return (
     <div 
@@ -63,9 +67,16 @@ export default function KitchenOrderCard({
               </span>
             )}
 
-            <span className={`font-mono text-xs font-bold ${isDark ? 'text-gray-400' : 'text-slate-400'}`}>
-              #{order.id.slice(0, 4)}
+            <span className={`font-mono text-xs font-black ${isDark ? 'text-gray-300' : 'text-slate-500'}`}>
+              #{String(order.id || '').slice(-4).toUpperCase()}
             </span>
+            {platTag?.platformName && (
+              <span className={`text-[10px] font-black px-1.5 py-0.5 rounded uppercase border ${
+                isDark ? 'bg-orange-500/20 text-orange-300 border-orange-500/40' : 'bg-orange-50 text-orange-700 border-orange-200'
+              }`}>
+                🛵 {platTag.platformName}
+              </span>
+            )}
 
             {stationFilter === 'kitchen' && otherItemsCount > 0 && (
               <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded border ${
@@ -125,14 +136,29 @@ export default function KitchenOrderCard({
       <div className={`p-3.5 space-y-2.5 flex-1 min-h-[140px] max-h-[46vh] overflow-y-auto ${
         isDark ? 'bg-[#111827]' : 'bg-white'
       }`}>
-        {itemsToShow.map((item, idx) => (
+        {hasMultiQty && (
+          <div className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-black flex items-center justify-between gap-2 ${
+            isDark
+              ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+              : 'bg-amber-100 border-amber-300 text-amber-950'
+          }`}>
+            <span>⚠️ OJO · Revisa cantidades</span>
+            <span className="px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px]">{totalUnits} uds</span>
+          </div>
+        )}
+        {itemsToShow.map((item, idx) => {
+          const qty = Number(item.quantity) || 1;
+          const isMulti = qty > 1;
+          return (
           <div key={idx} className={`flex items-start gap-2.5 py-1 border-b last:border-0 ${
             isDark ? 'border-gray-800/40' : 'border-slate-100'
           }`}>
-            <span className={`w-6 h-6 rounded font-mono text-xs font-black flex items-center justify-center shrink-0 mt-0.5 ${
-              isDark ? 'bg-gray-800 text-white' : 'bg-slate-900 text-white'
+            <span className={`rounded-lg font-mono font-black flex items-center justify-center shrink-0 mt-0.5 ${
+              isMulti
+                ? 'min-w-[32px] h-7 px-1.5 bg-amber-500 text-slate-950 ring-2 ring-amber-300 text-sm shadow-sm'
+                : isDark ? 'w-6 h-6 bg-gray-800 text-white text-xs' : 'w-6 h-6 bg-slate-900 text-white text-xs'
             }`}>
-              {item.quantity}
+              {qty}×
             </span>
             <div className="flex-1 min-w-0">
               <div className="flex items-baseline justify-between gap-1">
@@ -166,7 +192,7 @@ export default function KitchenOrderCard({
                       <span key={group} className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
                         isDark ? 'text-amber-300 bg-amber-950/40 border-amber-800/60' : 'text-amber-950 bg-amber-50 border-amber-200'
                       }`}>
-                        <span className="opacity-75">{group}:</span> {formatted}
+                        <span className="opacity-75">{translateGroup(group)}:</span> {formatted}
                       </span>
                     );
                   })}
@@ -185,7 +211,8 @@ export default function KitchenOrderCard({
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {order.notes && (
           <div className={`text-xs rounded p-2 mt-2 border ${

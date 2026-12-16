@@ -53,6 +53,7 @@ export function useAdminKitchenData() {
     setIsDark(prev => {
       const next = !prev;
       try { localStorage.setItem('aluna_kds_dark', String(next)); } catch {}
+      window.dispatchEvent(new CustomEvent('aluna:kds-theme', { detail: { isDark: next } }));
       return next;
     });
   };
