@@ -62,27 +62,10 @@ export function useAdminLiveMenuData() {
   // Daily Special Modal
   const [isDailySpecialOpen, setIsDailySpecialOpen] = useState(false);
 
-  // Auto-sync Sopa del Día
-  useEffect(() => {
-    if (!modifierGroups || modifierGroups.length === 0) return;
-    const soupGroup = modifierGroups.find(g => 
-      g.id === 'b0000b20-0000-4000-a000-000000000002' || g.name.toLowerCase().includes('sopa')
-    );
-    const soupOpt = soupGroup?.options?.find(o => 
-      o.id === 'b0000b22-0000-4000-a000-000000000002' || o.name.toLowerCase().includes('tomate') || o.name.toLowerCase().includes('ramen')
-    );
-    if (soupOpt && !soupOpt.name.toLowerCase().includes('sopita del día') && !soupOpt.name.toLowerCase().includes('sopita del dia')) {
-      updateOption(soupOpt.id, {
-        name: '🥣 Sopita del Día (16 oz)',
-        stock_status: 'in',
-        is_active: true
-      });
-    }
-  }, [modifierGroups, updateOption]);
-
-  // Computed Statistics
-  const totalProducts = products.length;
-  const offProducts = products.filter(p => p.stock_status === 'out');
+  // Computed Statistics (excluyendo is_addon para que coincida 100% con la lista visible)
+  const visibleProducts = useMemo(() => (products || []).filter(p => !p.is_addon), [products]);
+  const totalProducts = visibleProducts.length;
+  const offProducts = useMemo(() => visibleProducts.filter(p => p.stock_status === 'out'), [visibleProducts]);
   const onProductsCount = totalProducts - offProducts.length;
 
   const allOptions = useMemo(() => {
@@ -138,16 +121,59 @@ export function useAdminLiveMenuData() {
     return Object.values(grouped).filter(g => g.items.length > 0);
   }, [products, categories, searchQuery, onlyOffFilter]);
 
-  // Filtered Modifier Groups
+  // Filtered Modifier Groups (soporta búsqueda + onlyOffFilter)
   const filteredModifierGroups = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return modifierGroups.filter(g => {
-      if (!q) return true;
-      const matchName = g.name.toLowerCase().includes(q);
-      const matchOpt = (g.options || []).some(o => o.name.toLowerCase().includes(q));
-      return matchName || matchOpt;
-    });
-  }, [modifierGroups, searchQuery]);
+    return modifierGroups
+      .map(g => {
+        const opts = g.options || [];
+        const filteredOpts = onlyOffFilter
+          ? opts.filter(o => !o.is_active || o.stock_status === 'out')
+          : opts;
+        return { ...g, options: filteredOpts };
+      })
+      .filter(g => {
+        if (onlyOffFilter && g.options.length === 0) return false;
+        if (!q) return true;
+        const matchName = g.name.toLowerCase().includes(q);
+        const matchOpt = (g.options || []).some(o => o.name.toLowerCase().includes(q));
+        return matchName || matchOpt;
+      });
+  }, [modifierGroups, searchQuery, onlyOffFilter]);
+
+  // Expandir / contraer todo
+  const allCategoriesExpanded = useMemo(() => {
+    if (filteredProductsByCategory.length === 0) return false;
+    return filteredProductsByCategory.every(g => !!expandedCategories[g.category.id]);
+  }, [filteredProductsByCategory, expandedCategories]);
+
+  const allGroupsExpanded = useMemo(() => {
+    if (filteredModifierGroups.length === 0) return false;
+    return filteredModifierGroups.every(g => !!expandedGroups[g.id]);
+  }, [filteredModifierGroups, expandedGroups]);
+
+  const toggleAllExpand = () => {
+    if (activeTab === 'products') {
+      if (allCategoriesExpanded) {
+        setExpandedCategories({});
+      } else {
+        const next = {};
+        filteredProductsByCategory.forEach(g => { next[g.category.id] = true; });
+        setExpandedCategories(next);
+      }
+    } else {
+      if (allGroupsExpanded) {
+        setExpandedGroups({});
+      } else {
+        const next = {};
+        filteredModifierGroups.forEach(g => { next[g.id] = true; });
+        setExpandedGroups(next);
+      }
+    }
+  };
+
+  // Auto-expandir cuando hay búsqueda o filtro de agotados activo
+  const isAutoExpanded = Boolean(searchQuery.trim() || onlyOffFilter);
 
   // Handlers
   const toggleCategoryCollapse = (catId) => {
@@ -171,21 +197,31 @@ export function useAdminLiveMenuData() {
     const nextStock = nextActive ? 'in' : 'out';
 
     if (!nextActive) {
-      const affected = products.filter(p => {
-        if (!p.modifier_groups) return false;
-        return Array.isArray(p.modifier_groups) && p.modifier_groups.includes(group.id);
-      });
+      // Solo sugerir cascada de platos si el grupo es OBLIGATORIO y apagar esta opción deja menos opciones activas que el mínimo requerido
+      const groupOpts = group?.options || [];
+      const remainingActiveOpts = groupOpts.filter(
+        o => o.id !== option.id && o.is_active !== false && o.stock_status !== 'out'
+      ).length;
+      const minRequired = Number(group?.min_selections) || 0;
+      const breaksRequiredGroup = minRequired > 0 && remainingActiveOpts < minRequired;
 
-      const activeAffected = affected.filter(p => p.stock_status !== 'out');
-      if (activeAffected.length > 1) {
-        setCascadeModal({
-          type: 'turn_off',
-          option,
-          group,
-          affectedProducts: activeAffected,
-          selectedDishIds: activeAffected.map(p => p.id)
+      if (breaksRequiredGroup) {
+        const affected = visibleProducts.filter(p => {
+          if (!p.modifier_groups) return false;
+          return Array.isArray(p.modifier_groups) && p.modifier_groups.includes(group.id);
         });
-        return;
+
+        const activeAffected = affected.filter(p => p.stock_status !== 'out');
+        if (activeAffected.length > 0) {
+          setCascadeModal({
+            type: 'turn_off',
+            option,
+            group,
+            affectedProducts: activeAffected,
+            selectedDishIds: activeAffected.map(p => p.id)
+          });
+          return;
+        }
       }
     } else {
       const previouslyPaused = cascadePausedDishes[option.id] || [];
@@ -329,10 +365,15 @@ export function useAdminLiveMenuData() {
     refreshProducts,
     deleteOption,
     updateOption,
+    products: visibleProducts,
     totalProducts,
     offProducts,
     onProductsCount,
     totalOffItems,
+    allCategoriesExpanded,
+    allGroupsExpanded,
+    toggleAllExpand,
+    isAutoExpanded,
     selectedProduct,
     selectedProductGroups,
     dishCountByGroup,

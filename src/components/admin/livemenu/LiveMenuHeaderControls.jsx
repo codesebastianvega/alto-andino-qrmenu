@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, AlertTriangle, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import { Search, AlertTriangle, CheckCircle2, ShieldAlert, X, ChevronsUpDown } from 'lucide-react';
 import { PageHeader } from '../ui';
 import DailySpecialModal from '../DailySpecialModal';
 
@@ -19,7 +19,9 @@ export default function LiveMenuHeaderControls({
   modifierGroupsCount = 0,
   searchQuery,
   setSearchQuery,
-  setSelectedProductId
+  setSelectedProductId,
+  allExpanded = false,
+  toggleAllExpand
 }) {
   return (
     <>
@@ -55,25 +57,28 @@ export default function LiveMenuHeaderControls({
             </button>
           )}
 
-          <button
-            onClick={() => { setEmergencyAction('pause'); setShowEmergencyModal(true); }}
-            className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-gray-200 hover:border-rose-200 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            title="Pausar disponibilidad de toda la carta en caso de congestión de pedidos"
-          >
-            <ShieldAlert className="w-4 h-4 text-rose-600" />
-            <span className="hidden sm:inline">Pausar Toda la Carta</span>
-            <span className="sm:hidden">Pausar</span>
-          </button>
-
-          <button
-            onClick={() => { setEmergencyAction('resume'); setShowEmergencyModal(true); }}
-            className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-emerald-50 text-emerald-700 border border-gray-200 hover:border-emerald-200 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            title="Reactivar disponibilidad de toda la carta"
-          >
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span className="hidden sm:inline">Reactivar Toda la Carta</span>
-            <span className="sm:hidden">Reactivar</span>
-          </button>
+          {/* Botón contextual único de Emergencia (evita doble botón redundante) */}
+          {onProductsCount > 0 ? (
+            <button
+              onClick={() => { setEmergencyAction('pause'); setShowEmergencyModal(true); }}
+              className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-rose-50 text-rose-700 border border-gray-200 hover:border-rose-200 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Pausar disponibilidad de toda la carta en caso de congestión de pedidos"
+            >
+              <ShieldAlert className="w-4 h-4 text-rose-600" />
+              <span className="hidden sm:inline">Pausar Toda la Carta</span>
+              <span className="sm:hidden">Pausar</span>
+            </button>
+          ) : (
+            <button
+              onClick={() => { setEmergencyAction('resume'); setShowEmergencyModal(true); }}
+              className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-700 shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              title="Reactivar disponibilidad de toda la carta"
+            >
+              <CheckCircle2 className="w-4 h-4 text-white" />
+              <span className="hidden sm:inline">Reactivar Toda la Carta</span>
+              <span className="sm:hidden">Reactivar</span>
+            </button>
+          )}
         </div>
       </PageHeader>
 
@@ -121,24 +126,37 @@ export default function LiveMenuHeaderControls({
           </button>
         </div>
 
-        {/* Buscador Omnibox */}
-        <div className="relative w-full md:w-80">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={activeTab === 'products' ? "Buscar platos..." : "Buscar modificadores..."}
-            className="w-full pl-9 pr-8 py-2 bg-gray-50 hover:bg-gray-100/80 focus:bg-white text-xs font-semibold text-gray-900 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#2f4131]/20 focus:border-[#2f4131] transition-all placeholder:text-gray-400"
-          />
-          {searchQuery && (
-            <button 
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+        {/* Buscador Omnibox + Expandir/Contraer todo */}
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          {toggleAllExpand && (
+            <button
+              type="button"
+              onClick={toggleAllExpand}
+              className="px-3 py-2 rounded-xl text-xs font-bold bg-gray-100 hover:bg-gray-200/80 text-gray-700 inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+              title={allExpanded ? 'Contraer todas las secciones' : 'Expandir todas las secciones'}
             >
-              <X className="w-3.5 h-3.5" />
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{allExpanded ? 'Contraer todo' : 'Expandir todo'}</span>
             </button>
           )}
+          <div className="relative flex-1 md:w-72">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={activeTab === 'products' ? "Buscar platos..." : "Buscar modificadores..."}
+              className="w-full pl-9 pr-8 py-2 bg-gray-50 hover:bg-gray-100/80 focus:bg-white text-xs font-semibold text-gray-900 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#2f4131]/20 focus:border-[#2f4131] transition-all placeholder:text-gray-400"
+            />
+            {searchQuery && (
+              <button 
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </>

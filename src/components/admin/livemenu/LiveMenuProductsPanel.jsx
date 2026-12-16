@@ -6,6 +6,7 @@ import AAImage from '../../ui/AAImage';
 export default function LiveMenuProductsPanel({
   filteredProductsByCategory = [],
   expandedCategories = {},
+  isAutoExpanded = false,
   toggleCategoryCollapse,
   selectedProductId,
   setSelectedProductId,
@@ -22,7 +23,7 @@ export default function LiveMenuProductsPanel({
   return (
     <div className="space-y-3">
       {filteredProductsByCategory.map(({ category, items }) => {
-        const isExpanded = !!expandedCategories[category.id];
+        const isExpanded = isAutoExpanded || !!expandedCategories[category.id];
         const activeInCat = items.filter(p => p.stock_status !== 'out').length;
 
         return (
@@ -54,7 +55,8 @@ export default function LiveMenuProductsPanel({
                   return (
                     <div 
                       key={product.id}
-                      className={`p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 transition-colors ${
+                      onClick={() => setSelectedProductId(product.id)}
+                      className={`p-3.5 sm:px-4 sm:py-3.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected 
                           ? 'bg-emerald-50/70 border-l-4 border-emerald-600' 
                           : 'hover:bg-gray-50/60'
@@ -73,19 +75,16 @@ export default function LiveMenuProductsPanel({
                             <span className="text-xs font-black text-emerald-600">
                               {formatCOP(product.price)}
                             </span>
-                            <button
-                              onClick={() => setSelectedProductId(product.id)}
-                              className="text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-0.5 cursor-pointer"
-                            >
+                            <span className="text-[11px] font-bold text-blue-600 flex items-center gap-0.5">
                               <span>Modificadores ({modCount})</span>
                               <ChevronRight className="w-3 h-3" />
-                            </button>
+                            </span>
                           </div>
                         </div>
                       </div>
 
                       {/* CHIP DE STOCK ELEGANTE */}
-                      <div className="shrink-0">
+                      <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleProductStockToggle(product)}

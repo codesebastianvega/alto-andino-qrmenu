@@ -5,6 +5,7 @@ import { formatCOP } from '../../../utils/money';
 export default function LiveMenuModifiersPanel({
   filteredModifierGroups = [],
   expandedGroups = {},
+  isAutoExpanded = false,
   toggleGroupCollapse,
   dishCountByGroup = {},
   setViewingLinkedDishesGroup,
@@ -21,9 +22,9 @@ export default function LiveMenuModifiersPanel({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
       {filteredModifierGroups.map(group => {
-        const isExpanded = !!expandedGroups[group.id];
+        const isExpanded = isAutoExpanded || !!expandedGroups[group.id];
         const options = group.options || [];
         const linkedCount = dishCountByGroup[group.id] || 0;
 

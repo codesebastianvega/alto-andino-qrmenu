@@ -44,6 +44,10 @@ export default function AdminLiveMenu() {
     onProductsCount,
     offProducts,
     totalOffItems,
+    allCategoriesExpanded,
+    allGroupsExpanded,
+    toggleAllExpand,
+    isAutoExpanded,
     selectedProduct,
     selectedProductGroups,
     dishCountByGroup,
@@ -78,50 +82,52 @@ export default function AdminLiveMenu() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         setSelectedProductId={setSelectedProductId}
+        allExpanded={activeTab === 'products' ? allCategoriesExpanded : allGroupsExpanded}
+        toggleAllExpand={toggleAllExpand}
       />
 
-      {/* ─── Cuadrícula Balanceada de 12 Columnas ─── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Panel Izquierdo: Platos por Categoría o Modificadores (7 Cols) */}
-        <div className="lg:col-span-7 space-y-3.5">
-          {activeTab === 'products' && (
+      {/* ─── Cuadrícula Balanceada (12 Cols en Modificadores · 7/5 Cols en Platos) ─── */}
+      {activeTab === 'modifiers' ? (
+        <LiveMenuModifiersPanel
+          filteredModifierGroups={filteredModifierGroups}
+          expandedGroups={expandedGroups}
+          isAutoExpanded={isAutoExpanded}
+          toggleGroupCollapse={toggleGroupCollapse}
+          dishCountByGroup={dishCountByGroup}
+          setViewingLinkedDishesGroup={setViewingLinkedDishesGroup}
+          setAddOptionTargetGroup={setAddOptionTargetGroup}
+          setNewOptionForm={setNewOptionForm}
+          handleOptionToggle={handleOptionToggle}
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Panel Izquierdo: Platos por Categoría (7 Cols) */}
+          <div className="lg:col-span-7 space-y-3.5">
             <LiveMenuProductsPanel
               filteredProductsByCategory={filteredProductsByCategory}
               expandedCategories={expandedCategories}
+              isAutoExpanded={isAutoExpanded}
               toggleCategoryCollapse={toggleCategoryCollapse}
               selectedProductId={selectedProductId}
               setSelectedProductId={setSelectedProductId}
               handleProductStockToggle={handleProductStockToggle}
             />
-          )}
+          </div>
 
-          {activeTab === 'modifiers' && (
-            <LiveMenuModifiersPanel
-              filteredModifierGroups={filteredModifierGroups}
-              expandedGroups={expandedGroups}
-              toggleGroupCollapse={toggleGroupCollapse}
-              dishCountByGroup={dishCountByGroup}
-              setViewingLinkedDishesGroup={setViewingLinkedDishesGroup}
+          {/* Panel Derecho: Modificadores del Plato Seleccionado (5 Cols - Sticky) */}
+          <div className="lg:col-span-5 sticky top-6">
+            <LiveMenuSelectedProductPanel
+              selectedProduct={selectedProduct}
+              setSelectedProductId={setSelectedProductId}
+              selectedProductGroups={selectedProductGroups}
               setAddOptionTargetGroup={setAddOptionTargetGroup}
               setNewOptionForm={setNewOptionForm}
               handleOptionToggle={handleOptionToggle}
+              deleteOption={deleteOption}
             />
-          )}
+          </div>
         </div>
-
-        {/* Panel Derecho: Modificadores del Plato Seleccionado (5 Cols - Sticky) */}
-        <div className="lg:col-span-5 sticky top-6">
-          <LiveMenuSelectedProductPanel
-            selectedProduct={selectedProduct}
-            setSelectedProductId={setSelectedProductId}
-            selectedProductGroups={selectedProductGroups}
-            setAddOptionTargetGroup={setAddOptionTargetGroup}
-            setNewOptionForm={setNewOptionForm}
-            handleOptionToggle={handleOptionToggle}
-            deleteOption={deleteOption}
-          />
-        </div>
-      </div>
+      )}
 
       {/* ─── Modales de Apoyo ─── */}
       <LinkedDishesModal
