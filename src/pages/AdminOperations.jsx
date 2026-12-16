@@ -9,12 +9,10 @@ import { printThermalShiftReport } from '../utils/thermalPrint';
 import { syncCollectionToFinancials, parseCustomerInfo } from '../utils/customerSync';
 
 import ShiftCashSummary from '../components/admin/ShiftCashSummary';
-import TableMap from '../components/admin/TableMap';
 import KitchenStats from '../components/admin/KitchenStats';
 import ActiveStaff from '../components/admin/ActiveStaff';
 import OpenShiftModal from '../components/admin/OpenShiftModal';
 import CloseShiftModal from '../components/admin/CloseShiftModal';
-import ManualOrderModal from '../components/admin/ManualOrderModal';
 
 export default function AdminOperations() {
   const { activeBrand, profile } = useAuth();
@@ -24,12 +22,9 @@ export default function AdminOperations() {
   const {
     orders,
     metrics,
-    tablesWithStatus,
-    areas,
     liveEvents,
     loading,
     refresh,
-    updateTablePhysicalStatus,
     activeShift,
     openCashShift,
     closeCashShift,
@@ -39,7 +34,6 @@ export default function AdminOperations() {
   const [staffList, setStaffList] = useState([]);
   const [isOpenShiftModalOpen, setIsOpenShiftModalOpen] = useState(false);
   const [isCloseShiftModalOpen, setIsCloseShiftModalOpen] = useState(false);
-  const [isManualOrderModalOpen, setIsManualOrderModalOpen] = useState(false);
 
   // Cobro y abonos de fiados directamente desde el arqueo de caja (con soporte para abonos parciales y descuentos/cortesías)
   const handleSettleFiado = async (orderId, paymentMethod = 'efectivo', { amount = null, discount = 0, discountReason = '' } = {}) => {
@@ -171,26 +165,17 @@ export default function AdminOperations() {
       <header className="bg-white rounded-2xl border border-stone-200/90 px-5 py-4 flex items-center justify-between flex-wrap gap-4 shadow-2xs">
         <div>
           <span className="text-[10px] font-black uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-            Operación en Vivo · {currentLocationName}
+            Resumen de Hoy · {currentLocationName}
           </span>
           <h1 className="text-xl font-black text-[#1C2B1E] tracking-tight mt-1.5 leading-none">
             Turno & Caja
           </h1>
           <p className="text-stone-500 text-xs mt-1">
-            Control de gaveta, arqueo del turno, cobro de cartera del día y pulso operativo.
+            Solo lo que pasó hoy: caja del turno, cobros pendientes del día y tiempos de cocina.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsManualOrderModalOpen(true)}
-            className="px-4 py-2.5 bg-[#1C2B1E] hover:bg-[#2a3f2d] text-white rounded-xl transition-colors shadow-xs flex items-center gap-2 font-black text-xs cursor-pointer"
-          >
-            <Icon icon="solar:user-plus-bold" className="text-base text-emerald-300" />
-            <span>+ Nuevo Pedido / Fiado</span>
-          </button>
-
           <button
             type="button"
             onClick={refresh}
@@ -209,7 +194,7 @@ export default function AdminOperations() {
         </div>
       ) : (
         <div className="space-y-6">
-          {/* ── Caja del Turno ──────────────────────────────────────────── */}
+          {/* ── Caja del Turno de Hoy ──────────────────────────────────── */}
           <div className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-5">
             <ShiftCashSummary
               metrics={metrics}
@@ -224,32 +209,7 @@ export default function AdminOperations() {
             />
           </div>
 
-          {/* ── Mapa de Mesas (solo si la marca tiene mesas configuradas) ── */}
-          {tablesWithStatus.length > 0 && (
-            <div className="bg-white rounded-2xl border border-stone-200/90 shadow-2xs p-5">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-xl bg-stone-100 flex items-center justify-center text-[#1C2B1E]">
-                  <Icon icon="solar:chair-2-bold" width="18" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-black text-[#1C2B1E] tracking-tight">Mapa de Mesas</h2>
-                  <p className="text-[11px] text-stone-400 font-medium">Estado físico del salón en tiempo real</p>
-                </div>
-                <div className="ml-auto flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">En vivo</span>
-                </div>
-              </div>
-              <TableMap
-                tablesWithStatus={tablesWithStatus}
-                areas={areas}
-                loading={loading}
-                onUpdateTableStatus={updateTablePhysicalStatus}
-              />
-            </div>
-          )}
-
-          {/* ── Inteligencia de Cocina + Feed ────────────────────────── */}
+          {/* ── Inteligencia de Cocina + Feed de Hoy ───────────────────── */}
           <KitchenStats orders={orders} liveEvents={liveEvents} loading={loading} />
 
           {/* ── Equipo en Turno ──────────────────────────────────────── */}
@@ -275,15 +235,6 @@ export default function AdminOperations() {
         metrics={metrics}
         onConfirmClose={closeCashShift}
         business={activeBrand}
-        restaurantSettings={settings}
-      />
-
-      <ManualOrderModal
-        isOpen={isManualOrderModalOpen}
-        onClose={() => setIsManualOrderModalOpen(false)}
-        onOrderCreated={refresh}
-        brandId={brandId}
-        locationId={activeLocationId}
         restaurantSettings={settings}
       />
     </div>

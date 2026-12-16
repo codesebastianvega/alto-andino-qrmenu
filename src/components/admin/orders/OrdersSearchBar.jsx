@@ -17,6 +17,7 @@ export const OrdersSearchBar = ({
   dateRange,
   setDateRange,
   setIsManualOrderModalOpen,
+  onOpenManualOrder,
   fetchOrders,
   loading
 }) => {
@@ -125,12 +126,22 @@ export const OrdersSearchBar = ({
 
         <button
           type="button"
-          onClick={() => setIsManualOrderModalOpen(true)}
-          className="flex items-center gap-2 px-3.5 md:px-4 py-2.5 bg-[#2f4131] hover:bg-[#233125] text-white rounded-2xl text-xs font-black shadow-md shadow-[#2f4131]/20 transition-all shrink-0 cursor-pointer active:scale-95"
-          title="Crear un pedido manual rápido recibido por WhatsApp o mostrador"
+          onClick={() => (onOpenManualOrder ? onOpenManualOrder('delivery') : setIsManualOrderModalOpen(true))}
+          className="flex items-center gap-1.5 px-3.5 py-2.5 bg-[#1C2B1E] hover:bg-[#2a3f2d] text-white rounded-xl text-xs font-black shadow-xs transition-colors shrink-0 cursor-pointer"
+          title="Tomar un pedido manual a domicilio (WhatsApp / Teléfono)"
         >
-          <Icon icon="heroicons:plus-circle" className="text-base text-amber-400" />
-          <span>+ Nuevo Pedido (WhatsApp / Mostrador)</span>
+          <Icon icon="solar:bicycling-bold" className="text-base text-emerald-300" />
+          <span>Nuevo Domicilio</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => (onOpenManualOrder ? onOpenManualOrder('takeaway') : setIsManualOrderModalOpen(true))}
+          className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-stone-50 text-[#1C2B1E] border border-stone-200 rounded-xl text-xs font-black transition-colors shrink-0 cursor-pointer"
+          title="Tomar un pedido rápido para recoger / llevar"
+        >
+          <Icon icon="solar:bag-4-bold" className="text-base text-stone-500" />
+          <span>Para Llevar</span>
         </button>
 
         <button 

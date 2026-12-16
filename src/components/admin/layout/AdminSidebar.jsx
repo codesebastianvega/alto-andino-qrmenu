@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Beaker, Shield, Star, Globe } from 'lucide-react';
 import {
@@ -36,6 +36,29 @@ export default function AdminSidebar({
     } catch {}
     return { ventas_vip: true, menu_prod: false, marca_local: false };
   });
+
+  const [moduleOverrides, setModuleOverrides] = useState(null);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (e?.detail) setModuleOverrides(e.detail);
+    };
+    window.addEventListener('aluna:modules-updated', handler);
+    return () => window.removeEventListener('aluna:modules-updated', handler);
+  }, []);
+
+  const brandModules = moduleOverrides || activeBrand?.config?.modules || {};
+  const showSalonTables = brandModules.enable_salon_tables !== undefined
+    ? Boolean(brandModules.enable_salon_tables)
+    : activeBrand?.business_type !== 'dark_kitchen';
+  const showCashShifts = brandModules.enable_cash_shifts !== undefined
+    ? Boolean(brandModules.enable_cash_shifts)
+    : true;
+
+  const visibleMarcaLocalItems = useMemo(
+    () => showSalonTables ? MARCA_LOCAL_ITEMS : MARCA_LOCAL_ITEMS.filter(item => item.id !== 'tables'),
+    [showSalonTables]
+  );
 
   const toggleGroup = (key) => {
     setOpenGroups(prev => {
@@ -260,11 +283,11 @@ export default function AdminSidebar({
                 </button>
               )}
 
-              {user.role !== 'kitchen' && (
+              {user.role !== 'kitchen' && showSalonTables && (
                 <button
                   type="button"
-                  onClick={() => handleSelectPage('waiter', 'Toma de Pedidos')}
-                  title={isCollapsed ? 'Toma de Pedidos' : undefined}
+                  onClick={() => handleSelectPage('waiter', 'Salón & Mesas')}
+                  title={isCollapsed ? 'Salón & Mesas' : undefined}
                   className={`w-full group relative overflow-hidden transition-all duration-200 ${isCollapsed ? 'h-11' : 'h-[52px]'} rounded-xl border flex items-center cursor-pointer ${
                     currentPage === 'waiter'
                       ? 'bg-emerald-500/15 border-emerald-400/35 ring-1 ring-emerald-400/20 shadow-md shadow-emerald-950/30'
@@ -277,15 +300,15 @@ export default function AdminSidebar({
                     </div>
                     {!isCollapsed && (
                       <div className="text-left flex-1 min-w-0">
-                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'waiter' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Toma de Pedidos</p>
-                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">POS / Modo Mesero</p>
+                        <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'waiter' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Salón & Mesas</p>
+                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Mapa de Mesas / Mesero</p>
                       </div>
                     )}
                   </div>
                 </button>
               )}
 
-              {(ADMIN_ROLES.includes(user.role) || user.role === 'cashier') && (
+              {(ADMIN_ROLES.includes(user.role) || user.role === 'cashier') && showCashShifts && (
                 <button
                   type="button"
                   onClick={() => handleSelectPage('operations', 'Turno & Caja')}
@@ -303,7 +326,7 @@ export default function AdminSidebar({
                     {!isCollapsed && (
                       <div className="text-left flex-1 min-w-0">
                         <p className={`text-[13px] font-bold leading-none truncate ${currentPage === 'operations' ? 'text-white' : 'text-white/80 group-hover:text-white'}`}>Turno & Caja</p>
-                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Caja & Turno en Vivo</p>
+                        <p className="text-[10px] text-white/40 font-medium mt-1 truncate">Resumen & Corte de Hoy</p>
                       </div>
                     )}
                   </div>
@@ -351,7 +374,7 @@ export default function AdminSidebar({
               <CollapsibleNavGroup
                 groupKey="marca_local"
                 title="Marca, Difusión & Local"
-                items={MARCA_LOCAL_ITEMS}
+                items={visibleMarcaLocalItems}
                 current={currentPage}
                 onSelect={handleSelectPage}
                 collapsed={isCollapsed}

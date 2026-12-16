@@ -43,6 +43,7 @@ export function useAdminSettingsData() {
     allow_takeaway: true,
     allow_dine_in: true,
     allow_scheduled: true,
+    enable_cash_shifts: true,
   });
   const [isSubmittingSettings, setIsSubmittingSettings] = useState(false);
   const [isTestingTelegram, setIsTestingTelegram] = useState(false);
@@ -168,6 +169,7 @@ export function useAdminSettingsData() {
           allow_takeaway: modes.takeaway,
           allow_dine_in: modes.dine_in,
           allow_scheduled: modes.scheduled,
+          enable_cash_shifts: activeBrand?.config?.modules?.enable_cash_shifts ?? true,
         });
 
         const bentoConcept = (Array.isArray(effectiveConcepts) && effectiveConcepts.find(c => c && (c.id === 'bento_del_dia_config' || c.id === 'daily_special_config')))
@@ -411,12 +413,32 @@ export function useAdminSettingsData() {
           .eq('brand_id', activeBrand.id);
       }
 
-      // 2. Synchronize brands.business_type
-      if (activeBrand?.id && settingsForm.business_type) {
+      // 2. Synchronize brands.business_type & brands.config.modules (módulos del panel operativo)
+      if (activeBrand?.id) {
+        const { data: brandRow } = await supabase
+          .from('brands')
+          .select('config')
+          .eq('id', activeBrand.id)
+          .single();
+        const nextModules = {
+          ...(brandRow?.config?.modules || {}),
+          enable_salon_tables: Boolean(settingsForm.allow_dine_in),
+          enable_cash_shifts: settingsForm.enable_cash_shifts !== false,
+        };
+        const nextConfig = {
+          ...(brandRow?.config || {}),
+          modules: nextModules,
+        };
         await supabase
           .from('brands')
-          .update({ business_type: settingsForm.business_type, updated_at: new Date().toISOString() })
+          .update({
+            ...(settingsForm.business_type ? { business_type: settingsForm.business_type } : {}),
+            config: nextConfig,
+            updated_at: new Date().toISOString()
+          })
           .eq('id', activeBrand.id);
+
+        window.dispatchEvent(new CustomEvent('aluna:modules-updated', { detail: nextModules }));
       }
 
       // 3. Synchronize locations.operational_modes

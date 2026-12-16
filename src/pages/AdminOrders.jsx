@@ -100,6 +100,12 @@ export default function AdminOrders() {
     sendCancellationApologyWhatsApp
   } = useAdminOrders();
 
+  const [manualInitialType, setManualInitialType] = React.useState('delivery');
+  const handleOpenManualOrder = (type = 'delivery') => {
+    setManualInitialType(type);
+    setIsManualOrderModalOpen(true);
+  };
+
   return (
     <div className="p-3 md:p-5 w-full min-h-screen flex flex-col justify-between">
       <div>
@@ -137,6 +143,7 @@ export default function AdminOrders() {
           dateRange={dateRange}
           setDateRange={setDateRange}
           setIsManualOrderModalOpen={setIsManualOrderModalOpen}
+          onOpenManualOrder={handleOpenManualOrder}
           fetchOrders={fetchOrders}
           loading={loading}
         />
@@ -379,6 +386,7 @@ export default function AdminOrders() {
           brandId={activeBrandId}
           locationId={defaultOrderLocationId}
           restaurantSettings={restaurantSettings}
+          initialFulfillmentType={manualInitialType}
         />
       )}
 

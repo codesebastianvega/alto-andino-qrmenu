@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Shield, Star, Globe } from 'lucide-react';
 import ContextBreadcrumb from '../ContextBreadcrumb';
@@ -37,6 +37,24 @@ export default function AdminMobileNavigation({
   preparingOrdersCount,
   onSignOut
 }) {
+  const [moduleOverrides, setModuleOverrides] = useState(null);
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (e?.detail) setModuleOverrides(e.detail);
+    };
+    window.addEventListener('aluna:modules-updated', handler);
+    return () => window.removeEventListener('aluna:modules-updated', handler);
+  }, []);
+
+  const brandModules = moduleOverrides || activeBrand?.config?.modules || {};
+  const showSalonTables = brandModules.enable_salon_tables !== undefined
+    ? Boolean(brandModules.enable_salon_tables)
+    : activeBrand?.business_type !== 'dark_kitchen';
+  const showCashShifts = brandModules.enable_cash_shifts !== undefined
+    ? Boolean(brandModules.enable_cash_shifts)
+    : true;
+
   return (
     <>
       <AnimatePresence>
@@ -318,7 +336,7 @@ export default function AdminMobileNavigation({
       {/* Mobile Bottom Navigation */}
       <div data-aa-admin-bottombar className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-[45] lg:hidden pb-[calc(env(safe-area-inset-bottom,0px))]">
         <div className="flex items-center justify-around h-[72px] px-2">
-          {(ADMIN_ROLES.includes(user.role) || user.role === 'cashier') && (
+          {(ADMIN_ROLES.includes(user.role) || user.role === 'cashier') && showCashShifts && (
             <button
               onClick={() => handleSelectPage('operations', 'Turno & Caja')}
               className={`flex flex-col items-center justify-center w-full h-full gap-1 cursor-pointer ${currentPage === 'operations' ? 'text-brand-primary' : 'text-gray-400 hover:text-gray-600'}`}
@@ -326,19 +344,19 @@ export default function AdminMobileNavigation({
               <div className="pointer-events-none flex items-center justify-center">
                 <Icons.Cash />
               </div>
-              <span className="text-[10px] font-medium pointer-events-none">Caja</span>
+              <span className="text-[10px] font-medium pointer-events-none">Hoy</span>
             </button>
           )}
 
-          {user.role !== 'kitchen' && (
+          {user.role !== 'kitchen' && showSalonTables && (
             <button
-              onClick={() => handleSelectPage('waiter', 'Toma de Pedidos')}
+              onClick={() => handleSelectPage('waiter', 'Salón & Mesas')}
               className={`flex flex-col items-center justify-center w-full h-full gap-1 cursor-pointer ${currentPage === 'waiter' ? 'text-emerald-500' : 'text-gray-400 hover:text-gray-600'}`}
             >
               <div className="pointer-events-none flex items-center justify-center">
                 <Icons.Waiter />
               </div>
-              <span className="text-[10px] font-medium pointer-events-none">POS</span>
+              <span className="text-[10px] font-medium pointer-events-none">Salón</span>
             </button>
           )}
 

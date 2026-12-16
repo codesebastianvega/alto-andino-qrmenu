@@ -152,9 +152,48 @@ export function BusinessModelCard({
         {settingsForm.business_type === 'dark_kitchen' && (
           <div className="flex items-center gap-2.5 p-3 mt-3 rounded-xl bg-purple-50/80 border border-purple-200 text-purple-900 text-xs font-medium">
             <Icon icon="heroicons:sparkles" className="text-purple-600 shrink-0 text-base" />
-            <span><strong>Modo Dark Kitchen activo:</strong> Tu carta pública y carrito irán directo a pedir dirección de entrega, ocultando números de mesa y opciones de retiro.</span>
+            <span><strong>Modo Dark Kitchen activo:</strong> Tu carta pública y carrito irán directo a pedir dirección de entrega, y tu panel ocultará las pestañas de Salón y Mesas.</span>
           </div>
         )}
+
+        {/* Módulos del Panel Operativo (Sidebar adaptativo) */}
+        <div className="mt-4 pt-4 border-t border-gray-200/80">
+          <p className="text-xs font-bold text-gray-900 mb-2.5 uppercase tracking-wider flex items-center gap-2">
+            <Icon icon="solar:widget-4-bold" className="text-gray-500 text-sm" />
+            Módulos Visibles en tu Panel
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${settingsForm.allow_dine_in ? 'bg-white border-emerald-300 shadow-2xs' : 'bg-transparent border-gray-200/70 opacity-70'}`}>
+              <input
+                type="checkbox"
+                checked={Boolean(settingsForm.allow_dine_in)}
+                onChange={e => setSettingsForm({ ...settingsForm, allow_dine_in: e.target.checked })}
+                className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+              />
+              <div>
+                <p className="text-xs font-bold text-gray-900">Salón & Mesas (QRs)</p>
+                <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                  Muestra <strong>Salón & Mesas</strong> y <strong>Mesas y QRs</strong> en el menú lateral. Apágalo si operas solo domicilios / dark kitchen.
+                </p>
+              </div>
+            </label>
+
+            <label className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${settingsForm.enable_cash_shifts !== false ? 'bg-white border-emerald-300 shadow-2xs' : 'bg-transparent border-gray-200/70 opacity-70'}`}>
+              <input
+                type="checkbox"
+                checked={settingsForm.enable_cash_shifts !== false}
+                onChange={e => setSettingsForm({ ...settingsForm, enable_cash_shifts: e.target.checked })}
+                className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+              />
+              <div>
+                <p className="text-xs font-bold text-gray-900">Turno & Caja (Resumen de Hoy)</p>
+                <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
+                  Muestra <strong>Turno & Caja</strong> para corte diario, arqueo de cajeros y reporte X/Z. Si lo apagas, todo el dinero vive solo en Finanzas.
+                </p>
+              </div>
+            </label>
+          </div>
+        </div>
 
         <div className="mt-3 flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-gray-200/70">
           <p className="text-[11px] text-gray-500">

@@ -187,7 +187,7 @@ export const OPERACION_ITEMS = [
   { id: 'orders',     label: 'Pedidos',         Icon: Icons.Orders, roles: [...ADMIN_ROLES, 'waiter', 'cashier'] },
   { id: 'kitchen',    label: 'Cocina (KDS)',    Icon: Icons.Kitchen, roles: [...ADMIN_ROLES, 'kitchen'], feature: 'kitchen_display' },
   { id: 'bar',        label: 'Barra (BDS)',     Icon: Icons.Bar, roles: [...ADMIN_ROLES, 'kitchen', 'waiter', 'bar'], feature: 'bar_display' },
-  { id: 'waiter',     label: 'Toma de Pedidos', Icon: Icons.Waiter, roles: [...ADMIN_ROLES, 'waiter', 'cashier'] },
+  { id: 'waiter',     label: 'Salón & Mesas',   Icon: Icons.Waiter, roles: [...ADMIN_ROLES, 'waiter', 'cashier'] },
   { id: 'operations', label: 'Turno & Caja',    Icon: Icons.Cash, roles: [...ADMIN_ROLES, 'cashier'] },
 ];
 
