@@ -1790,7 +1790,7 @@ export default function CartModal({ open, onClose }) {
     return MILK_OPTIONS.find((m) => m.id === milkId)?.label || milkId;
   };
 
-  const selectedScheduleDisplay = useMemo(() => {
+  const selectedScheduleDisplay = (() => {
     if (scheduledTime) {
       const matched = (preorderScheduleConfig.quickSlots || []).find(s => s.value === scheduledTime);
       if (matched?.label) return matched.label;
@@ -1809,7 +1809,7 @@ export default function CartModal({ open, onClose }) {
       }
     }
     return preorderScheduleConfig.minScheduleLabel || 'Elegir hora';
-  }, [scheduledTime, preorderScheduleConfig.quickSlots, preorderScheduleConfig.minScheduleLabel]);
+  })();
 
   const renderSummarySection = () => {
     if (items.length === 0) return null;
