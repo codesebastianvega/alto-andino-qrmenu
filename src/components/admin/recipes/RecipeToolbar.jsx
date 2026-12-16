@@ -18,6 +18,7 @@ const ViewListIcon = () => (
 
 export default function RecipeToolbar({
   isAllLocations,
+  hasMultipleLocations = false,
   onOpenLinkModal,
   viewMode,
   setViewMode,
@@ -54,10 +55,10 @@ export default function RecipeToolbar({
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">Estandarización de porciones, costos de producción y fichas digitales para cocina.</p>
         </div>
         <div className="flex items-center gap-2.5">
-          {!isAllLocations && (
+          {hasMultipleLocations && !isAllLocations && (
             <button
               onClick={onOpenLinkModal}
-              className="flex items-center gap-2 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-all border border-slate-200 shadow-2xs"
+              className="flex items-center gap-2 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-all border border-slate-200 shadow-2xs cursor-pointer"
             >
               <LinkIcon size={14} />
               Vincular Catálogo

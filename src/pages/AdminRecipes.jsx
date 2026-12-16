@@ -19,6 +19,7 @@ export default function AdminRecipes() {
     activeLocationId,
     activeLocation,
     isAllLocations,
+    hasMultipleLocations,
     // Recipes & Ingredients
     recipes,
     loading,
@@ -108,7 +109,7 @@ export default function AdminRecipes() {
   }
 
   return (
-    <div className="p-6 md:p-8 w-full max-w-[1600px] mx-auto space-y-6 animate-fade-in">
+    <div className="p-4 sm:p-6 lg:p-8 w-full min-w-0 max-w-full overflow-x-hidden space-y-6 animate-fade-in">
       {/* ── KPI Metrics Cards ── */}
       <RecipeKpiCards 
         statsMetrics={statsMetrics}
@@ -119,6 +120,7 @@ export default function AdminRecipes() {
       {/* ── Toolbar & View Tabs ── */}
       <RecipeToolbar 
         isAllLocations={isAllLocations}
+        hasMultipleLocations={hasMultipleLocations}
         onOpenLinkModal={() => setIsLinkModalOpen(true)}
         viewMode={viewMode}
         setViewMode={setViewMode}

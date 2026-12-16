@@ -8,7 +8,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useLocation } from '../../context/LocationContext';
 
 export function useAdminRecipesManager() {
-  const { activeLocationId, activeLocation, isAllLocations } = useLocation();
+  const { activeLocationId, activeLocation, isAllLocations, locations = [] } = useLocation();
+  const hasMultipleLocations = Array.isArray(locations) && locations.length > 1;
+  const effectiveLocationId = hasMultipleLocations ? activeLocationId : 'all';
   const { recipes, loading, fetchRecipes } = useAdminRecipes();
   const { ingredients: allIngredients, fetchIngredients } = useAdminIngredients();
   const { activeBrand } = useAuth();
@@ -114,11 +116,11 @@ export function useAdminRecipesManager() {
 
   useEffect(() => { 
     if (brandId) {
-      fetchRecipes(activeLocationId); 
-      fetchIngredients(activeLocationId); 
+      fetchRecipes(effectiveLocationId); 
+      fetchIngredients(effectiveLocationId); 
       fetchUtilitiesAndEquipment();
     }
-  }, [brandId, activeLocationId, fetchRecipes, fetchIngredients, fetchUtilitiesAndEquipment]);
+  }, [brandId, effectiveLocationId, fetchRecipes, fetchIngredients, fetchUtilitiesAndEquipment]);
 
   const handleOpenModal = async (recipe = null) => {
     if (recipe) {
@@ -291,16 +293,19 @@ export function useAdminRecipesManager() {
       return;
     }
     const ingredientNames = formData.ingredients.map(i => `${i.quantity} ${i.usage_unit || 'g'} de ${i.name}`).join(', ');
-    const prompt = `Actúa como Chef Ejecutivo de restaurante. Genera una lista de 3 a 5 pasos operativos estandarizados (SOP) para preparar y ensamblar la receta "${formData.name}".
-${ingredientNames ? `Ingredientes disponibles: ${ingredientNames}.` : ''}
-${formData.is_subrecipe ? 'Esta es una SUBRECETA o preparación en bache previo al turno (Mise en Place).' : 'Este es un PLATO FINAL de ensamble y despacho.'}
+    const prompt = `Actúa como Chef Ejecutivo de restaurante con pantalla KDS de cocina rápida. Genera de 3 a 5 pasos operativos CORTOS y directos (máximo 1 a 2 líneas por paso, en orden real de montaje) para "${formData.name}".
+${ingredientNames ? `Ingredientes y pesos exactos: ${ingredientNames}.` : ''}
+${formData.is_subrecipe ? 'Esta es una SUBRECETA en bache (Mise en Place).' : 'Este es un PLATO FINAL de ensamble rápido en hora pico.'}
+Reglas estrictas:
+- Usa verbos directos y pesos exactos en g/ml sin relleno.
+- Si el plato tiene variantes de cocción o salsa, escríbelas en formato "(A) Estándar: ... (B) Variante: ..." para que el KDS filtre la elegida en cada comanda.
 
 Devuelve ÚNICAMENTE un arreglo JSON válido (sin explicaciones adicionales) con esta estructura:
 [
   {
     "step": 1,
-    "title": "Título corto del paso",
-    "desc": "Instrucción clara, técnica y precisa para cocina.",
+    "title": "Título corto (2-4 palabras)",
+    "desc": "Instrucción ultra concisa con pesos exactos.",
     "station": "Ensamble"
   }
 ]`;
@@ -770,6 +775,7 @@ Devuelve ÚNICAMENTE el texto de la descripción, sin comillas ni títulos adici
     activeLocationId,
     activeLocation,
     isAllLocations,
+    hasMultipleLocations,
     // Recipes & Ingredients
     recipes,
     loading,
