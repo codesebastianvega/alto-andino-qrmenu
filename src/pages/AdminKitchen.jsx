@@ -24,7 +24,7 @@ export default function AdminKitchen() {
 
   return (
     <div className={`min-h-screen p-3 sm:p-5 font-sans transition-colors ${
-      k.isDark ? 'bg-[#090d16] text-gray-100' : 'bg-[#f4f5f8] text-slate-900'
+      k.isDark ? 'bg-[#0c0f12] text-zinc-100' : 'bg-[#f4f5f8] text-slate-900'
     }`}>
       <KitchenHeaderBar
         isDark={k.isDark}

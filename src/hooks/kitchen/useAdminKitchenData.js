@@ -78,7 +78,7 @@ export function useAdminKitchenData() {
           restaurant_tables ( id, table_number ),
           order_items (
             id, product_id, quantity, unit_price, modifiers, notes, created_at,
-            products ( id, name, description, station, requires_kitchen )
+            products ( id, name, image_url, description, station, requires_kitchen )
           )
         `)
         .in('status', ['new', 'preparing'])
@@ -239,7 +239,7 @@ export function useAdminKitchenData() {
                     restaurant_tables ( id, table_number ),
                     order_items (
                       id, quantity, unit_price, modifiers, notes, is_paid,
-                      products ( id, name, category_id, station, requires_kitchen )
+                      products ( id, name, image_url, category_id, station, requires_kitchen )
                     ),
                     order_payments (*)
                   `)
