@@ -47,8 +47,8 @@ export function useCRM() {
             payment_status, payment_method, paid_amount, delivery_fee, service_fee, discount_amount, discount_reason,
             cancellation_reason, cancelled_at, delivery_address, delivery_notes, origin, fulfillment_type,
             order_items (
-              id, quantity, unit_price,
-              products ( name )
+              id, product_id, quantity, unit_price,
+              products ( id, name, price, cost )
             )
           `)
           .eq('brand_id', brandId)

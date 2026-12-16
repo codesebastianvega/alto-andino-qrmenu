@@ -156,6 +156,14 @@ export default function AdminFinance() {
       start = new Date(now.getTime() - 15 * 24 * 60 * 60 * 1000);
       start.setHours(0, 0, 0, 0);
       label = 'Últimos 15 Días';
+    } else if (periodFilter === '20days') {
+      start = new Date(now.getTime() - 20 * 24 * 60 * 60 * 1000);
+      start.setHours(0, 0, 0, 0);
+      label = 'Últimos 20 Días';
+    } else if (periodFilter === '30days') {
+      start = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      start.setHours(0, 0, 0, 0);
+      label = 'Últimos 30 Días';
     } else if (periodFilter === 'custom') {
       start = customStartDate ? new Date(customStartDate + 'T00:00:00') : new Date(0);
       const customEnd = customEndDate ? new Date(customEndDate + 'T23:59:59') : end;
@@ -282,6 +290,8 @@ export default function AdminFinance() {
               { id: 'today', label: 'Hoy' },
               { id: '7days', label: '7D' },
               { id: '15days', label: '15D' },
+              { id: '20days', label: '20D' },
+              { id: '30days', label: '30D' },
               { id: 'month', label: 'Mes' },
               { id: 'custom', label: 'Rango' },
             ].map(tab => (
@@ -835,6 +845,7 @@ export default function AdminFinance() {
               <FinanceIncomeTab
                 orders={periodFilteredData.validOrders.filter(o => !discardedOrderIds.has(o.id))}
                 periodLabel={dateRange.label}
+                deliveryPlatforms={deliveryPlatforms}
               />
             )}
 

@@ -1419,27 +1419,74 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                 </div>
               )}
 
-              {/* Métricas Clave */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-xs">
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Ventas Totales (LTV)</p>
-                  <p className="text-lg font-black text-gray-900 mt-1">{formatCurrency(customer.ltv)}</p>
-                </div>
-                <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-xs">
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Entregados</p>
-                  <p className="text-lg font-black text-emerald-600 mt-1">{customer.ordersCount}</p>
-                </div>
-                <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-xs">
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Cancelados</p>
-                  <p className={`text-lg font-black mt-1 ${customer.cancelledCount > 0 ? 'text-rose-600' : 'text-gray-400'}`}>
-                    {customer.cancelledCount}
-                  </p>
-                </div>
-                <div className="bg-white p-4 rounded-2xl border border-gray-200/90 shadow-xs">
-                  <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Ticket Prom.</p>
-                  <p className="text-lg font-black text-purple-600 mt-1">{formatCurrency(customer.avgTicket)}</p>
-                </div>
-              </div>
+              {/* Métricas Clave + Rentabilidad Real del Cliente */}
+              {(() => {
+                const validOrders = (customer.orderHistory || []).filter(o => o.status !== 'cancelled');
+                const custProfitSummary = validOrders.reduce(
+                  (acc, o) => {
+                    const deliveryFee = Number(o.delivery_fee) || 0;
+                    const charged = Number(o.total_amount) || 0;
+                    const foodRev = Math.max(0, charged - deliveryFee);
+                    let regSum = 0;
+                    let costSum = 0;
+                    (o.order_items || []).forEach(it => {
+                      const qty = Number(it.quantity) || 1;
+                      const regU = Number(it.products?.price ?? it.unit_price ?? 0);
+                      const costU = Number(it.products?.cost ?? 0);
+                      regSum += regU * qty;
+                      costSum += costU * qty;
+                    });
+                    const regularWithDel = regSum > 0 ? regSum + deliveryFee : charged;
+                    const savings = Math.max(Number(o.discount_amount) || 0, Math.max(0, regularWithDel - charged));
+                    return {
+                      foodRev: acc.foodRev + foodRev,
+                      cost: acc.cost + costSum,
+                      profit: acc.profit + (foodRev - costSum),
+                      savings: acc.savings + savings,
+                    };
+                  },
+                  { foodRev: 0, cost: 0, profit: 0, savings: 0 }
+                );
+                const marginPct = custProfitSummary.foodRev > 0
+                  ? Math.round((custProfitSummary.profit / custProfitSummary.foodRev) * 100)
+                  : 0;
+
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs">
+                      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">Ventas Totales</p>
+                      <p className="text-lg font-black text-stone-900 mt-1 tabular-nums">{formatCurrency(customer.ltv)}</p>
+                      {custProfitSummary.savings > 0 && (
+                        <p className="text-[10px] font-bold text-amber-700 mt-0.5 tabular-nums">
+                          Ahorró {formatCurrency(custProfitSummary.savings)}
+                        </p>
+                      )}
+                    </div>
+                    <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-xs">
+                      <p className="text-[10px] font-black text-emerald-800 uppercase tracking-wider">Ganancia Insumos</p>
+                      <p className={`text-lg font-black mt-1 tabular-nums ${custProfitSummary.profit >= 0 ? 'text-emerald-800' : 'text-rose-700'}`}>
+                        {custProfitSummary.profit >= 0 ? '+' : ''}{formatCurrency(custProfitSummary.profit)}
+                      </p>
+                      <p className="text-[10px] font-bold text-emerald-700/80 mt-0.5">
+                        Margen {marginPct}% (Cobrado − Receta)
+                      </p>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs">
+                      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">Entregados</p>
+                      <p className="text-lg font-black text-stone-900 mt-1 tabular-nums">{customer.ordersCount}</p>
+                      {customer.cancelledCount > 0 && (
+                        <p className="text-[10px] font-bold text-rose-600 mt-0.5">
+                          {customer.cancelledCount} cancelado(s)
+                        </p>
+                      )}
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-stone-200/90 shadow-xs">
+                      <p className="text-[10px] font-bold text-stone-400 uppercase tracking-wider">Ticket Prom.</p>
+                      <p className="text-lg font-black text-stone-900 mt-1 tabular-nums">{formatCurrency(customer.avgTicket)}</p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Preferencia de Plato */}
               <div className="bg-white p-5 rounded-2xl border border-gray-200/90 shadow-xs">
@@ -1463,7 +1510,7 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                 </div>
               </div>
 
-              {/* Historial de Pedidos — Tabla Compacta Estilo Aluna con Filtros */}
+              {/* Historial de Pedidos — Tabla de Rentabilidad Estilo Aluna con Filtros */}
               {(() => {
                 const allOrders = customer.orderHistory || [];
                 const isOrderUnpaid = (o) =>
@@ -1472,16 +1519,55 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                     String(o.payment_method || '').toLowerCase().includes('fiado') ||
                     String(o.delivery_notes || '').toLowerCase().includes('fiado'));
 
+                const enrichOrder = (o) => {
+                  const isOrdCancelled = o.status === 'cancelled';
+                  const deliveryFee = Number(o.delivery_fee) || 0;
+                  const charged = Number(o.total_amount) || 0;
+                  const foodRev = isOrdCancelled ? 0 : Math.max(0, charged - deliveryFee);
+                  let regSum = 0;
+                  let costSum = 0;
+                  (o.order_items || []).forEach(it => {
+                    const qty = Number(it.quantity) || 1;
+                    const regU = Number(it.products?.price ?? it.unit_price ?? 0);
+                    const costU = Number(it.products?.cost ?? 0);
+                    regSum += regU * qty;
+                    costSum += costU * qty;
+                  });
+                  const regularSum = regSum > 0 ? regSum : foodRev;
+                  const regularWithDel = regSum > 0 ? regSum + deliveryFee : charged;
+                  const savings = isOrdCancelled
+                    ? 0
+                    : Math.max(Number(o.discount_amount) || 0, Math.max(0, regularWithDel - charged));
+                  const netProfit = isOrdCancelled ? 0 : foodRev - costSum;
+                  return { ...o, _regularSum: regularSum, _foodRev: foodRev, _savings: savings, _costSum: costSum, _netProfit: netProfit };
+                };
+
                 const unpaidCount = allOrders.filter(isOrderUnpaid).length;
                 const cancelledCount = allOrders.filter(o => o.status === 'cancelled').length;
                 const paidCount = allOrders.length - unpaidCount - cancelledCount;
 
-                const filteredOrders = allOrders.filter(o => {
-                  if (historyFilter === 'unpaid') return isOrderUnpaid(o);
-                  if (historyFilter === 'cancelled') return o.status === 'cancelled';
-                  if (historyFilter === 'paid') return o.status !== 'cancelled' && !isOrderUnpaid(o);
-                  return true;
-                });
+                const filteredOrders = allOrders
+                  .filter(o => {
+                    if (historyFilter === 'unpaid') return isOrderUnpaid(o);
+                    if (historyFilter === 'cancelled') return o.status === 'cancelled';
+                    if (historyFilter === 'paid') return o.status !== 'cancelled' && !isOrderUnpaid(o);
+                    return true;
+                  })
+                  .map(enrichOrder);
+
+                const histTotals = filteredOrders.reduce(
+                  (acc, o) => {
+                    if (o.status === 'cancelled') return acc;
+                    return {
+                      regular: acc.regular + o._regularSum,
+                      savings: acc.savings + o._savings,
+                      charged: acc.charged + o._foodRev,
+                      cost: acc.cost + o._costSum,
+                      profit: acc.profit + o._netProfit,
+                    };
+                  },
+                  { regular: 0, savings: 0, charged: 0, cost: 0, profit: 0 }
+                );
 
                 const visibleOrders = filteredOrders.slice(0, historyLimit);
                 const remainingCount = Math.max(0, filteredOrders.length - visibleOrders.length);
@@ -1493,7 +1579,7 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-[#1C2B1E]" />
                         <h3 className="text-xs font-black text-[#1C2B1E] uppercase tracking-wider">
-                          Historial de Pedidos ({allOrders.length})
+                          Historial & Rentabilidad ({allOrders.length})
                         </h3>
                       </div>
 
@@ -1523,7 +1609,11 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                       </div>
                     </div>
 
-                    {/* Tabla compacta */}
+                    <div className="px-4 py-1.5 bg-stone-50/70 border-b border-stone-100 text-[10px] text-stone-500">
+                      💡 <strong>Ahorro</strong> = Carta − Cobrado · <strong>Ganancia</strong> = Cobrado − Costo de receta (antes de gastos fijos).
+                    </div>
+
+                    {/* Tabla de rentabilidad por pedido */}
                     {visibleOrders.length === 0 ? (
                       <div className="px-4 py-10 text-center text-xs text-stone-400">
                         No hay pedidos en esta categoría.
@@ -1533,11 +1623,14 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                         <table className="w-full text-left border-collapse text-xs">
                           <thead>
                             <tr className="bg-stone-50/80 border-b border-stone-100 text-[10px] font-black uppercase tracking-wider text-stone-400">
-                              <th className="px-4 py-2.5">Pedido / Fecha</th>
-                              <th className="px-3 py-2.5">Platos</th>
-                              <th className="px-3 py-2.5">Pago</th>
-                              <th className="px-3 py-2.5 text-right">Total</th>
-                              <th className="px-4 py-2.5 text-right">Acción</th>
+                              <th className="px-3 py-2.5">Fecha</th>
+                              <th className="px-2.5 py-2.5">Platos</th>
+                              <th className="px-2 py-2.5 text-right">Carta</th>
+                              <th className="px-2 py-2.5 text-right">Ahorro</th>
+                              <th className="px-2 py-2.5 text-right">Cobrado</th>
+                              <th className="px-2 py-2.5 text-right">Receta</th>
+                              <th className="px-2 py-2.5 text-right">Ganancia</th>
+                              <th className="px-3 py-2.5 text-right">Estado / Acción</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-stone-100">
@@ -1548,6 +1641,9 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                               const itemsSummary = (order.order_items || [])
                                 .map(it => `${it.quantity}× ${it.products?.name || 'Plato'}`)
                                 .join(', ');
+                              const discPct = order._regularSum > 0 && order._savings > 0
+                                ? Math.round((order._savings / order._regularSum) * 100)
+                                : 0;
 
                               return (
                                 <tr
@@ -1560,7 +1656,7 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                                       : 'hover:bg-stone-50/70'
                                   }`}
                                 >
-                                  <td className="px-4 py-2.5 whitespace-nowrap">
+                                  <td className="px-3 py-2.5 whitespace-nowrap">
                                     <span className="font-mono font-black text-stone-900 text-[11px] block">
                                       #{order.id?.slice(-4).toUpperCase() || '---'}
                                     </span>
@@ -1568,79 +1664,98 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                                       {new Date(order.created_at).toLocaleDateString('es-CO', {
                                         day: '2-digit',
                                         month: 'short',
-                                        hour: '2-digit',
-                                        minute: '2-digit',
                                       })}
                                     </span>
                                   </td>
 
-                                  <td className="px-3 py-2.5 max-w-[230px]">
+                                  <td className="px-2.5 py-2.5 max-w-[170px]">
                                     <span className="font-semibold text-stone-800 block truncate" title={itemsSummary}>
-                                      {itemsSummary || 'Sin detalle de platos'}
+                                      {itemsSummary || 'Sin detalle'}
                                     </span>
-                                    {Number(order.discount_amount || 0) > 0 && (
-                                      <span className="text-[10px] text-emerald-700 font-bold block truncate">
-                                        Desc. -{formatCurrency(order.discount_amount)}
-                                        {order.discount_reason ? ` · ${order.discount_reason}` : ''}
-                                      </span>
-                                    )}
                                     {isOrdCancelled && order.cancellation_reason && (
                                       <span className="text-[10px] text-rose-600 font-semibold block truncate">
-                                        Motivo: {order.cancellation_reason}
+                                        {order.cancellation_reason}
                                       </span>
                                     )}
                                   </td>
 
-                                  <td className="px-3 py-2.5 whitespace-nowrap">
-                                    {isOrdCancelled ? (
-                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
-                                        Cancelado
-                                      </span>
-                                    ) : isUnpaid ? (
-                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-200">
-                                        🤝 Fiado
+                                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-stone-400 line-through text-[11px]">
+                                    {isOrdCancelled ? '—' : formatCurrency(order._regularSum)}
+                                  </td>
+
+                                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-[11px]">
+                                    {!isOrdCancelled && order._savings > 0 ? (
+                                      <span className="font-bold text-amber-700" title={discPct ? `-${discPct}% descuento` : ''}>
+                                        -{formatCurrency(order._savings)}
                                       </span>
                                     ) : (
-                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                        ✓ {String(order.payment_method || 'Pagado').slice(0, 14)}
-                                      </span>
+                                      <span className="text-stone-300">—</span>
                                     )}
                                   </td>
 
-                                  <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
-                                    {Number(order.discount_amount || 0) > 0 && (
-                                      <span className="text-[10px] text-stone-400 line-through block">
-                                        {formatCurrency(Number(order.total_amount || 0) + Number(order.discount_amount || 0))}
-                                      </span>
-                                    )}
+                                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">
                                     <span className={`font-black ${isUnpaid ? 'text-rose-600' : 'text-stone-900'}`}>
-                                      {formatCurrency(order.total_amount)}
+                                      {formatCurrency(order._foodRev || order.total_amount)}
                                     </span>
                                   </td>
 
-                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums text-stone-500 text-[11px]">
+                                    {isOrdCancelled ? '—' : formatCurrency(order._costSum)}
+                                  </td>
+
+                                  <td className="px-2 py-2.5 text-right whitespace-nowrap tabular-nums">
+                                    {isOrdCancelled ? (
+                                      <span className="text-stone-300">—</span>
+                                    ) : (
+                                      <span className={`inline-block px-1.5 py-0.5 rounded-md font-black text-[11px] ${
+                                        order._netProfit >= 0 ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'
+                                      }`}>
+                                        {order._netProfit >= 0 ? '+' : ''}{formatCurrency(order._netProfit)}
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
                                     <div className="inline-flex items-center gap-1">
-                                      {isUnpaid && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setSettlingOrder(order);
-                                            setSettleCustomAmount(String(balance));
-                                          }}
-                                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer"
-                                        >
-                                          Cobrar
-                                        </button>
-                                      )}
-                                      {!isOrdCancelled && (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleOpenAdjust(order)}
-                                          title="Ajustar total o aplicar cortesía"
-                                          className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] cursor-pointer"
-                                        >
-                                          Ajustar
-                                        </button>
+                                      {isOrdCancelled ? (
+                                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                                          Cancelado
+                                        </span>
+                                      ) : isUnpaid ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setSettlingOrder(order);
+                                              setSettleCustomAmount(String(balance));
+                                            }}
+                                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[10px] cursor-pointer"
+                                          >
+                                            Cobrar
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenAdjust(order)}
+                                            title="Ajustar total o aplicar cortesía"
+                                            className="px-1.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[10px] cursor-pointer"
+                                          >
+                                            Ajustar
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-800">
+                                            ✓ {String(order.payment_method || 'Pagado').slice(0, 8)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleOpenAdjust(order)}
+                                            title="Ajustar total o aplicar cortesía"
+                                            className="px-1.5 py-0.5 rounded-md bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold text-[10px] cursor-pointer"
+                                          >
+                                            Ajustar
+                                          </button>
+                                        </>
                                       )}
                                     </div>
                                   </td>
@@ -1648,6 +1763,31 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                               );
                             })}
                           </tbody>
+                          <tfoot>
+                            <tr className="bg-stone-50 border-t-2 border-stone-200 text-[11px] font-black text-stone-900 tabular-nums">
+                              <td colSpan={2} className="px-3 py-2.5 uppercase text-[10px] tracking-wider text-stone-500">
+                                Totales ({filteredOrders.filter(o => o.status !== 'cancelled').length} ped.)
+                              </td>
+                              <td className="px-2 py-2.5 text-right text-stone-400 line-through font-bold">
+                                {formatCurrency(histTotals.regular)}
+                              </td>
+                              <td className="px-2 py-2.5 text-right text-amber-700">
+                                -{formatCurrency(histTotals.savings)}
+                              </td>
+                              <td className="px-2 py-2.5 text-right">
+                                {formatCurrency(histTotals.charged)}
+                              </td>
+                              <td className="px-2 py-2.5 text-right text-stone-600 font-bold">
+                                {formatCurrency(histTotals.cost)}
+                              </td>
+                              <td className="px-2 py-2.5 text-right text-emerald-800">
+                                {histTotals.profit >= 0 ? '+' : ''}{formatCurrency(histTotals.profit)}
+                              </td>
+                              <td className="px-3 py-2.5 text-right text-stone-400 font-bold">
+                                {histTotals.charged > 0 ? `${Math.round((histTotals.profit / histTotals.charged) * 100)}%` : '—'}
+                              </td>
+                            </tr>
+                          </tfoot>
                         </table>
                       </div>
                     )}

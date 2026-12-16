@@ -94,8 +94,9 @@ export function useFinance() {
         .select(`
           id, customer_id, status, total_amount, paid_amount, payment_status, payment_method,
           customer_name, customer_phone, delivery_address, delivery_notes,
+          delivery_fee, discount_amount, origin, fulfillment_type,
           created_at, delivered_at, location_id,
-          order_items ( id, product_id, modifiers, quantity, unit_price, products ( id, name ) ),
+          order_items ( id, product_id, modifiers, quantity, unit_price, products ( id, name, price, cost ) ),
           order_payments ( id, amount, payment_method_id, payment_methods ( name, type ) )
         `)
         .eq('brand_id', brandId)
