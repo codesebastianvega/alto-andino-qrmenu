@@ -13,6 +13,124 @@ function stripEmoji(str = '') {
     .trim();
 }
 
+function normalizeStr(str = '') {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function scaleTextMeasurements(text, mult) {
+  if (!text || mult <= 1) return text;
+  return text.replace(/(\b\d+(?:\.\d+)?)\s*(g|gr|gramos|ml|mililitros|oz|onzas)\b/gi, (match, numStr, unit) => {
+    const originalNum = parseFloat(numStr);
+    if (isNaN(originalNum)) return match;
+    const scaled = Math.round(originalNum * mult * 10) / 10;
+    return `${scaled}${unit} (${originalNum}${unit} × ${mult})`;
+  });
+}
+
+/**
+ * Adapta un paso genérico de receta a la comanda puntual (0ms, determinístico, multi-tenant):
+ * 1) Si el paso describe múltiples bases (arroz / 50-50 / verdes / shari), muestra solo la base pedida.
+ * 2) Si el paso tiene variantes "(A) ... (B) ... (C) ...", filtra y muestra solo la variante elegida (o A por defecto).
+ * 3) Si el paso pide verificar adiciones, indica si hay adiciones o si no lleva ninguna.
+ */
+function adaptStepToOrder(st, activeOrderModifiers, comandaAdjustments, effectiveMult, orderNotes = '') {
+  const rawDesc = String(st?.desc || st?.description || '').trim();
+  const rawTitle = String(st?.title || '').trim();
+  const scaledRaw = scaleTextMeasurements(rawDesc, effectiveMult);
+
+  if (!activeOrderModifiers || (activeOrderModifiers.length === 0 && !orderNotes)) {
+    return { text: scaledRaw, rawText: scaledRaw, adapted: false, badge: null };
+  }
+
+  const combinedMeta = normalizeStr(`${rawTitle} ${rawDesc}`);
+  const allOrderText = normalizeStr(
+    `${activeOrderModifiers.map(m => `${m.label} ${m.value}`).join(' ')} ${orderNotes}`
+  );
+
+  // 1. Paso de selección de base
+  const isBaseStep =
+    /(seleccion.*base|pesaje.*base|base elegida)/.test(combinedMeta) ||
+    (/base/.test(combinedMeta) && /(50\s*\/\s*50|verdes|lechuga|shari)/.test(combinedMeta));
+
+  if (isBaseStep) {
+    const baseMod = activeOrderModifiers.find(m => /base/i.test(m.label) || /base/i.test(m.key));
+    if (baseMod || comandaAdjustments.isGreensOnly || comandaAdjustments.isHalfHalf) {
+      const baseLabel = baseMod?.value || (comandaAdjustments.isGreensOnly ? 'Solo Verdes / Lechuga' : 'Mix 50/50');
+      let cleanText = '';
+      if (comandaAdjustments.isGreensOnly) {
+        cleanText = `Servir ${baseLabel} (~${80 * effectiveMult}g) en el bowl tarado en 0g. Omitir arroz.`;
+      } else if (comandaAdjustments.isHalfHalf) {
+        cleanText = `Servir ${baseLabel}: ${90 * effectiveMult}g de arroz + ${40 * effectiveMult}g de verdes en el bowl tarado en 0g.`;
+      } else {
+        cleanText = `Servir ${180 * effectiveMult}g de ${baseLabel} en el bowl tarado en 0g.`;
+      }
+      return { text: cleanText, rawText: scaledRaw, adapted: true, badge: baseLabel };
+    }
+  }
+
+  // 2. Paso con variantes etiquetadas (A) ... (B) ... (C) ...
+  const branchRegex = /\(\s*([A-D])\s*\)\s*([^:.\n]{2,45}):\s*([\s\S]*?)(?=(?:\(\s*[A-D]\s*\)|$))/g;
+  const branches = [];
+  let match;
+  while ((match = branchRegex.exec(rawDesc)) !== null) {
+    branches.push({
+      letter: match[1].toUpperCase(),
+      label: match[2].replace(/\([^)]*\)/g, '').trim(),
+      body: match[3].trim(),
+    });
+  }
+
+  if (branches.length >= 2) {
+    // Buscar si la comanda eligió alguna variante específica (revisar B, C, D primero)
+    let chosen = null;
+    for (let i = 1; i < branches.length; i++) {
+      const words = normalizeStr(branches[i].label)
+        .split(/[^a-z0-9]+/)
+        .filter(w => w.length >= 4 && !['salsa', 'pollo', 'carne', 'estilo', 'opcion'].includes(w));
+      if (words.some(w => allOrderText.includes(w))) {
+        chosen = branches[i];
+        break;
+      }
+    }
+    // Si no pidió ninguna variante especial, usar (A) estándar / original
+    if (!chosen) {
+      chosen = branches[0];
+    }
+    const cleanText = `${chosen.label}: ${scaleTextMeasurements(chosen.body, effectiveMult)}`;
+    return { text: cleanText, rawText: scaledRaw, adapted: true, badge: chosen.label };
+  }
+
+  // 3. Paso de adiciones extras y cierre
+  if (/(adiciones?\s+extras?|verificar.*adiciones)/.test(combinedMeta)) {
+    const extraMods = activeOrderModifiers.filter(m =>
+      /(adici[oó]n|extra|topping|upgrade)/i.test(`${m.label} ${m.key}`)
+    );
+    const cleanedClosing = scaledRaw.replace(/^verificar[^.]*\.\s*/i, '').trim();
+    if (extraMods.length > 0) {
+      const extrasStr = extraMods.map(m => m.value).join(', ');
+      return {
+        text: `Agregar adiciones pedidas: ${extrasStr}. ${cleanedClosing}`,
+        rawText: scaledRaw,
+        adapted: true,
+        badge: 'Con adiciones',
+      };
+    }
+    if (cleanedClosing) {
+      return {
+        text: `Sin adiciones extra. ${cleanedClosing}`,
+        rawText: scaledRaw,
+        adapted: true,
+        badge: 'Sin adiciones',
+      };
+    }
+  }
+
+  return { text: scaledRaw, rawText: scaledRaw, adapted: false, badge: null };
+}
+
 export function KitchenRecipeViewerModal({
   recipe,
   orderItem = null,
@@ -38,7 +156,9 @@ export function KitchenRecipeViewerModal({
   const [isReordering, setIsReordering] = useState(false);
   const [customOrderIds, setCustomOrderIds] = useState([]);
   const [draggedIdx, setDraggedIdx] = useState(null);
+  const [dragOverIdx, setDragOverIdx] = useState(null);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [expandedRawSteps, setExpandedRawSteps] = useState({});
 
   const currentRecipe = selectedSubrecipe || recipe;
   const isSubrecipe = Boolean(currentRecipe?.is_subrecipe);
@@ -252,17 +372,8 @@ export function KitchenRecipeViewerModal({
   const handleClose = () => {
     setSelectedSubrecipe(null);
     setIsReordering(false);
+    setExpandedRawSteps({});
     if (onClose) onClose();
-  };
-
-  const scaleTextMeasurements = (text, mult) => {
-    if (!text || mult <= 1) return text;
-    return text.replace(/(\b\d+(?:\.\d+)?)\s*(g|gr|gramos|ml|mililitros|oz|onzas)\b/gi, (match, numStr, unit) => {
-      const originalNum = parseFloat(numStr);
-      if (isNaN(originalNum)) return match;
-      const scaled = Math.round(originalNum * mult * 10) / 10;
-      return `${scaled}${unit} (${originalNum}${unit} × ${mult})`;
-    });
   };
 
   if (!isOpen || !recipe || !currentRecipe) return null;
@@ -621,37 +732,69 @@ export function KitchenRecipeViewerModal({
                               <div
                                 key={ri.id || index}
                                 draggable={isReordering}
-                                onDragStart={() => setDraggedIdx(index)}
-                                onDragOver={(e) => { if (isReordering) e.preventDefault(); }}
-                                onDrop={() => {
-                                  if (isReordering && draggedIdx !== null) {
-                                    moveIngredient(draggedIdx, index);
-                                    setDraggedIdx(null);
+                                onDragStart={(e) => {
+                                  if (!isReordering) return;
+                                  setDraggedIdx(index);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  e.dataTransfer.setData('text/plain', String(index));
+                                }}
+                                onDragOver={(e) => {
+                                  if (!isReordering) return;
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverIdx !== index) setDragOverIdx(index);
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverIdx === index) setDragOverIdx(null);
+                                }}
+                                onDrop={(e) => {
+                                  if (!isReordering) return;
+                                  e.preventDefault();
+                                  const fromIdx = draggedIdx !== null
+                                    ? draggedIdx
+                                    : parseInt(e.dataTransfer.getData('text/plain'), 10);
+                                  if (!isNaN(fromIdx) && fromIdx !== index) {
+                                    moveIngredient(fromIdx, index);
                                   }
+                                  setDraggedIdx(null);
+                                  setDragOverIdx(null);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedIdx(null);
+                                  setDragOverIdx(null);
                                 }}
                                 className={`px-3.5 py-2 flex items-center justify-between gap-2 transition-colors ${
-                                  isReordering ? 'cursor-grab active:cursor-grabbing hover:bg-amber-50/50' : 'hover:bg-stone-50/70'
+                                  isReordering ? 'select-none cursor-grab active:cursor-grabbing hover:bg-amber-50/50' : 'hover:bg-stone-50/70'
+                                } ${draggedIdx === index ? 'opacity-40 bg-amber-50' : ''} ${
+                                  dragOverIdx === index && draggedIdx !== null && draggedIdx !== index
+                                    ? 'border-t-2 border-t-emerald-600 bg-emerald-50/40'
+                                    : ''
                                 } ${(isExcluded || omittedByGreens) ? 'bg-rose-50/40 opacity-65' : ''}`}
                               >
                                 <div className="flex items-center gap-2 min-w-0 flex-1">
                                   {isReordering && (
-                                    <div className="flex flex-col shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() => moveIngredient(index, index - 1)}
-                                        disabled={index === 0}
-                                        className="text-[10px] leading-none text-stone-500 hover:text-stone-900 disabled:opacity-25 cursor-pointer"
-                                      >
-                                        ▲
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => moveIngredient(index, index + 1)}
-                                        disabled={index === ingredients.length - 1}
-                                        className="text-[10px] leading-none text-stone-500 hover:text-stone-900 disabled:opacity-25 cursor-pointer"
-                                      >
-                                        ▼
-                                      </button>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <Icon icon="heroicons:bars-2" className="text-stone-400 text-sm" />
+                                      <div className="flex flex-col">
+                                        <button
+                                          type="button"
+                                          onMouseDown={(e) => e.stopPropagation()}
+                                          onClick={(e) => { e.stopPropagation(); moveIngredient(index, index - 1); }}
+                                          disabled={index === 0}
+                                          className="text-[10px] leading-none text-stone-500 hover:text-stone-900 disabled:opacity-25 cursor-pointer"
+                                        >
+                                          ▲
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onMouseDown={(e) => e.stopPropagation()}
+                                          onClick={(e) => { e.stopPropagation(); moveIngredient(index, index + 1); }}
+                                          disabled={index === ingredients.length - 1}
+                                          className="text-[10px] leading-none text-stone-500 hover:text-stone-900 disabled:opacity-25 cursor-pointer"
+                                        >
+                                          ▼
+                                        </button>
+                                      </div>
                                     </div>
                                   )}
                                   <div className="min-w-0 flex-1">
@@ -730,12 +873,29 @@ export function KitchenRecipeViewerModal({
                           {steps.map((st, idx) => {
                             const stepNum = st.step || idx + 1;
                             const isDone = Boolean(checkedSteps[stepNum]);
-                            const bodyText = scaleTextMeasurements(st.desc || st.description || '', effectiveMult);
+                            const adapted = !isSubrecipe
+                              ? adaptStepToOrder(st, activeOrderModifiers, comandaAdjustments, effectiveMult, orderItem?.notes || '')
+                              : {
+                                  text: scaleTextMeasurements(st.desc || st.description || '', effectiveMult),
+                                  rawText: scaleTextMeasurements(st.desc || st.description || '', effectiveMult),
+                                  adapted: false,
+                                  badge: null,
+                                };
+                            const showRaw = Boolean(expandedRawSteps[stepNum]);
+                            const bodyText = showRaw ? adapted.rawText : adapted.text;
+
                             return (
-                              <button
+                              <div
                                 key={stepNum}
-                                type="button"
                                 onClick={() => toggleStep(stepNum)}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    toggleStep(stepNum);
+                                  }
+                                }}
                                 className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer ${
                                   isDone ? 'bg-emerald-50/50 opacity-65' : 'hover:bg-stone-50'
                                 }`}
@@ -748,16 +908,37 @@ export function KitchenRecipeViewerModal({
                                   {isDone ? '✓' : stepNum}
                                 </span>
                                 <div className="flex-1 min-w-0">
-                                  {st.title && st.title !== `Paso ${stepNum}` && (
-                                    <p className={`text-xs font-black uppercase tracking-wide ${isDone ? 'line-through text-stone-400' : 'text-[#1C2B1E]'}`}>
-                                      {st.title}
-                                    </p>
-                                  )}
-                                  <p className={`text-xs sm:text-sm leading-relaxed mt-0.5 ${isDone ? 'line-through text-stone-400' : 'text-stone-700 font-medium'}`}>
+                                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                                    {st.title && st.title !== `Paso ${stepNum}` && (
+                                      <p className={`text-xs font-black uppercase tracking-wide ${isDone ? 'line-through text-stone-400' : 'text-[#1C2B1E]'}`}>
+                                        {st.title}
+                                      </p>
+                                    )}
+                                    {adapted.adapted && (
+                                      <div className="flex items-center gap-1.5">
+                                        {adapted.badge && (
+                                          <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                            {adapted.badge}
+                                          </span>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setExpandedRawSteps(prev => ({ ...prev, [stepNum]: !prev[stepNum] }));
+                                          }}
+                                          className="text-[10px] font-bold text-stone-400 hover:text-stone-700 underline cursor-pointer"
+                                        >
+                                          {showRaw ? 'Ver resumido' : 'Ver completo'}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                  <p className={`text-xs sm:text-sm leading-relaxed mt-1 ${isDone ? 'line-through text-stone-400' : 'text-stone-800 font-medium'}`}>
                                     {bodyText}
                                   </p>
                                 </div>
-                              </button>
+                              </div>
                             );
                           })}
                         </div>
