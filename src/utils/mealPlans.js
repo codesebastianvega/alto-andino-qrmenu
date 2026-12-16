@@ -379,6 +379,122 @@ export function saveActiveMemberSession(brandId, plan) {
   }
 }
 
+export function isPlanOwnedByAuthUser(plan, authUserEmail = '') {
+  if (!plan) return { allowed: false, reason: 'no_plan' };
+  const cleanAuthEmail = String(authUserEmail || '').trim().toLowerCase();
+  const planEmail = String(plan.customer_email || '').trim().toLowerCase();
+
+  if (plan.require_google_auth !== false && !cleanAuthEmail) {
+    return { allowed: false, reason: 'google_required' };
+  }
+  if (planEmail) {
+    if (!cleanAuthEmail) return { allowed: false, reason: 'google_required' };
+    if (cleanAuthEmail !== planEmail) return { allowed: false, reason: 'email_mismatch' };
+  }
+  return { allowed: true, reason: 'ok' };
+}
+
+export async function verifyPlanPhoneOwnershipForAuthUser(supabaseClient, brandId, plan, authUser) {
+  const ownership = isPlanOwnedByAuthUser(plan, authUser?.email || '');
+  if (!ownership.allowed) return ownership;
+
+  // Si el plan ya tenía correo asignado y coincidió arriba, aprobado
+  const planEmail = String(plan?.customer_email || '').trim().toLowerCase();
+  const cleanAuthEmail = String(authUser?.email || '').trim().toLowerCase();
+  if (planEmail && planEmail === cleanAuthEmail) {
+    return { allowed: true, reason: 'ok' };
+  }
+
+  // Si el plan NO tiene correo guardado y no exige Google, permitir
+  if (!cleanAuthEmail && plan?.require_google_auth === false) {
+    return { allowed: true, reason: 'ok' };
+  }
+
+  // Plan sin customer_email + usuario con Google: verificar en public.customers que ese celular no pertenezca a otro correo
+  const planPhone = normalizePhoneDigits(plan?.customer_phone || '');
+  if (supabaseClient && brandId && planPhone.length >= 10 && cleanAuthEmail) {
+    try {
+      const { data: rows } = await supabaseClient
+        .from('customers')
+        .select('email, phone')
+        .eq('brand_id', brandId)
+        .ilike('phone', `%${planPhone}`)
+        .limit(5);
+
+      const otherEmailOwner = (rows || []).find(r => {
+        const rowEmail = String(r?.email || '').trim().toLowerCase();
+        return rowEmail && rowEmail !== cleanAuthEmail;
+      });
+      if (otherEmailOwner) {
+        return { allowed: false, reason: 'email_mismatch' };
+      }
+
+      // También verificar si el correo de Google ya está vinculado a otro teléfono distinto en esta marca
+      const { data: myRows } = await supabaseClient
+        .from('customers')
+        .select('phone')
+        .eq('brand_id', brandId)
+        .ilike('email', cleanAuthEmail)
+        .limit(5);
+
+      const myPhones = (myRows || []).map(r => normalizePhoneDigits(r?.phone)).filter(p => p.length >= 10);
+      if (myPhones.length > 0 && !myPhones.includes(planPhone)) {
+        return { allowed: false, reason: 'email_mismatch' };
+      }
+    } catch {
+      // Si falla la consulta, no romper si ya pasó la validación básica
+    }
+  }
+
+  return { allowed: true, reason: 'ok' };
+}
+
+export async function resolveMemberPlanForGoogleUser(supabaseClient, brandId, configuredPlans = [], authUser = null) {
+  const cleanEmail = String(authUser?.email || '').trim().toLowerCase();
+  if (!cleanEmail || !brandId || !Array.isArray(configuredPlans) || configuredPlans.length === 0) {
+    return null;
+  }
+
+  // 1. Coincidencia directa por customer_email del plan
+  const byEmail = findSubscriberPlan(configuredPlans, { email: cleanEmail });
+  if (byEmail) return byEmail;
+
+  // 2. Teléfono guardado en user_metadata del usuario Google
+  const metaPhone = normalizePhoneDigits(authUser?.user_metadata?.phone || authUser?.phone || '');
+  if (metaPhone.length >= 10) {
+    const byMetaPhone = findSubscriberPlan(configuredPlans, { phone: metaPhone });
+    if (byMetaPhone && isPlanOwnedByAuthUser(byMetaPhone, cleanEmail).allowed) {
+      return byMetaPhone;
+    }
+  }
+
+  // 3. Cruce seguro: buscar el teléfono del usuario en public.customers por su correo Google verificado
+  if (supabaseClient) {
+    try {
+      const { data: customerRows } = await supabaseClient
+        .from('customers')
+        .select('phone, email')
+        .eq('brand_id', brandId)
+        .ilike('email', cleanEmail)
+        .limit(5);
+
+      for (const row of (customerRows || [])) {
+        const cPhone = normalizePhoneDigits(row?.phone);
+        if (cPhone.length >= 10) {
+          const byCustomerPhone = findSubscriberPlan(configuredPlans, { phone: cPhone });
+          if (byCustomerPhone && isPlanOwnedByAuthUser(byCustomerPhone, cleanEmail).allowed) {
+            return byCustomerPhone;
+          }
+        }
+      }
+    } catch {
+      // ignore network error
+    }
+  }
+
+  return null;
+}
+
 export function getActiveMemberSession(brandId, configuredPlans = [], authUserEmail = '') {
   if (!brandId) return null;
   try {
@@ -397,12 +513,16 @@ export function getActiveMemberSession(brandId, configuredPlans = [], authUserEm
       phone: parsed.customerPhone,
       email: parsed.customerEmail
     });
-    if (byIdentity) return byIdentity;
-
-    const matched = findSubscriberPlan(configuredPlans, {
+    const matched = byIdentity || findSubscriberPlan(configuredPlans, {
       code: parsed.planCode
     });
-    return matched || null;
+    if (!matched) return null;
+
+    // Candado antifraude: si el plan requiere Google o tiene otro correo asignado, no devolverlo sin sesión Google válida
+    const ownership = isPlanOwnedByAuthUser(matched, authUserEmail);
+    if (!ownership.allowed) return null;
+
+    return matched;
   } catch {
     return null;
   }

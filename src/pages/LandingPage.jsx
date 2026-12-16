@@ -132,9 +132,16 @@ const LandingPage = () => {
 
     // 2. Cálculo de items destacados (Must Try / Recomendados)
     const productsList = typeof getAllProducts === 'function' ? getAllProducts() : [];
+    const isProductOrderable = (p) => Boolean(
+      p &&
+      p.is_active !== false &&
+      p.is_available !== false &&
+      !p.out_of_stock &&
+      !p.is_hidden
+    );
     
-    // Insumos / platos activos de la carta con foto real
-    const activeProductsWithImages = productsList.filter(p => (p.is_active !== false) && (p.image_url || p.image));
+    // Platos activos y disponibles de la carta con foto real
+    const activeProductsWithImages = productsList.filter(p => isProductOrderable(p) && (p.image_url || p.image));
 
     let featuredWithDetails = [];
 
@@ -144,18 +151,18 @@ const LandingPage = () => {
           const productId = item.product_id || (typeof item === 'string' ? item : null);
           const found = productsList.find(p => (productId && p.id === productId) || (p.name && item.name && p.name.trim().toLowerCase() === item.name.trim().toLowerCase()));
           
-          // Descartar solo si el producto existe y fue explícitamente desactivado
-          if (found && found.is_active === false) return null;
+          // Descartar si el plato ya no existe en la carta activa, fue ocultado o está agotado
+          if (!found || !isProductOrderable(found)) return null;
 
           const realImg = found?.image_url || found?.image || (item.img && !item.img.includes('unsplash.com') ? item.img : null) || item.image || item.img || FALLBACK_HERO_IMAGE;
 
           return { 
             ...item, 
             ...found, 
-            id: found?.id || item.product_id || `featured-${idx}`,
+            id: found.id,
             img: getSafeImageUrl(realImg, FALLBACK_HERO_IMAGE),
-            price: found?.price ?? item.price ?? 0,
-            name: found?.name || item.name || "Plato Destacado"
+            price: found.price ?? item.price ?? 0,
+            name: found.name || item.name || "Plato Destacado"
           };
         })
         .filter(Boolean);

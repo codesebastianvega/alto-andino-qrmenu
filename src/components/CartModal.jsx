@@ -35,6 +35,8 @@ import {
 import {
   getConfiguredMealPlans,
   findSubscriberPlan,
+  isPlanOwnedByAuthUser,
+  verifyPlanPhoneOwnershipForAuthUser,
   saveActiveMemberSession,
   getActiveMemberSession,
   fetchPlanUsage,
@@ -405,9 +407,9 @@ export default function CartModal({ open, onClose }) {
   const calculateDiscountForPromo = useCallback((promo, cartItems, cartTotal) => {
     if (!promo) return 0;
 
-    // CANDADO SEGURIDAD GOOGLE + TIQUETERA / BILLETERA PREPAGA / FIADO CON TOPE:
+    // CANDADO SEGURIDAD GOOGLE + TIQUETERA / BILLETERA PREPAGA / FIADO VIP:
     if (promo.is_meal_plan) {
-      if (promo.require_google_auth !== false && !authUser?.email) {
+      if (!isPlanOwnedByAuthUser(promo, authUser?.email || '').allowed) {
         return 0;
       }
       if (promo.plan_mode === PLAN_MODES.FIADO_TOPE) {
@@ -475,12 +477,23 @@ export default function CartModal({ open, onClose }) {
 
   const effectivePromo = appliedCoupon || automaticDiscountPromo;
 
+  const mealPlanOwnership = useMemo(() => {
+    if (!effectivePromo?.is_meal_plan) return { allowed: true, reason: 'ok' };
+    return isPlanOwnedByAuthUser(effectivePromo, authUser?.email || '');
+  }, [effectivePromo, authUser?.email]);
+
   const mealPlanGoogleLocked = Boolean(
-    effectivePromo?.is_meal_plan && effectivePromo?.require_google_auth !== false && !authUser?.email
+    effectivePromo?.is_meal_plan && mealPlanOwnership.reason === 'google_required'
   );
 
+  const mealPlanEmailMismatch = Boolean(
+    effectivePromo?.is_meal_plan && mealPlanOwnership.reason === 'email_mismatch'
+  );
+
+  const mealPlanSecurityBlocked = mealPlanGoogleLocked || mealPlanEmailMismatch;
+
   const mealPlanBreakdown = useMemo(() => {
-    if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (!effectivePromo?.is_meal_plan || mealPlanSecurityBlocked) return null;
     if (
       effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE ||
       effectivePromo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
@@ -488,20 +501,20 @@ export default function CartModal({ open, onClose }) {
       return null;
     }
     return evaluateMealPlanCartDiscount(effectivePromo, items, total);
-  }, [effectivePromo, items, total, mealPlanGoogleLocked]);
+  }, [effectivePromo, items, total, mealPlanSecurityBlocked]);
 
   const fiadoTopeEval = useMemo(() => {
-    if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (!effectivePromo?.is_meal_plan || mealPlanSecurityBlocked) return null;
     if (effectivePromo.plan_mode !== PLAN_MODES.FIADO_TOPE) return null;
     return evaluateFiadoTopePricing(effectivePromo, total);
-  }, [effectivePromo, total, mealPlanGoogleLocked]);
+  }, [effectivePromo, total, mealPlanSecurityBlocked]);
 
   useEffect(() => {
     let cancelled = false;
     if (
       !open ||
       !activeBrandId ||
-      mealPlanGoogleLocked ||
+      mealPlanSecurityBlocked ||
       effectivePromo?.plan_mode !== PLAN_MODES.FIADO_MARGIN_FLOOR ||
       !items?.length
     ) {
@@ -522,13 +535,13 @@ export default function CartModal({ open, onClose }) {
         }
       });
     return () => { cancelled = true; };
-  }, [open, activeBrandId, mealPlanGoogleLocked, effectivePromo?.plan_mode, items]);
+  }, [open, activeBrandId, mealPlanSecurityBlocked, effectivePromo?.plan_mode, items]);
 
   const fiadoMarginEval = useMemo(() => {
-    if (!effectivePromo?.is_meal_plan || mealPlanGoogleLocked) return null;
+    if (!effectivePromo?.is_meal_plan || mealPlanSecurityBlocked) return null;
     if (effectivePromo.plan_mode !== PLAN_MODES.FIADO_MARGIN_FLOOR) return null;
     return evaluateFiadoMarginFloorCart(effectivePromo, items, vipMarginCostMap);
-  }, [effectivePromo, items, vipMarginCostMap, mealPlanGoogleLocked]);
+  }, [effectivePromo, items, vipMarginCostMap, mealPlanSecurityBlocked]);
 
   // 4. Discount amount
   const discountAmount = useMemo(() => {
@@ -698,6 +711,20 @@ export default function CartModal({ open, onClose }) {
       });
 
       if (matchedMealPlan) {
+        const ownership = await verifyPlanPhoneOwnershipForAuthUser(
+          supabase,
+          activeBrandId,
+          matchedMealPlan,
+          authUser
+        );
+        if (!ownership.allowed) {
+          if (ownership.reason === 'google_required') {
+            toast.error('Por seguridad, inicia sesión con Google primero para aplicar tu Plan VIP.');
+          } else {
+            toast.error('Este Plan VIP pertenece a otra cuenta de Google.');
+          }
+          return;
+        }
         const usageRes = await fetchPlanUsage(supabase, activeBrandId, matchedMealPlan);
         const mode = matchedMealPlan.plan_mode || PLAN_MODES.CREDITS;
         if (mode === PLAN_MODES.CREDITS && usageRes.remainingCredits <= 0) {
@@ -2086,6 +2113,24 @@ export default function CartModal({ open, onClose }) {
               className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
             >
               Google
+            </button>
+          </div>
+        )}
+
+        {mealPlanEmailMismatch && (
+          <div className="mb-2.5 p-3 rounded-xl bg-rose-50 border border-rose-300/90 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 text-[11px] text-rose-950">
+              <p className="font-black">⛔ Este Plan VIP pertenece a otra cuenta de Google</p>
+              <p className="text-rose-800 leading-snug mt-0.5">
+                Inicia sesión con el correo del titular o quita el plan para continuar a tarifa normal.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRemoveCoupon}
+              className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
+            >
+              Quitar
             </button>
           </div>
         )}
