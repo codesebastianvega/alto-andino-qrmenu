@@ -2522,6 +2522,7 @@ export default function CartModal({ open, onClose }) {
                   requiresScheduling={requiresScheduledOrder}
                   minScheduleLabel={preorderScheduleConfig.minScheduleLabel}
                   quickSlots={preorderScheduleConfig.quickSlots}
+                  selectedScheduleLabel={selectedScheduleDisplay}
                 />
 
                 {/* Unified Customer Leads Section */}
