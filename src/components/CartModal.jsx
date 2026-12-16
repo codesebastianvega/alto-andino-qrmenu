@@ -1807,11 +1807,23 @@ export default function CartModal({ open, onClose }) {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="font-mono font-black text-xs text-emerald-950 uppercase tracking-wider">
-                        {appliedCoupon.is_meal_plan ? `Tiquetera #${appliedCoupon.code}` : (appliedCoupon.code || appliedCoupon.name)}
-                      </span>
-                      <span className="text-[10px] font-black bg-emerald-200/80 text-emerald-800 px-1.5 py-0.2 rounded">
                         {appliedCoupon.is_meal_plan
-                          ? '1 Crédito = 1 Almuerzo'
+                          ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                            ? `Fiado VIP #${appliedCoupon.code}`
+                            : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                            ? `Recarga VIP #${appliedCoupon.code}`
+                            : `Tiquetera #${appliedCoupon.code}`
+                          : (appliedCoupon.code || appliedCoupon.name)}
+                      </span>
+                      <span className="text-[10px] font-black bg-emerald-200/80 text-emerald-800 px-1.5 py-0.5 rounded">
+                        {appliedCoupon.is_meal_plan
+                          ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                            ? 'Tarifa Preferencial'
+                            : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                            ? 'Cuenta con Tope'
+                            : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                            ? 'Billetera Prepaga'
+                            : '1 Crédito = 1 Almuerzo'
                           : appliedCoupon.type === 'percentage_discount'
                           ? `-${appliedCoupon.value}%`
                           : appliedCoupon.type === 'free_delivery'
@@ -1821,7 +1833,13 @@ export default function CartModal({ open, onClose }) {
                     </div>
                     <p className="text-[10px] font-medium text-emerald-700 leading-tight mt-0.5">
                       {appliedCoupon.is_meal_plan
-                        ? discountAmount > 0
+                        ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                          ? `Ahorras ${formatCOP(discountAmount)} en este pedido${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}. Corte ${appliedCoupon.billing_cycle || 'quincenal'}.`
+                          : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                          ? `Cuenta fiada con tope (corte ${appliedCoupon.billing_cycle || 'quincenal'})${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}.`
+                          : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                          ? `Se descuenta de tu saldo prepago${appliedCoupon.wallet_discount_pct > 0 ? ` con ${appliedCoupon.wallet_discount_pct}% OFF` : ''}.`
+                          : discountAmount > 0
                           ? `Cubre 1 almuerzo base (-${formatCOP(discountAmount)})${appliedCoupon.includes_delivery ? ' + domicilio del plan' : ' • Domicilio aparte'}. Extras o 2° plato se cobran normal.`
                           : 'Agrega tu Bowl del Plan o Bento del Día para redimir 1 crédito.'
                         : appliedCoupon.type === 'free_delivery'
@@ -1843,10 +1861,14 @@ export default function CartModal({ open, onClose }) {
               <div className="flex items-center justify-between p-2.5 bg-stone-100 border border-stone-200 rounded-xl shadow-2xs">
                 <div className="min-w-0">
                   <span className="block text-xs font-extrabold text-stone-800">
-                    🎟️ Tiquetera #{activeMemberPlanSession.code} pausada en este pedido
+                    {activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_TOPE
+                      ? `Plan Fiado VIP #${activeMemberPlanSession.code} pausado en este pedido`
+                      : activeMemberPlanSession.plan_mode === PLAN_MODES.PREPAID_WALLET
+                      ? `Recarga VIP #${activeMemberPlanSession.code} pausada en este pedido`
+                      : `🎟️ Tiquetera #${activeMemberPlanSession.code} pausada en este pedido`}
                   </span>
                   <span className="block text-[10px] text-stone-500">
-                    Pagarás este pedido normal sin gastar créditos de tu plan.
+                    Pagarás este pedido a tarifa normal sin usar tu beneficio VIP.
                   </span>
                 </div>
                 <button
@@ -1854,7 +1876,9 @@ export default function CartModal({ open, onClose }) {
                   onClick={handleRestoreMealPlanCredit}
                   className="px-2.5 py-1.5 rounded-lg bg-[#2f4131] text-white text-[11px] font-bold shrink-0 cursor-pointer"
                 >
-                  Usar 1 Crédito
+                  {activeMemberPlanSession.plan_mode === PLAN_MODES.CREDITS || !activeMemberPlanSession.plan_mode
+                    ? 'Usar 1 Crédito'
+                    : 'Activar Plan VIP'}
                 </button>
               </div>
             ) : automaticDiscountPromo ? (
@@ -2045,7 +2069,11 @@ export default function CartModal({ open, onClose }) {
                   <Icon icon="solar:ticket-sale-bold" className="text-base text-emerald-600" />
                   <span className="text-sm font-bold">
                     {effectivePromo?.is_meal_plan
-                      ? mealPlanBreakdown?.isWallet
+                      ? effectivePromo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                        ? `Tarifa Preferencial VIP (#${effectivePromo.code})`
+                        : effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE
+                        ? `Descuento Fidelidad VIP (#${effectivePromo.code})`
+                        : effectivePromo.plan_mode === PLAN_MODES.PREPAID_WALLET || mealPlanBreakdown?.isWallet
                         ? `💳 Billetera VIP (#${effectivePromo.code})`
                         : `1 Crédito Tiquetera (#${effectivePromo.code})`
                       : `Descuento (${effectivePromo?.code || effectivePromo?.name})`}
