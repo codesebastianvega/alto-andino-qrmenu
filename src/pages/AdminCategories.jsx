@@ -15,13 +15,18 @@ import { LinkCatalogModal } from '../components/admin/LinkCatalogModal';
 import { Link as LinkIcon, AlertTriangle, CheckCircle, Eye } from 'lucide-react';
 
 export default function AdminCategories() {
-  const { activeLocationId, activeLocation, isAllLocations } = useLocation();
+  const { activeLocationId, activeLocation, isAllLocations, locations = [] } = useLocation();
+  const hasMultipleLocations = Array.isArray(locations) && locations.length > 1;
   const { categories, loading, error, createCategory, updateCategory, deleteCategory, updateCategoryOrders, fetchCategories } = useCategories();
   
-  // Re-fetch when location changes
+  // Re-fetch when location changes (si solo hay 1 sede, traer todas las categorías de la marca sin ocultar ninguna)
   useEffect(() => {
-    if (activeLocationId) fetchCategories(activeLocationId);
-  }, [activeLocationId, fetchCategories]);
+    if (!hasMultipleLocations) {
+      fetchCategories('all');
+    } else if (activeLocationId) {
+      fetchCategories(activeLocationId);
+    }
+  }, [activeLocationId, hasMultipleLocations, fetchCategories]);
 
   const { withinLimit, maxCategories, isTrialActive } = usePlan();
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -78,26 +83,27 @@ export default function AdminCategories() {
     (c.slug || '').toLowerCase().includes(search.toLowerCase())
   );
   return (
-    <div className="p-4 sm:p-8 w-full space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 w-full min-w-0 max-w-full overflow-x-hidden space-y-5">
       <PageHeader
         badge="Administración"
         title="Categorías y Etiquetas"
-        subtitle="Organiza tu menú y define etiquetas de dieta o alérgenos."
+        subtitle="Organiza tu menú, arrastra para reordenar y define etiquetas de dieta o alérgenos."
       >
         {activeTab === 'categories' && (
-          <div className="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto">
-            {!isAllLocations && (
+          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            {hasMultipleLocations && !isAllLocations && (
               <button
+                type="button"
                 onClick={() => setIsLinkModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-xl font-bold transition-all border border-indigo-100 shadow-sm"
+                className="flex items-center gap-2 px-3.5 py-2 bg-stone-100 text-stone-700 hover:bg-stone-200 rounded-xl text-xs font-bold transition-all border border-stone-200 cursor-pointer"
               >
-                <LinkIcon size={18} />
+                <LinkIcon size={15} />
                 Vincular del Catálogo
               </button>
             )}
             {maxCategories && (
-              <div className="text-[11px] font-black uppercase tracking-widest px-3 py-1.5 bg-gray-50 border border-gray-100 rounded-xl text-gray-500 italic">
-                Categorías: <span className={isAtLimit ? 'text-orange-600' : 'text-gray-900'}>{categories.length} / {maxCategories}</span>
+              <div className="text-[11px] font-black uppercase tracking-wider px-3 py-1.5 bg-stone-50 border border-stone-200 rounded-xl text-stone-500">
+                Categorías: <span className={isAtLimit ? 'text-orange-600' : 'text-stone-900'}>{categories.length} / {maxCategories}</span>
               </div>
             )}
             <PrimaryButton 
@@ -111,55 +117,60 @@ export default function AdminCategories() {
         )}
       </PageHeader>
 
-      {/* Tabs Switcher — Bento Style */}
-      <div className="flex p-1 bg-gray-100/80 backdrop-blur-sm rounded-2xl w-fit mb-2">
-        <button
-          onClick={() => setActiveTab('categories')}
-          className={`px-6 py-2 rounded-xl text-sm font-bold transition-all ${
-            activeTab === 'categories' 
-              ? 'bg-white text-[#2f4131] shadow-sm' 
-              : 'text-gray-400 hover:text-gray-600'
-          }`}
-        >
-          Categorías
-        </button>
-        <button
-          onClick={() => setActiveTab('allergens')}
-          className={`px-6 py-2 rounded-xl text-sm font-bold transition-all ${
-            activeTab === 'allergens' 
-              ? 'bg-white text-[#2f4131] shadow-sm' 
-              : 'text-gray-400 hover:text-gray-600'
-          }`}
-        >
-          Dietas y Alérgenos
-        </button>
+      {/* Tabs Switcher + Buscador en una sola fila limpia */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex p-1 bg-stone-100 rounded-2xl w-fit border border-stone-200/70">
+          <button
+            type="button"
+            onClick={() => setActiveTab('categories')}
+            className={`px-5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              activeTab === 'categories' 
+                ? 'bg-white text-[#1C2B1E] shadow-2xs' 
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Categorías ({categories.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('allergens')}
+            className={`px-5 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+              activeTab === 'allergens' 
+                ? 'bg-white text-[#1C2B1E] shadow-2xs' 
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Dietas y Alérgenos
+          </button>
+        </div>
+
+        {activeTab === 'categories' && (
+          <div className="w-full sm:w-72">
+            <SearchInput value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar categoría..." />
+          </div>
+        )}
       </div>
 
       {activeTab === 'categories' ? (
-        <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 space-y-6">
-          {/* Action Bar */}
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
-            <div className="flex-1 w-full max-w-sm">
-              <SearchInput value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar categoría…" />
-            </div>
-          </div>
+        <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-4">
 
         <DragDropContext onDragEnd={onDragEnd}>
         {/* Desktop Table */}
         <div className="hidden md:block">
           <TableContainer>
-            <table className="w-full min-w-[600px] border-collapse">
+            <table className="w-full min-w-[760px] border-collapse">
               <thead>
                 <tr>
                   <Th className="w-12 text-center">≡</Th>
                   <Th>Imagen</Th>
                   <Th>Nombre / Slug</Th>
                   <Th>Productos</Th>
-                  {!isAllLocations && <Th>Menú Público</Th>}
+                  {hasMultipleLocations && !isAllLocations && <Th>Menú Público</Th>}
                   <Th>Subcats</Th>
                   <Th>Diseño / Vista</Th>
                   <Th>Actualización</Th>
-                  <Th>Hero</Th>
+                  <Th className="text-center">Hero</Th>
+                  <Th className="text-center">Banner</Th>
                   <Th>Estado</Th>
                   <Th right>Acciones</Th>
                 </tr>
@@ -199,7 +210,7 @@ export default function AdminCategories() {
                               </svg>
                             </td>
                             {confirmDeleteId === cat.id ? (
-                              <td colSpan={!isAllLocations ? 9 : 8} className="px-5 py-3 bg-red-50">
+                              <td colSpan={hasMultipleLocations && !isAllLocations ? 11 : 10} className="px-5 py-3 bg-red-50">
                                 <div className="flex items-center justify-between">
                                   <p className="text-sm font-medium text-red-700">¿Eliminar la categoría <strong>"{cat.name}"</strong>?</p>
                                   <div className="flex gap-2">
@@ -275,7 +286,7 @@ export default function AdminCategories() {
                                     </div>
                                   </div>
                                 </td>
-                                {!isAllLocations && (
+                                {hasMultipleLocations && !isAllLocations && (
                                   <td className="px-5 py-3.5">
                                     {(() => {
                                       const isActive = cat.is_active !== false;
@@ -342,7 +353,7 @@ export default function AdminCategories() {
                                     className="!py-1.5 !rounded-lg !text-[12px]"
                                   >
                                     <option value="standard">Estándar</option>
-                                    <option value="spotlight-split">Spotlight 1+4 (Bento del Día)</option>
+                                    <option value="spotlight-split">Spotlight 1+4 (Plato del Día)</option>
                                     <option value="grid">Grid (Ample)</option>
                                     <option value="grid-compact">Grid Compacto</option>
                                     <option value="horizontal-slider">Slider Horizontal</option>
@@ -362,8 +373,9 @@ export default function AdminCategories() {
                                     </span>
                                   </div>
                                 </td>
-                                <td className="px-5 py-3.5">
+                                <td className="px-5 py-3.5 text-center">
                                   <button 
+                                    type="button"
                                     onClick={() => updateCategory(cat.id, { 
                                       visibility_config: { 
                                         ...(cat.visibility_config || {}), 
@@ -371,7 +383,7 @@ export default function AdminCategories() {
                                       } 
                                     })}
                                     title={cat.visibility_config?.show_in_hero ? "Destacada en Hero" : "No destacada en Hero"}
-                                    className={`p-1.5 rounded-lg transition-all ${cat.visibility_config?.show_in_hero ? 'bg-amber-50 text-amber-500' : 'text-gray-300 hover:text-gray-400'}`}
+                                    className={`p-1.5 rounded-lg transition-all cursor-pointer ${cat.visibility_config?.show_in_hero ? 'bg-amber-50 text-amber-500' : 'text-gray-300 hover:text-gray-500'}`}
                                   >
                                     <Icon icon={cat.visibility_config?.show_in_hero ? "heroicons:star-20-solid" : "heroicons:star"} className="text-xl" />
                                   </button>
@@ -397,14 +409,21 @@ export default function AdminCategories() {
                                     onChange={(val) => updateCategory(cat.id, { is_active: val })}
                                   />
                                 </td>
-                                <td className="px-5 py-3.5 text-right">
-                                  <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <button onClick={() => handleEdit(cat)}
-                                      className="px-3 py-1.5 text-[12px] font-semibold text-blue-600 hover:bg-blue-50 rounded-lg transition-all">
+                                <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                                  <div className="flex justify-end items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEdit(cat)}
+                                      className="px-2.5 py-1.5 text-xs font-bold text-[#1C2B1E] bg-stone-100 hover:bg-stone-200 rounded-lg transition-colors cursor-pointer"
+                                    >
                                       Configurar
                                     </button>
-                                    <button onClick={() => setConfirmDeleteId(cat.id)}
-                                      className="p-1.5 text-red-400 hover:bg-red-50 rounded-lg transition-all">
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(cat.id)}
+                                      title="Eliminar categoría"
+                                      className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                                    >
                                       <Icon icon="heroicons:trash" className="text-lg" />
                                     </button>
                                   </div>
