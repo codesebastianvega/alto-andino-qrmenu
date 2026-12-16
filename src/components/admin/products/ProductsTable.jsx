@@ -4,12 +4,13 @@ import AAImage from '../../ui/AAImage';
 import { computePlatformEffectiveRate, getProductPlatformPrice } from '../../../utils/deliveryPlatforms';
 import {
   ChevronDown, ChevronRight, GripVertical, Pencil, Copy, Trash2,
-  BookOpen, AlertTriangle, RotateCcw, Sliders, Link2
+  BookOpen, AlertTriangle, RotateCcw, Link2
 } from 'lucide-react';
 
 function getUnifiedState(product) {
   if (product.is_active === false) return 'hidden';
   if (product.stock_status === 'out') return 'out_of_stock';
+  if (product.stock_status === 'low') return 'low_stock';
   return 'available';
 }
 
@@ -17,6 +18,10 @@ const STATE_STYLES = {
   available: {
     pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-500',
+  },
+  low_stock: {
+    pill: 'bg-orange-50 text-orange-800 border-orange-200',
+    dot: 'bg-orange-500',
   },
   out_of_stock: {
     pill: 'bg-amber-50 text-amber-900 border-amber-300',
@@ -184,33 +189,33 @@ export default function ProductsTable({
 
             {!isCollapsed && (
               <div className="overflow-x-auto">
-                <table className="w-full table-fixed min-w-[1060px] border-collapse">
+                <table className="w-full table-fixed min-w-[880px] border-collapse">
                   <colgroup>
                     <col style={{ width: hasPlatforms ? '25%' : '32%' }} />
-                    <col style={{ width: hasPlatforms ? '12%' : '14%' }} />
+                    <col style={{ width: hasPlatforms ? '10%' : '12%' }} />
                     <col style={{ width: hasPlatforms ? '12%' : '14%' }} />
                     <col style={{ width: hasPlatforms ? '13%' : '15%' }} />
                     {activePlatforms.map(plat => (
-                      <col key={plat.id} style={{ width: `${platColPct}%` }} />
+                      <col key={plat.id} style={{ width: `${Math.max(12, Math.floor(14 / activePlatforms.length))}%` }} />
                     ))}
-                    <col style={{ width: '11%' }} />
+                    <col style={{ width: '12%' }} />
                     <col style={{ width: '7%' }} />
-                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '7%' }} />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-stone-200/80 bg-stone-50/50 text-[10px] font-black uppercase tracking-wider text-stone-500">
                       <th className="text-left px-4 py-2.5">Plato</th>
-                      <th className="text-left px-3 py-2.5">Operación</th>
-                      <th className="text-left px-3 py-2.5">Precio & Costo</th>
-                      <th className="text-left px-3 py-2.5">Ganancia Directa</th>
+                      <th className="text-left px-2.5 py-2.5">Estación / Act.</th>
+                      <th className="text-left px-2.5 py-2.5">Precio & Costo</th>
+                      <th className="text-left px-2.5 py-2.5">Ganancia Directa</th>
                       {activePlatforms.map(plat => (
-                        <th key={plat.id} className="text-left px-3 py-2.5 truncate">
+                        <th key={plat.id} className="text-left px-2.5 py-2.5 truncate">
                           {plat.emoji || '🛵'} {plat.name} ({computePlatformEffectiveRate(plat).effectiveRatePct}%)
                         </th>
                       ))}
-                      <th className="text-left px-3 py-2.5">Disponibilidad</th>
-                      <th className="text-left px-3 py-2.5">Receta</th>
-                      <th className="text-right px-4 py-2.5">Acciones</th>
+                      <th className="text-left px-2.5 py-2.5">Disponibilidad</th>
+                      <th className="text-left px-2.5 py-2.5">Receta</th>
+                      <th className="text-right px-3 py-2.5">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -319,15 +324,16 @@ export default function ProductsTable({
                             </div>
                           </td>
 
-                          {/* 2. OPERACIÓN & OPCIONES */}
-                          <td className="px-3 py-3 align-middle">
+                          {/* 2. ESTACIÓN & ACTUALIZADO */}
+                          <td className="px-2.5 py-3 align-middle">
                             <div className="space-y-1">
                               <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">
                                 {stationLabel}
                               </span>
-                              <div className="flex items-center gap-1 text-[10px] text-stone-500 font-medium">
-                                <Sliders size={10} className="text-stone-400 shrink-0" />
-                                <span>{modGroupCount > 0 ? `${modGroupCount} ${modGroupCount === 1 ? 'opción' : 'opciones'}` : 'Sin opciones'}</span>
+                              <div className="text-[10px] text-stone-400 font-medium tabular-nums">
+                                {product.updated_at
+                                  ? new Date(product.updated_at).toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                                  : '—'}
                               </div>
                               {(product.packaging_fee || 0) > 0 && (
                                 <span className="inline-block text-[10px] font-bold text-purple-700">
@@ -480,6 +486,7 @@ export default function ProductsTable({
                                   aria-label={`Disponibilidad de ${product.name}`}
                                 >
                                   <option value="available" className="text-stone-900">Disponible</option>
+                                  <option value="low_stock" className="text-stone-900">Stock bajo</option>
                                   <option value="out_of_stock" className="text-stone-900">Agotado hoy</option>
                                   <option value="hidden" className="text-stone-900">Oculto</option>
                                 </select>

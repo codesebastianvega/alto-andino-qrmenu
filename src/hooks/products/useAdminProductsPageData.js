@@ -158,6 +158,8 @@ export function useAdminProductsPageData() {
     let payload = {};
     if (nextState === 'available') {
       payload = { is_active: true, stock_status: 'in' };
+    } else if (nextState === 'low_stock') {
+      payload = { is_active: true, stock_status: 'low' };
     } else if (nextState === 'out_of_stock') {
       payload = { is_active: true, stock_status: 'out' };
     } else if (nextState === 'hidden') {
@@ -170,7 +172,10 @@ export function useAdminProductsPageData() {
       .update({ ...payload, updated_at: new Date().toISOString() })
       .eq('id', product.id);
     if (!error) {
-      const label = nextState === 'available' ? 'Disponible' : nextState === 'out_of_stock' ? 'Agotado hoy' : 'Oculto';
+      const label =
+        nextState === 'available' ? 'Disponible' :
+        nextState === 'low_stock' ? 'Stock bajo' :
+        nextState === 'out_of_stock' ? 'Agotado hoy' : 'Oculto';
       toast.success(`${product.name}: ${label}`);
       fetchProducts(activeLocationId);
       if (refetchMenuData) refetchMenuData();
@@ -332,11 +337,23 @@ export function useAdminProductsPageData() {
 
   const isAtLimit = !isTrialActive && !isWithinProductLimit;
 
-  // Catálogo base válido (sin adiciones ni archivados)
-  const baseCatalog = useMemo(
-    () => products.filter(p => !p.is_addon && (p.category_id || p.is_active !== false)),
-    [products]
-  );
+  // Catálogo base válido (sin adiciones ni archivados, respetando filtro de sede SOLO si hay varias sedes)
+  const hasMultipleLocations = Array.isArray(locations) && locations.length > 1;
+
+  const baseCatalog = useMemo(() => {
+    return products.filter(p => {
+      if (p.is_addon) return false;
+      if (!p.category_id && p.is_active === false) return false;
+
+      // Solo filtrar por asignación de sede cuando la marca tiene múltiples sedes y el usuario filtró una sede
+      if (hasMultipleLocations && locationFilter !== 'all') {
+        const locStatus = p.location_product_status?.find(s => s.location_id === locationFilter);
+        const isAssigned = locStatus && locStatus.is_active === true;
+        return showUnassigned ? !isAssigned : isAssigned;
+      }
+      return true;
+    });
+  }, [products, hasMultipleLocations, locationFilter, showUnassigned]);
 
   // KPIs ejecutivos del catálogo
   const catalogKpis = useMemo(() => {
@@ -415,19 +432,7 @@ export function useAdminProductsPageData() {
 
     const matchBrand = brandFilter === 'all' || p.brand_concept === brandFilter;
 
-    let matchLocation = true;
-    if (locationFilter !== 'all') {
-      const locStatus = p.location_product_status?.find(s => s.location_id === locationFilter);
-      const isAssigned = locStatus && locStatus.is_active === true;
-
-      if (showUnassigned) {
-        matchLocation = !isAssigned;
-      } else {
-        matchLocation = isAssigned;
-      }
-    }
-
-    return matchSearch && matchCat && matchKpi && matchAttr && matchMargin && matchBrand && matchLocation;
+    return matchSearch && matchCat && matchKpi && matchAttr && matchMargin && matchBrand;
   }).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
   const handleEdit   = (p) => { setEditingProduct(p); setIsFormOpen(true); setConfirmDelete(null); };
