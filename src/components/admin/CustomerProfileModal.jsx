@@ -6,6 +6,7 @@ import {
   AlertTriangle, Tag, CheckCircle2, Trash2, Check, CreditCard, Wallet, Banknote, HandCoins, Smartphone
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Portal from '../Portal';
 import { usePaymentMethods } from '../../hooks/usePaymentMethods';
 import { useAuth } from '../../context/AuthContext';
 
@@ -378,9 +379,10 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
   };
 
   return (
+    <Portal>
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-end overflow-hidden">
+        <div className="fixed inset-0 z-[100] flex items-center justify-end overflow-hidden m-0">
           {/* Backdrop */}
           <motion.div 
             initial={{ opacity: 0 }}
@@ -1436,5 +1438,6 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
         </div>
       )}
     </AnimatePresence>
+    </Portal>
   );
 }
