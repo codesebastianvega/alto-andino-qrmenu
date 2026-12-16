@@ -6,15 +6,14 @@ import { toast } from '../../Toast';
 export const OrdersSearchBar = ({
   searchQuery,
   setSearchQuery,
+  channelFilter = 'all',
+  setChannelFilter,
   filteredOrdersCount,
   isSoundLoopActive,
   setIsSoundLoopActive,
   incomingOrdersQueue,
   isAlertModalOpen,
   setIsAlertModalOpen,
-  fiadosCount,
-  totalCarteraAmount,
-  setIsFiadosDrawerOpen,
   dateRange,
   setDateRange,
   setIsManualOrderModalOpen,
@@ -22,7 +21,8 @@ export const OrdersSearchBar = ({
   loading
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center mb-6 gap-3">
+    <div className="space-y-2.5 mb-3.5">
+      <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2.5">
       {/* Quick Order Search Input */}
       <div className="relative flex-1 max-w-md">
         <Icon 
@@ -95,23 +95,10 @@ export const OrdersSearchBar = ({
           </button>
         )}
 
-        {searchQuery && (
+        {(searchQuery || channelFilter !== 'all') && (
           <span className="text-[11px] font-bold text-gray-500 bg-gray-100 px-3 py-1.5 rounded-xl border border-gray-200">
             {filteredOrdersCount} resultado{filteredOrdersCount !== 1 ? 's' : ''}
           </span>
-        )}
-
-        {/* Botón Filtro Rápido Fiados / Cuentas por Cobrar */}
-        {fiadosCount > 0 && (
-          <button
-            type="button"
-            onClick={() => setIsFiadosDrawerOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-black transition-all border shrink-0 cursor-pointer bg-gradient-to-r from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 text-amber-950 border-amber-300 shadow-xs active:scale-95"
-            title="Abrir cartera de fiados y cuentas por cobrar"
-          >
-            <Icon icon="heroicons:user-group" className="text-base text-amber-700" />
-            <span>🤝 Fiados ({fiadosCount}) • ${totalCarteraAmount.toLocaleString()}</span>
-          </button>
         )}
 
         {/* Time Range Selector */}
@@ -154,6 +141,33 @@ export const OrdersSearchBar = ({
           <span className="hidden sm:inline">Actualizar</span>
         </button>
       </div>
+      </div>
+
+      {/* Filtro rápido por canal */}
+      {setChannelFilter && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'all', label: 'Todos' },
+            { id: 'web', label: '📱 App Web' },
+            { id: 'whatsapp', label: '💬 WhatsApp / POS' },
+            { id: 'platform', label: '🛵 Plataformas' },
+            { id: 'fiado', label: '🤝 Por Cobrar' },
+          ].map(ch => (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => setChannelFilter(ch.id)}
+              className={`px-3 py-1 rounded-xl text-[11px] font-bold border transition-all whitespace-nowrap cursor-pointer ${
+                channelFilter === ch.id
+                  ? 'bg-[#1C2B1E] text-white border-[#1C2B1E]'
+                  : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              {ch.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

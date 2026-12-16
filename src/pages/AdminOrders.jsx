@@ -59,6 +59,8 @@ export default function AdminOrders() {
     setMobileActiveStatus,
     searchQuery,
     setSearchQuery,
+    channelFilter,
+    setChannelFilter,
     additionOrder,
     setAdditionOrder,
     incomingOrdersQueue,
@@ -99,7 +101,7 @@ export default function AdminOrders() {
   } = useAdminOrders();
 
   return (
-    <div className="p-3 md:p-6 max-w-[1600px] mx-auto min-h-screen flex flex-col justify-between">
+    <div className="p-3 md:p-5 w-full min-h-screen flex flex-col justify-between">
       <div>
         {/* Merging Notification Bar */}
         {isMerging && (
@@ -124,15 +126,14 @@ export default function AdminOrders() {
         <OrdersSearchBar
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
+          channelFilter={channelFilter}
+          setChannelFilter={setChannelFilter}
           filteredOrdersCount={filteredOrders.length}
           isSoundLoopActive={isSoundLoopActive}
           setIsSoundLoopActive={setIsSoundLoopActive}
           incomingOrdersQueue={incomingOrdersQueue}
           isAlertModalOpen={isAlertModalOpen}
           setIsAlertModalOpen={setIsAlertModalOpen}
-          fiadosCount={fiadosCount}
-          totalCarteraAmount={totalCarteraAmount}
-          setIsFiadosDrawerOpen={setIsFiadosDrawerOpen}
           dateRange={dateRange}
           setDateRange={setDateRange}
           setIsManualOrderModalOpen={setIsManualOrderModalOpen}
@@ -196,7 +197,7 @@ export default function AdminOrders() {
           </div>
         ) : (
           <DragDropContext onDragEnd={onDragEnd}>
-            <div className="pb-8 h-auto md:h-[calc(100vh-280px)] min-h-[600px]">
+            <div className="pb-4 h-auto md:h-[calc(100vh-215px)] min-h-[540px]">
               {/* Selector de Pestañas en Móvil */}
               <div className="flex md:hidden items-center gap-1.5 p-1 bg-white border border-gray-100 rounded-2xl shadow-sm mb-4 overflow-x-auto no-scrollbar">
                 {ORDER_STATUSES.map(sc => {
@@ -225,7 +226,7 @@ export default function AdminOrders() {
                 })}
               </div>
 
-              <div className="flex flex-row overflow-x-auto gap-4 h-auto md:h-[calc(100vh-280px)] min-h-[500px] md:min-h-[600px] items-stretch pb-6 snap-x custom-scrollbar">
+              <div className="flex flex-row overflow-x-auto gap-4 h-auto md:h-[calc(100vh-215px)] min-h-[500px] md:min-h-[540px] items-stretch pb-4 snap-x custom-scrollbar">
                 {ORDER_STATUSES.map((statusCol, index) => {
                   const fTypeWeights = { 'dine_in': 1, 'takeaway': 2, 'delivery': 3 };
                   

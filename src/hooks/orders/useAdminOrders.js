@@ -10,6 +10,7 @@ import { useAdminModalBack } from '../useAdminModalBack';
 import { printThermalDocument } from '../../utils/thermalPrint';
 import soundService from '../../utils/soundService';
 import { translateGroup, resolveOrderItemName } from '../../utils/formatters';
+import { parsePlatformOrderTag } from '../../utils/deliveryPlatforms';
 
 export function useAdminOrders() {
   const [orders, setOrders] = useState([]);
@@ -31,6 +32,7 @@ export function useAdminOrders() {
   const [historyDetailOrder, setHistoryDetailOrder] = useState(null);
   const [mobileActiveStatus, setMobileActiveStatus] = useState('new');
   const [searchQuery, setSearchQuery] = useState('');
+  const [channelFilter, setChannelFilter] = useState('all'); // 'all' | 'web' | 'whatsapp' | 'platform' | 'fiado'
   const [additionOrder, setAdditionOrder] = useState(null);
   const [incomingOrdersQueue, setIncomingOrdersQueue] = useState([]);
   const [incomingOrderIndex, setIncomingOrderIndex] = useState(0);
@@ -68,9 +70,26 @@ export function useAdminOrders() {
     : (locations?.find(l => l.is_main)?.id || locations?.[0]?.id || null);
 
   const filteredOrders = useMemo(() => {
-    if (!searchQuery.trim()) return orders;
     const q = searchQuery.trim().toLowerCase().replace(/^#/, '');
+    const MANUAL_ORIGINS = new Set(['pos', 'manual', 'waiter', 'admin', 'whatsapp', 'mesero', 'caja']);
+
     return orders.filter(o => {
+      // Filtro rápido por canal
+      if (channelFilter !== 'all') {
+        const isPlat = Boolean(parsePlatformOrderTag(o));
+        const orig = String(o.origin || '').toLowerCase().trim();
+        const isManual = !isPlat && (!orig || MANUAL_ORIGINS.has(orig));
+        const isWeb = !isPlat && !isManual;
+        const remaining = Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0));
+        const isFiado = o.status !== 'cancelled' && !isPlat && o.payment_status !== 'paid' && remaining > 0;
+
+        if (channelFilter === 'platform' && !isPlat) return false;
+        if (channelFilter === 'web' && !isWeb) return false;
+        if (channelFilter === 'whatsapp' && !isManual) return false;
+        if (channelFilter === 'fiado' && !isFiado) return false;
+      }
+
+      if (!q) return true;
       const idMatch = (o.id && o.id.toLowerCase().includes(q)) || 
                       (o.id && o.id.slice(-4).toLowerCase().includes(q)) ||
                       (o.id && o.id.slice(0, 4).toLowerCase().includes(q));
@@ -85,23 +104,26 @@ export function useAdminOrders() {
       const paymentMatch = (o.payment_method && o.payment_method.toLowerCase().includes(q)) || (q === 'fiado' && (o.payment_method === 'fiado' || String(o.delivery_notes).toLowerCase().includes('fiado')));
       return idMatch || customerMatch || phoneMatch || tableMatch || addressMatch || itemsMatch || notesMatch || paymentMatch;
     });
-  }, [orders, searchQuery]);
+  }, [orders, searchQuery, channelFilter]);
 
   const pendingFiadosList = useMemo(() => {
-    return orders.filter(o => 
-      o.status !== 'cancelled' && 
-      (
-        o.payment_status !== 'paid' || 
-        o.payment_method === 'fiado' || 
-        String(o.delivery_notes || '').toLowerCase().includes('fiado')
-      )
-    );
+    return orders.filter(o => {
+      if (o.status === 'cancelled') return false;
+      if (o.payment_status === 'paid') return false;
+      // Excluir pedidos de plataformas (Rappi/Uber) para no mezclarlos con fiados de clientes
+      if (parsePlatformOrderTag(o)) return false;
+      const remaining = Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0));
+      return remaining > 0;
+    });
   }, [orders]);
 
   const fiadosCount = pendingFiadosList.length;
 
   const totalCarteraAmount = useMemo(() => {
-    return pendingFiadosList.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    return pendingFiadosList.reduce(
+      (sum, o) => sum + Math.max(0, Number(o.total_amount || 0) - Number(o.paid_amount || 0)),
+      0
+    );
   }, [pendingFiadosList]);
 
   const { staffList } = useStaff();
@@ -932,6 +954,8 @@ Puedes realizar tu pago en efectivo en tu próxima visita o transferirnos por:
     setMobileActiveStatus,
     searchQuery,
     setSearchQuery,
+    channelFilter,
+    setChannelFilter,
     additionOrder,
     setAdditionOrder,
     incomingOrdersQueue,

@@ -5,6 +5,7 @@ import { OrderTimer } from './OrderTimer';
 import OrderTimingBreakdown from './OrderTimingBreakdown';
 import { getOrderSchedule } from '../../../utils/orderTiming';
 import { parsePaymentMethod, getGoogleMapsUrl, resolveOrderItemName } from '../../../utils/formatters';
+import { parsePlatformOrderTag } from '../../../utils/deliveryPlatforms';
 
 export const getFulfillmentLabel = (type) => {
   switch (type) {
@@ -27,6 +28,8 @@ export const OrderKanbanCard = ({
 }) => {
   const fl = getFulfillmentLabel(order.fulfillment_type);
   const schedule = getOrderSchedule(order, Date.now(), restaurantSettings?.target_prep_time_mins || 15);
+  const platTag = parsePlatformOrderTag(order);
+  const remainingBalance = Math.max(0, Number(order?.total_amount || 0) - Number(order?.paid_amount || 0));
 
   return (
     <Draggable key={order.id} draggableId={order.id} index={index}>
@@ -64,8 +67,13 @@ export const OrderKanbanCard = ({
                 </span>
                 <div className="flex items-center gap-2 mt-1">
                   <span className="text-[10px] font-bold text-gray-400 font-mono tracking-widest bg-gray-50 px-1.5 py-0.5 rounded">
-                    #{order?.id?.slice(0, 4).toUpperCase()}
+                    #{order?.id?.slice(-4).toUpperCase()}
                   </span>
+                  {platTag?.platformName && (
+                    <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-50 text-orange-700 border border-orange-200">
+                      🛵 {platTag.platformName}
+                    </span>
+                  )}
                   {order?.fulfillment_type === 'dine_in' && order?.customer_name && (
                     <span className="text-[10px] text-gray-400 font-medium truncate">• {order?.customer_name}</span>
                   )}
@@ -108,22 +116,34 @@ export const OrderKanbanCard = ({
             )}
           </div>
           
-          {/* Chip Método de Pago */}
+          {/* Chip Método de Pago + Saldo unificado (sin bloque duplicado) */}
           {(() => {
             const pm = parsePaymentMethod(order.payment_method, order.payment_status);
+            const isPaid = order.payment_status === 'paid';
+            const isUrgentUnpaid =
+              !isPaid &&
+              order?.status !== 'cancelled' &&
+              ((restaurantSettings?.payment_requirement_stage === 'pre_preparation' && order?.status === 'new') ||
+                (restaurantSettings?.payment_requirement_stage === 'pre_delivery' && order?.status === 'ready'));
             return (
-              <div className={`mt-2 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-black ${pm.bg} ${pm.text} ${pm.border}`}>
+              <div className={`mt-1 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-black ${
+                isUrgentUnpaid ? 'bg-rose-50 border-rose-300 text-rose-800 animate-pulse' : `${pm.bg} ${pm.text} ${pm.border}`
+              }`}>
                 <div className="flex items-center gap-1.5 min-w-0 truncate">
                   <Icon icon={pm.icon} className="text-sm shrink-0" />
                   <span className="truncate" title={pm.fullText || pm.label}>{pm.label}</span>
                 </div>
-                {order.payment_status === 'paid' ? (
+                {isPaid ? (
                   <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-emerald-600 text-white shrink-0">
                     Pagado
                   </span>
+                ) : platTag?.platformName ? (
+                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-200 shrink-0">
+                    En tránsito
+                  </span>
                 ) : (
-                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 border border-amber-300/60 shrink-0">
-                    Cobrar
+                  <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-200 shrink-0 tabular-nums">
+                    {order?.paid_amount > 0 ? `Falta $${remainingBalance.toLocaleString()}` : `Cobrar $${remainingBalance.toLocaleString()}`}
                   </span>
                 )}
               </div>
@@ -133,7 +153,7 @@ export const OrderKanbanCard = ({
           {/* Dirección de Entrega y Botón Maps */}
           {order.delivery_address && (
             <div 
-              className="mt-1.5 flex items-center justify-between gap-1.5 px-2.5 py-1 bg-rose-50/70 border border-rose-100 rounded-lg text-[11px]"
+              className="mt-1 flex items-center justify-between gap-1.5 px-2.5 py-1 bg-rose-50/70 border border-rose-100 rounded-lg text-[11px]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center gap-1.5 min-w-0 truncate">
@@ -163,30 +183,6 @@ export const OrderKanbanCard = ({
                   <Icon icon="solar:map-point-bold" className="text-xs text-rose-600" />
                   <span>Maps</span>
                 </a>
-              </div>
-            </div>
-          )}
-
-          {/* Indicador de Pago / Saldo */}
-          {order?.payment_status !== 'paid' && order?.status !== 'cancelled' && (
-            <div className={`flex flex-col gap-1.5 px-3 py-2 rounded-lg border transition-colors ${
-              (restaurantSettings?.payment_requirement_stage === 'pre_preparation' && order?.status === 'new') ||
-              (restaurantSettings?.payment_requirement_stage === 'pre_delivery' && order?.status === 'ready')
-                ? 'bg-rose-50 border-rose-200 text-rose-700 animate-pulse'
-                : 'bg-rose-50/40 border-rose-100 text-rose-600'
-            }`}>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Icon icon="heroicons:banknotes" className="text-sm" />
-                  <span className="text-[10px] font-black uppercase tracking-wider">
-                    {order?.paid_amount > 0 ? 'Falta Saldo' : 'Pago Pendiente'}
-                  </span>
-                </div>
-                <span className="text-xs font-black">
-                  {order?.paid_amount > 0 
-                    ? `$${(order.total_amount - order.paid_amount).toLocaleString()}` 
-                    : `$${Number(order?.total_amount || 0).toLocaleString()}`}
-                </span>
               </div>
             </div>
           )}
