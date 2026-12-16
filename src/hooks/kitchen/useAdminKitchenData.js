@@ -35,6 +35,7 @@ export function useAdminKitchenData() {
 
   const { recipes: allRecipes } = useAdminRecipes();
   const [selectedRecipeForViewer, setSelectedRecipeForViewer] = useState(null);
+  const [selectedOrderItemForViewer, setSelectedOrderItemForViewer] = useState(null);
   const [is86DrawerOpen, setIs86DrawerOpen] = useState(false);
   const [isSoundLoopActive, setIsSoundLoopActive] = useState(false);
   const [incomingOrdersQueue, setIncomingOrdersQueue] = useState([]);
@@ -196,8 +197,10 @@ export function useAdminKitchenData() {
       prodName.includes(r.name.toLowerCase().split('(')[0].trim().toLowerCase())
     );
     if (found) {
+      setSelectedOrderItemForViewer(item);
       setSelectedRecipeForViewer(found);
     } else if (allRecipes.length > 0) {
+      setSelectedOrderItemForViewer(item);
       setSelectedRecipeForViewer(allRecipes[0]);
     } else {
       toast('No hay ficha técnica registrada');
@@ -368,6 +371,8 @@ export function useAdminKitchenData() {
     allRecipes,
     selectedRecipeForViewer,
     setSelectedRecipeForViewer,
+    selectedOrderItemForViewer,
+    setSelectedOrderItemForViewer,
     is86DrawerOpen,
     setIs86DrawerOpen,
     isSoundLoopActive,

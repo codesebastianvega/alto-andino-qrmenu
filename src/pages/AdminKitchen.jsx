@@ -80,10 +80,15 @@ export default function AdminKitchen() {
       {k.selectedRecipeForViewer && (
         <KitchenRecipeViewerModal
           recipe={k.selectedRecipeForViewer}
+          orderItem={k.selectedOrderItemForViewer}
           allRecipes={k.allRecipes}
           isOpen={Boolean(k.selectedRecipeForViewer)}
-          onClose={() => k.setSelectedRecipeForViewer(null)}
+          onClose={() => {
+            k.setSelectedRecipeForViewer(null);
+            k.setSelectedOrderItemForViewer(null);
+          }}
           showEconomics={false}
+          showModifiersTab={false}
         />
       )}
 
