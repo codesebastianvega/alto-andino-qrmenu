@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useLocation } from '../../context/LocationContext';
 import { useAdminProducts } from '../useAdminProducts';
 import { useCategories } from '../useCategories';
@@ -12,6 +12,7 @@ import { useAllergens } from '../useAllergens';
 import { useLocationOverrides } from '../useLocationOverrides';
 import { useRestaurantSettings } from '../useRestaurantSettings';
 import { supabase } from '../../config/supabase';
+import { toast } from '../../components/Toast';
 import { getConfiguredPlatforms } from '../../utils/deliveryPlatforms';
 import { Eye, EyeOff, Clock, AlertTriangle } from 'lucide-react';
 
@@ -102,9 +103,11 @@ export function useAdminProductsPageData() {
   const [attrFilter, setAttrFilter] = useState('all');
   const [marginFilter, setMarginFilter] = useState('all');
   const [brandFilter, setBrandFilter] = useState('all');
+  const [kpiFilter, setKpiFilter] = useState('all'); // 'all' | 'active' | 'unavailable' | 'review'
   const [showUnassigned, setShowUnassigned] = useState(false);
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
-  const hasActiveFilters = catFilter !== 'all' || attrFilter !== 'all' || marginFilter !== 'all' || locationFilter !== 'all';
+  const [viewingRecipe, setViewingRecipe] = useState(null);
+  const hasActiveFilters = catFilter !== 'all' || attrFilter !== 'all' || marginFilter !== 'all' || kpiFilter !== 'all' || locationFilter !== 'all';
 
   const { settings } = useRestaurantSettings();
   const brandConceptOptions = normalizeBrandConcepts(settings?.brand_concepts || []);
@@ -124,10 +127,71 @@ export function useAdminProductsPageData() {
       .eq('id', product.id);
     if (!error) {
       fetchProducts(activeLocationId);
+      if (refetchMenuData) refetchMenuData();
       return true;
     }
     return false;
-  }, [fetchProducts, activeLocationId]);
+  }, [fetchProducts, activeLocationId, refetchMenuData]);
+
+  // Edición rápida de precio directo en línea (sin abrir el formulario completo)
+  const updateProductDirectPrice = useCallback(async (product, newPriceRaw) => {
+    if (!product?.id) return false;
+    const val = Math.max(0, Math.round(Number(newPriceRaw) || 0));
+    if (val === Number(product.price || 0)) return false;
+    const { error } = await supabase
+      .from('products')
+      .update({ price: val, updated_at: new Date().toISOString() })
+      .eq('id', product.id);
+    if (!error) {
+      toast.success(`Precio de ${product.name} actualizado a $${val.toLocaleString('es-CO')}`);
+      fetchProducts(activeLocationId);
+      if (refetchMenuData) refetchMenuData();
+      return true;
+    }
+    toast.error('No se pudo actualizar el precio');
+    return false;
+  }, [fetchProducts, activeLocationId, refetchMenuData]);
+
+  // Control unificado de 3 estados (Disponible / Agotado hoy / Oculto)
+  const setProductUnifiedState = useCallback(async (product, nextState) => {
+    if (!product?.id) return false;
+    let payload = {};
+    if (nextState === 'available') {
+      payload = { is_active: true, stock_status: 'in' };
+    } else if (nextState === 'out_of_stock') {
+      payload = { is_active: true, stock_status: 'out' };
+    } else if (nextState === 'hidden') {
+      payload = { is_active: false };
+    } else {
+      return false;
+    }
+    const { error } = await supabase
+      .from('products')
+      .update({ ...payload, updated_at: new Date().toISOString() })
+      .eq('id', product.id);
+    if (!error) {
+      const label = nextState === 'available' ? 'Disponible' : nextState === 'out_of_stock' ? 'Agotado hoy' : 'Oculto';
+      toast.success(`${product.name}: ${label}`);
+      fetchProducts(activeLocationId);
+      if (refetchMenuData) refetchMenuData();
+      return true;
+    }
+    toast.error('No se pudo cambiar el estado');
+    return false;
+  }, [fetchProducts, activeLocationId, refetchMenuData]);
+
+  // Duplicar plato (abre ProductForm precargado sin id)
+  const handleDuplicate = useCallback((product) => {
+    if (!product) return;
+    const copy = {
+      ...product,
+      id: undefined,
+      name: `${product.name} (Copia)`,
+    };
+    setEditingProduct(copy);
+    setIsFormOpen(true);
+    setConfirmDelete(null);
+  }, []);
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -150,10 +214,14 @@ export function useAdminProductsPageData() {
     fetchModifierGroups();
   }, [fetchRecipes, fetchModifierGroups]);
 
-  const enterReorderMode = useCallback(() => {
-    if (catFilter === 'all') return;
+  const enterReorderMode = useCallback((categoryIdOverride = null) => {
+    const targetCat = categoryIdOverride || catFilter;
+    if (!targetCat || targetCat === 'all') return;
+    if (categoryIdOverride && categoryIdOverride !== catFilter) {
+      setCatFilter(categoryIdOverride);
+    }
     const sorted = products
-      .filter(p => !p.is_addon && p.category_id === catFilter)
+      .filter(p => !p.is_addon && p.category_id === targetCat)
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     setOrderedList(sorted);
     setReorderMode(true);
@@ -240,12 +308,67 @@ export function useAdminProductsPageData() {
 
   const isAtLimit = !isTrialActive && !isWithinProductLimit;
 
-  const filtered = products.filter(p => {
-    if (p.is_addon) return false;
-    // Ocultar productos eliminados/archivados (sin categoría e inactivos, retenidos solo por historial de ventas)
-    if (!p.category_id && p.is_active === false) return false;
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
+  // Catálogo base válido (sin adiciones ni archivados)
+  const baseCatalog = useMemo(
+    () => products.filter(p => !p.is_addon && (p.category_id || p.is_active !== false)),
+    [products]
+  );
+
+  // KPIs ejecutivos del catálogo
+  const catalogKpis = useMemo(() => {
+    let activeCount = 0;
+    let unavailableCount = 0;
+    let needsReviewCount = 0;
+    let marginSum = 0;
+    let marginCount = 0;
+
+    for (const p of baseCatalog) {
+      const isAvail = p.is_active !== false && p.stock_status !== 'out';
+      if (isAvail) activeCount += 1;
+      else unavailableCount += 1;
+
+      const price = Number(p.price || 0);
+      const cost = Number(p.cost || 0);
+      const margin = price > 0 && cost > 0 ? ((price - cost) / price) * 100 : null;
+      if (margin !== null) {
+        marginSum += margin;
+        marginCount += 1;
+      }
+
+      const lacksRecipe = !p.recipe_id;
+      const lacksCost = cost <= 0;
+      const lowMargin = margin !== null && margin < 25;
+      if (lacksRecipe || lacksCost || lowMargin) {
+        needsReviewCount += 1;
+      }
+    }
+
+    return {
+      totalCount: baseCatalog.length,
+      activeCount,
+      unavailableCount,
+      needsReviewCount,
+      avgMargin: marginCount > 0 ? Math.round(marginSum / marginCount) : 0,
+    };
+  }, [baseCatalog]);
+
+  const filtered = baseCatalog.filter(p => {
+    const matchSearch =
+      p.name.toLowerCase().includes(search.toLowerCase()) ||
+      String(p.description || '').toLowerCase().includes(search.toLowerCase());
     const matchCat    = catFilter === 'all' || p.category_id === catFilter;
+
+    let matchKpi = true;
+    if (kpiFilter === 'active') {
+      matchKpi = p.is_active !== false && p.stock_status !== 'out';
+    } else if (kpiFilter === 'unavailable') {
+      matchKpi = p.is_active === false || p.stock_status === 'out';
+    } else if (kpiFilter === 'review') {
+      const price = Number(p.price || 0);
+      const cost = Number(p.cost || 0);
+      const margin = price > 0 && cost > 0 ? ((price - cost) / price) * 100 : null;
+      matchKpi = !p.recipe_id || cost <= 0 || (margin !== null && margin < 25);
+    }
 
     let matchAttr = true;
     if (attrFilter === 'upsell') matchAttr = p.is_upsell;
@@ -280,7 +403,7 @@ export function useAdminProductsPageData() {
       }
     }
 
-    return matchSearch && matchCat && matchAttr && matchMargin && matchBrand && matchLocation;
+    return matchSearch && matchCat && matchKpi && matchAttr && matchMargin && matchBrand && matchLocation;
   }).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
   const handleEdit   = (p) => { setEditingProduct(p); setIsFormOpen(true); setConfirmDelete(null); };
@@ -290,7 +413,8 @@ export function useAdminProductsPageData() {
     setConfirmDelete(null);
   };
   const handleSave = async (data, overrides) => {
-    const result = editingProduct
+    const isRealEdit = Boolean(editingProduct?.id);
+    const result = isRealEdit
       ? await updateProduct(editingProduct.id, data)
       : await createProduct(data);
     
@@ -345,6 +469,10 @@ export function useAdminProductsPageData() {
     setIsFiltersOpen,
     catFilter,
     setCatFilter,
+    kpiFilter,
+    setKpiFilter,
+    catalogKpis,
+    baseCatalog,
     attrFilter,
     setAttrFilter,
     marginFilter,
@@ -359,6 +487,11 @@ export function useAdminProductsPageData() {
     brandConceptOptions,
     activePlatforms,
     updateProductPlatformPrice,
+    updateProductDirectPrice,
+    setProductUnifiedState,
+    handleDuplicate,
+    viewingRecipe,
+    setViewingRecipe,
     filtered,
 
     // Reorder mode

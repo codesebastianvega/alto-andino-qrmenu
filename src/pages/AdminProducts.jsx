@@ -8,14 +8,15 @@ import ProductForm from '../components/admin/ProductForm';
 import BulkCostEditor from '../components/admin/BulkCostEditor';
 import { LinkCatalogModal } from '../components/admin/LinkCatalogModal';
 import DailySpecialModal from '../components/admin/DailySpecialModal';
+import { KitchenRecipeViewerModal } from '../components/admin/KitchenRecipeViewerModal';
 
 export default function AdminProducts() {
   const p = useAdminProductsPageData();
 
   if (p.isLoading) {
     return (
-      <div className="flex items-center justify-center h-64 text-gray-400 text-sm font-medium">
-        Cargando productos…
+      <div className="flex items-center justify-center h-64 text-stone-400 text-xs font-bold">
+        Cargando carta principal...
       </div>
     );
   }
@@ -40,14 +41,17 @@ export default function AdminProducts() {
 
   /* ─── Normal mode UI ─── */
   return (
-    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 pb-24 space-y-5">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 pb-24 space-y-4">
       <ProductsHeader
-        productsCount={p.products.filter(item => !item.is_addon && (item.category_id || item.is_active !== false)).length}
+        productsCount={p.baseCatalog.length}
         maxProducts={p.maxProducts}
         isAtLimit={p.isAtLimit}
         isTrialActive={p.isTrialActive}
         isWithinProductLimit={!p.isAtLimit}
         planName={p.planName}
+        catalogKpis={p.catalogKpis}
+        kpiFilter={p.kpiFilter}
+        setKpiFilter={p.setKpiFilter}
         onOpenDailySpecial={() => p.setIsDailySpecialOpen(true)}
         onCreateProduct={p.handleCreate}
       />
@@ -55,12 +59,12 @@ export default function AdminProducts() {
       <ProductsFilterToolbar
         search={p.search}
         setSearch={p.setSearch}
-        isFiltersOpen={p.isFiltersOpen}
-        setIsFiltersOpen={p.setIsFiltersOpen}
-        hasActiveFilters={p.hasActiveFilters}
         catFilter={p.catFilter}
         setCatFilter={p.setCatFilter}
+        kpiFilter={p.kpiFilter}
+        setKpiFilter={p.setKpiFilter}
         categories={p.categories}
+        baseCatalog={p.baseCatalog}
         brandConceptOptions={p.brandConceptOptions}
         brandFilter={p.brandFilter}
         setBrandFilter={p.setBrandFilter}
@@ -72,28 +76,27 @@ export default function AdminProducts() {
         setAttrFilter={p.setAttrFilter}
         marginFilter={p.marginFilter}
         setMarginFilter={p.setMarginFilter}
-        onEnterReorderMode={p.enterReorderMode}
         onOpenBulkEditor={() => p.setIsBulkEditorOpen(true)}
         onOpenLinkModal={() => p.setIsLinkModalOpen(true)}
       />
 
       <ProductsTable
         filtered={p.filtered}
+        categories={p.categories}
         recipes={p.recipes}
         activePlatforms={p.activePlatforms}
         onUpdatePlatformPrice={p.updateProductPlatformPrice}
+        onUpdateDirectPrice={p.updateProductDirectPrice}
+        onSetUnifiedState={p.setProductUnifiedState}
+        onEnterReorderMode={p.enterReorderMode}
+        onViewRecipe={(rec) => p.setViewingRecipe(rec)}
+        onDuplicate={p.handleDuplicate}
         locationFilter={p.locationFilter}
         confirmDelete={p.confirmDelete}
         setConfirmDelete={p.setConfirmDelete}
         handleDelete={p.handleDelete}
         handleEdit={p.handleEdit}
-        toggleStock={p.toggleStock}
-        toggleActive={p.toggleActive}
         getVisibilityStatus={p.getVisibilityStatus}
-        search={p.search}
-        catFilter={p.catFilter}
-        attrFilter={p.attrFilter}
-        marginFilter={p.marginFilter}
       />
 
       <ProductsMobileCards
@@ -120,8 +123,8 @@ export default function AdminProducts() {
       )}
 
       {p.isBulkEditorOpen && (
-        <BulkCostEditor 
-          products={p.products.filter(item => !item.is_addon && (item.category_id || item.is_active !== false))}
+        <BulkCostEditor
+          products={p.baseCatalog}
           onSave={async (updates) => {
             const ok = await p.bulkUpdateCosts(updates);
             if (ok) p.setIsBulkEditorOpen(false);
@@ -130,7 +133,7 @@ export default function AdminProducts() {
         />
       )}
 
-      <LinkCatalogModal 
+      <LinkCatalogModal
         isOpen={p.isLinkModalOpen}
         onClose={() => {
           p.setIsLinkModalOpen(false);
@@ -146,6 +149,15 @@ export default function AdminProducts() {
         isOpen={p.isDailySpecialOpen}
         onClose={() => p.setIsDailySpecialOpen(false)}
         onSaved={p.refetchMenuData}
+      />
+
+      <KitchenRecipeViewerModal
+        recipe={p.viewingRecipe}
+        allRecipes={p.recipes}
+        isOpen={Boolean(p.viewingRecipe)}
+        onClose={() => p.setViewingRecipe(null)}
+        showEconomics={true}
+        showModifiersTab={true}
       />
     </div>
   );
