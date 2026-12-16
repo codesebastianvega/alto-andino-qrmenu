@@ -83,6 +83,7 @@ export default function AdminKitchen() {
           allRecipes={k.allRecipes}
           isOpen={Boolean(k.selectedRecipeForViewer)}
           onClose={() => k.setSelectedRecipeForViewer(null)}
+          showEconomics={false}
         />
       )}
 
