@@ -4,7 +4,7 @@ import AAImage from '../../ui/AAImage';
 import { computePlatformEffectiveRate, getProductPlatformPrice } from '../../../utils/deliveryPlatforms';
 import {
   ChevronDown, ChevronRight, GripVertical, Pencil, Copy, Trash2,
-  BookOpen, AlertTriangle, RotateCcw, Link2
+  BookOpen, AlertTriangle, RotateCcw, Link2, Eye
 } from 'lucide-react';
 
 function getUnifiedState(product) {
@@ -188,17 +188,17 @@ export default function ProductsTable({
             </div>
 
             {!isCollapsed && (
-              <div className="overflow-x-auto">
-                <table className="w-full table-fixed min-w-[880px] border-collapse">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full table-fixed border-collapse">
                   <colgroup>
-                    <col style={{ width: hasPlatforms ? '25%' : '32%' }} />
+                    <col style={{ width: hasPlatforms ? '23%' : '30%' }} />
                     <col style={{ width: hasPlatforms ? '10%' : '12%' }} />
                     <col style={{ width: hasPlatforms ? '12%' : '14%' }} />
                     <col style={{ width: hasPlatforms ? '13%' : '15%' }} />
                     {activePlatforms.map(plat => (
-                      <col key={plat.id} style={{ width: `${Math.max(12, Math.floor(14 / activePlatforms.length))}%` }} />
+                      <col key={plat.id} style={{ width: `${Math.max(12, Math.floor(15 / activePlatforms.length))}%` }} />
                     ))}
-                    <col style={{ width: '12%' }} />
+                    <col style={{ width: '13%' }} />
                     <col style={{ width: '7%' }} />
                     <col style={{ width: '7%' }} />
                   </colgroup>
@@ -491,6 +491,13 @@ export default function ProductsTable({
                                   <option value="hidden" className="text-stone-900">Oculto</option>
                                 </select>
                               </div>
+
+                              {vis && vis.status === 'visible' && unifiedState !== 'hidden' && (
+                                <div className="flex items-center gap-1 text-[10px] font-bold text-emerald-700" title="Visible en el menú público de esta sede">
+                                  <Eye size={11} className="shrink-0" />
+                                  <span>Visible en App</span>
+                                </div>
+                              )}
 
                               {hasVisibilityIssue && (
                                 vis.status === 'cat_not_linked' && product.category_id && onLinkCategoryToLocation ? (

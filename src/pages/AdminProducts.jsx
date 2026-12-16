@@ -41,7 +41,7 @@ export default function AdminProducts() {
 
   /* ─── Normal mode UI ─── */
   return (
-    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 pb-24 space-y-4">
+    <div className="w-full min-w-0 max-w-full overflow-x-hidden px-4 sm:px-6 lg:px-8 py-5 pb-24 space-y-4">
       <ProductsHeader
         productsCount={p.baseCatalog.length}
         maxProducts={p.maxProducts}
