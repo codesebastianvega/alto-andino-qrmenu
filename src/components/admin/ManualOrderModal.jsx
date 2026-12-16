@@ -1172,8 +1172,44 @@ export default function ManualOrderModal({
                   )}
                 </div>
 
-                {fulfillmentType === 'delivery' && (
+                {fulfillmentType === 'delivery' && (() => {
+                  const phone10 = String(customerPhone || '').replace(/\D/g, '').slice(-10);
+                  let savedAddrs = [];
+                  if (phone10.length >= 7) {
+                    const profilesObj = activeBrand?.config?.crm_profiles || (() => {
+                      try { return JSON.parse(localStorage.getItem(`aa_crm_profiles_${brandId}`) || '{}'); } catch { return {}; }
+                    })();
+                    const prof = profilesObj?.[phone10] || Object.values(profilesObj || {}).find(p => String(p?.phone || '').replace(/\D/g, '').slice(-10) === phone10);
+                    if (Array.isArray(prof?.addresses)) {
+                      savedAddrs = prof.addresses.filter(a => a && a.address);
+                    }
+                  }
+                  return (
                   <div className="space-y-1.5 pt-0.5">
+                    {savedAddrs.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-bold text-neutral-400">Direcciones guardadas:</span>
+                        {savedAddrs.map(addr => {
+                          const fullText = addr.notes ? `${addr.address} (${addr.notes})` : addr.address;
+                          const isSelected = deliveryAddress.trim() === addr.address.trim() || deliveryAddress.trim() === fullText.trim();
+                          return (
+                            <button
+                              key={addr.id}
+                              type="button"
+                              onClick={() => setDeliveryAddress(fullText)}
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#1C2B1E] text-white border-[#1C2B1E]'
+                                  : 'bg-white text-neutral-700 border-neutral-200 hover:bg-emerald-50 hover:border-emerald-300'
+                              }`}
+                              title={fullText}
+                            >
+                              📍 {addr.label || 'Dirección'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                     <input
                       type="text"
                       value={deliveryAddress}
@@ -1215,7 +1251,8 @@ export default function ManualOrderModal({
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Pastilla automática de Plan VIP / Fiado detectado para este cliente */}
                 {matchedVipPlan && (() => {

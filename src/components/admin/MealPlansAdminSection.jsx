@@ -1422,7 +1422,7 @@ export default function MealPlansAdminSection({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
                     Código VIP
@@ -1446,19 +1446,6 @@ export default function MealPlansAdminSection({
                     placeholder="cliente@gmail.com"
                     className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm"
                   />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-black uppercase text-stone-500 mb-1">
-                    Estado del Pago
-                  </label>
-                  <select
-                    value={form.payment_status}
-                    onChange={e => setForm(prev => ({ ...prev, payment_status: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold"
-                  >
-                    <option value="paid">✅ Pagado Completo</option>
-                    <option value="pending">⏳ Pendiente / Abono 50%</option>
-                  </select>
                 </div>
               </div>
 
@@ -1579,6 +1566,27 @@ export default function MealPlansAdminSection({
                       )}
                     </div>
 
+                    {/* Helper claro de la regla de precio seleccionada */}
+                    <div className="rounded-xl bg-white border border-stone-200 px-3 py-2 text-[11px] text-stone-600 leading-relaxed">
+                      {form.pricing_strategy === 'discount_with_floor' ? (
+                        <>
+                          <strong className="text-stone-900">💡 Cómo funciona:</strong> Aplica un{' '}
+                          <strong>{Number(form.vip_discount_pct) || 30}% OFF</strong> sobre el precio normal de carta,
+                          pero Aluna <strong>nunca deja que ganes menos de {formatCOP(form.min_profit_cop || 0)}</strong> por plato. Si el descuento baja tu ganancia por debajo de ese piso, el precio sube automáticamente para protegerte.
+                        </>
+                      ) : form.pricing_strategy === 'cost_plus_margin_pct' ? (
+                        <>
+                          <strong className="text-stone-900">💡 Cómo funciona:</strong> Calcula el precio VIP a partir del costo de receta garantizando que siempre te quede al menos un{' '}
+                          <strong>{Number(form.min_margin_pct) || 35}% de margen libre</strong> sobre el precio final (ej: si cuesta $6.500 y pides 35% de margen, se cobra $10.000).
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-stone-900">💡 Cómo funciona:</strong> Cobras exactamente el{' '}
+                          <strong>costo de receta + {formatCOP(form.min_profit_cop || 0)}</strong> de ganancia fija por plato (redondeado a $500). Ideal para familia, amigos cercanos o clientes diarios. Si algún plato queda muy barato, puedes ajustarlo manualmente abajo.
+                        </>
+                      )}
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       {form.pricing_strategy === 'discount_with_floor' && (
                         <div>
@@ -1637,6 +1645,20 @@ export default function MealPlansAdminSection({
                           <option value="no">Aparte</option>
                         </select>
                       </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                        Estado del Pago de la Recarga
+                      </label>
+                      <select
+                        value={form.payment_status}
+                        onChange={e => setForm(prev => ({ ...prev, payment_status: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                      >
+                        <option value="paid">✅ Pagado Completo</option>
+                        <option value="pending">⏳ Pendiente / Abono 50%</option>
+                      </select>
                     </div>
 
                     {/* Simulador en vivo con tus platos reales (Solo Admin — del más caro al más barato o por categoría) */}
@@ -1913,6 +1935,20 @@ export default function MealPlansAdminSection({
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-500 mb-1">
+                        Estado del Pago de la Recarga
+                      </label>
+                      <select
+                        value={form.payment_status}
+                        onChange={e => setForm(prev => ({ ...prev, payment_status: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
+                      >
+                        <option value="paid">✅ Pagado Completo</option>
+                        <option value="pending">⏳ Pendiente / Abono 50%</option>
+                      </select>
+                    </div>
+
                     <div className="rounded-xl bg-violet-50 border border-violet-200 p-3 text-[11px] text-violet-950 space-y-1">
                       <p className="font-bold">
                         💵 Recibes <strong>{formatCOP(form.wallet_initial_balance || 0)}</strong> de golpe hoy.
@@ -1945,21 +1981,36 @@ export default function MealPlansAdminSection({
 
                   return (
                     <div className="space-y-3">
-                      <div>
-                        <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
-                          Paquete del Catálogo *
-                        </label>
-                        <select
-                          value={form.template_id}
-                          onChange={e => handleFormTemplateSelect(e.target.value)}
-                          className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
-                        >
-                          {activeTiers.map(tpl => (
-                            <option key={tpl.id} value={tpl.id}>
-                              {tpl.label} — {formatCOP(tpl.plan_price)}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
+                            Paquete del Catálogo *
+                          </label>
+                          <select
+                            value={form.template_id}
+                            onChange={e => handleFormTemplateSelect(e.target.value)}
+                            className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-black bg-white text-stone-900"
+                          >
+                            {activeTiers.map(tpl => (
+                              <option key={tpl.id} value={tpl.id}>
+                                {tpl.label} — {formatCOP(tpl.plan_price)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-black uppercase text-stone-600 mb-1">
+                            Estado del Pago del Paquete
+                          </label>
+                          <select
+                            value={form.payment_status}
+                            onChange={e => setForm(prev => ({ ...prev, payment_status: e.target.value }))}
+                            className="w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm font-bold bg-white text-stone-900"
+                          >
+                            <option value="paid">✅ Pagado Completo</option>
+                            <option value="pending">⏳ Pendiente / Abono 50%</option>
+                          </select>
+                        </div>
                       </div>
 
                       <div className="rounded-xl bg-white border border-stone-200/90 p-3 space-y-2 text-xs">

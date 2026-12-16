@@ -27,6 +27,7 @@ export function useCRM() {
   const [orders, setOrders] = useState([]);
   const [dbCustomers, setDbCustomers] = useState([]);
   const [leads, setLeads] = useState([]);
+  const [authProfiles, setAuthProfiles] = useState([]);
 
   const discardedSet = useMemo(
     () => getDiscardedOrderIdsSet(activeBrand, brandId),
@@ -38,7 +39,7 @@ export function useCRM() {
     setLoading(true);
 
     try {
-      const [ordersRes, custRes, leadsRes] = await Promise.all([
+      const [ordersRes, custRes, leadsRes, profilesRes] = await Promise.all([
         supabase
           .from('orders')
           .select(`
@@ -59,7 +60,13 @@ export function useCRM() {
         supabase
           .from('leads')
           .select('*')
-          .eq('brand_id', brandId)
+          .eq('brand_id', brandId),
+        supabase
+          .from('profiles')
+          .select('id, email, full_name, phone')
+          .limit(500)
+          .then(res => res)
+          .catch(() => ({ data: [], error: null }))
       ]);
 
       if (ordersRes.error) throw ordersRes.error;
@@ -69,6 +76,7 @@ export function useCRM() {
       setOrders(fetchedOrders);
       setDbCustomers(custRes.data || []);
       setLeads(leadsRes.data || []);
+      setAuthProfiles(Array.isArray(profilesRes?.data) ? profilesRes.data : []);
 
       // Trigger non-blocking relational backfill for historical orders without customer_id
       backfillUnlinkedOrders(brandId, fetchedOrders, discardedSet);
@@ -158,21 +166,39 @@ export function useCRM() {
       return next;
     });
 
-    if (customerId && brandId) {
+    if (brandId) {
       const dbPatch = {};
       if (patch.notes !== undefined) dbPatch.notes = patch.notes;
       if (Array.isArray(patch.tags)) dbPatch.tags = patch.tags;
-      if (patch.name !== undefined && patch.name.trim()) dbPatch.name = patch.name.trim();
+      if (patch.name !== undefined && String(patch.name).trim()) dbPatch.name = String(patch.name).trim();
+      if (patch.phone !== undefined) dbPatch.phone = normalizePhone(patch.phone) || String(patch.phone || '').trim() || null;
+      if (patch.email !== undefined) dbPatch.email = String(patch.email || '').trim() || null;
+
       if (Object.keys(dbPatch).length > 0) {
-        supabase
-          .from('customers')
-          .update(dbPatch)
-          .eq('id', customerId)
-          .eq('brand_id', brandId)
-          .then(() => {});
+        if (customerId) {
+          await supabase
+            .from('customers')
+            .update(dbPatch)
+            .eq('id', customerId)
+            .eq('brand_id', brandId);
+        } else if (dbPatch.name) {
+          await supabase
+            .from('customers')
+            .insert({
+              brand_id: brandId,
+              name: dbPatch.name,
+              phone: dbPatch.phone || null,
+              email: dbPatch.email || null,
+              notes: dbPatch.notes || null,
+              tags: dbPatch.tags || []
+            });
+        }
+        if (patch.name !== undefined || patch.phone !== undefined || patch.email !== undefined) {
+          fetchData();
+        }
       }
     }
-  }, [brandId, persistCrmProfiles]);
+  }, [brandId, persistCrmProfiles, fetchData]);
 
   const logCustomerContact = useCallback((customerKey, contactType = 'general') => {
     if (!customerKey) return;
@@ -777,15 +803,58 @@ export function useCRM() {
         {};
 
       customer.crmProfile = profile;
+      if (profile.name && String(profile.name).trim()) {
+        customer.name = String(profile.name).trim();
+      }
+      if (profile.phone && String(profile.phone).trim()) {
+        customer.phone = String(profile.phone).trim();
+      }
+      if (profile.email !== undefined && String(profile.email).trim()) {
+        customer.email = String(profile.email).trim();
+      }
       customer.tags = Array.isArray(profile.tags) && profile.tags.length > 0
         ? profile.tags
         : (Array.isArray(customer.tags) ? customer.tags : []);
       customer.preferences = profile.preferences || '';
       customer.birthday = profile.birthday || '';
       customer.crmNotes = profile.notes ?? customer.notes ?? '';
-      if (!customer.address && profile.address) {
+
+      // Libreta de múltiples direcciones guardadas (con pin en mapa)
+      const savedAddresses = Array.isArray(profile.addresses) ? profile.addresses.filter(a => a && a.address) : [];
+      customer.savedAddresses = savedAddresses;
+      const defaultSavedAddr = savedAddresses.find(a => a.is_default) || savedAddresses[0] || null;
+      if (defaultSavedAddr) {
+        customer.address = defaultSavedAddr.address;
+        if (defaultSavedAddr.notes) customer.deliveryNotes = defaultSavedAddr.notes;
+        customer.addressCoords = defaultSavedAddr.coords || null;
+      } else if (!customer.address && profile.address) {
         customer.address = profile.address;
       }
+
+      // Estado real de cuenta / uso de la App Pública
+      const normPhone10 = normalizePhone(customer.phone);
+      const normEmail = String(customer.email || '').trim().toLowerCase();
+      const matchedAuthProfile = (authProfiles || []).find(ap => {
+        const apEmail = String(ap?.email || '').trim().toLowerCase();
+        const apPhone = normalizePhone(ap?.phone || '');
+        return (normEmail && apEmail && apEmail === normEmail) || (normPhone10 && apPhone && apPhone === normPhone10);
+      });
+      const MANUAL_ORIGINS = new Set(['pos', 'manual', 'waiter', 'admin', 'whatsapp', 'mesero', 'caja']);
+      const allCustOrders = Array.isArray(customer.orders) ? customer.orders : [];
+      const webOrdersCount = allCustOrders.filter(o => {
+        const orig = String(o.origin || '').toLowerCase().trim();
+        return orig && !MANUAL_ORIGINS.has(orig);
+      }).length;
+      const manualOrdersCount = allCustOrders.length - webOrdersCount;
+      customer.webOrdersCount = webOrdersCount;
+      customer.manualOrdersCount = manualOrdersCount;
+      customer.hasAppAccount = Boolean(matchedAuthProfile);
+      customer.appAccountEmail = matchedAuthProfile?.email || customer.email || '';
+      customer.appAccountStatus = matchedAuthProfile
+        ? 'registered'
+        : webOrdersCount > 0
+          ? 'web_guest'
+          : 'manual_only';
 
       // Último contacto WhatsApp
       customer.lastContactedAt = profile.lastContactedAt || null;
@@ -894,7 +963,7 @@ export function useCRM() {
     });
 
     return processedCustomers;
-  }, [orders, dbCustomers, leads, stageOverrides, archivedKeys, crmProfiles, discardedSet]);
+  }, [orders, dbCustomers, leads, authProfiles, stageOverrides, archivedKeys, crmProfiles, discardedSet]);
 
   const activeCustomers = useMemo(() => {
     return customers.filter(c => !c.isArchived);

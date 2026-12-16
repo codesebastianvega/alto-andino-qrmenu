@@ -4,10 +4,11 @@ import {
   TrendingUp, Star, MessageSquare, ExternalLink,
   ChevronRight, Clock, MapPin, Hash, Users, Zap, Ghost, MinusCircle,
   AlertTriangle, Tag, CheckCircle2, Trash2, Check, CreditCard, Wallet, Banknote, HandCoins, Smartphone,
-  Crown, ArrowRight
+  Crown, ArrowRight, Pencil, Plus, Mail, Home, Briefcase
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Portal from '../Portal';
+import CustomerRouteMap from '../maps/CustomerRouteMap';
 import { supabase } from '../../config/supabase';
 import { usePaymentMethods } from '../../hooks/usePaymentMethods';
 import { useAuth } from '../../context/AuthContext';
@@ -91,7 +92,141 @@ function CustomerProfileModalInner({
 }) {
   const { paymentMethods: brandMethods } = usePaymentMethods();
   const { activeBrand } = useAuth();
-  const { restaurantSettings } = useMenuData();
+  const { restaurantSettings, currentLocation } = useMenuData();
+
+  // CRUD de datos básicos del cliente (Nombre, Celular, Email)
+  const [editingBasic, setEditingBasic] = useState(false);
+  const [basicName, setBasicName] = useState(() => customer.name || '');
+  const [basicPhone, setBasicPhone] = useState(() => customer.phone || '');
+  const [basicEmail, setBasicEmail] = useState(() => customer.email || customer.appAccountEmail || '');
+  const [savingBasic, setSavingBasic] = useState(false);
+
+  // Libreta de Múltiples Direcciones con Mapa
+  const [addresses, setAddresses] = useState(() => {
+    if (Array.isArray(customer.savedAddresses) && customer.savedAddresses.length > 0) {
+      return customer.savedAddresses;
+    }
+    if (customer.address) {
+      return [{
+        id: 'addr-initial',
+        label: 'Principal',
+        address: customer.address,
+        notes: customer.deliveryNotes || '',
+        coords: customer.addressCoords || null,
+        is_default: true
+      }];
+    }
+    return [];
+  });
+  const [editingAddressId, setEditingAddressId] = useState(null); // 'new' | address.id | null
+  const [addrLabel, setAddrLabel] = useState('Casa');
+  const [addrText, setAddrText] = useState('');
+  const [addrNotes, setAddrNotes] = useState('');
+  const [addrCoords, setAddrCoords] = useState(null);
+  const [showAddrMap, setShowAddrMap] = useState(false);
+  const [savingAddr, setSavingAddr] = useState(false);
+
+  const sedeCoords = useMemo(() => {
+    const lat = Number(currentLocation?.latitude);
+    const lng = Number(currentLocation?.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) {
+      return [lat, lng];
+    }
+    return [5.0221, -74.0048]; // fallback Zipaquirá centro si la sede aún no tiene pin
+  }, [currentLocation?.latitude, currentLocation?.longitude]);
+
+  const handleSaveBasicInfo = async (e) => {
+    e?.preventDefault?.();
+    if (!basicName.trim() || !onUpdateProfile) return;
+    setSavingBasic(true);
+    try {
+      await onUpdateProfile(
+        customer.key,
+        {
+          name: basicName.trim(),
+          phone: basicPhone.trim(),
+          email: basicEmail.trim(),
+        },
+        customer.customerId || null
+      );
+      setEditingBasic(false);
+    } finally {
+      setSavingBasic(false);
+    }
+  };
+
+  const openNewAddressForm = () => {
+    setEditingAddressId('new');
+    setAddrLabel(addresses.length === 0 ? 'Casa' : 'Trabajo');
+    setAddrText('');
+    setAddrNotes('');
+    setAddrCoords(null);
+    setShowAddrMap(false);
+  };
+
+  const openEditAddressForm = (addr) => {
+    setEditingAddressId(addr.id);
+    setAddrLabel(addr.label || 'Casa');
+    setAddrText(addr.address || '');
+    setAddrNotes(addr.notes || '');
+    setAddrCoords(addr.coords || null);
+    setShowAddrMap(false);
+  };
+
+  const persistAddresses = async (nextList) => {
+    setAddresses(nextList);
+    if (!onUpdateProfile) return;
+    setSavingAddr(true);
+    try {
+      const def = nextList.find(a => a.is_default) || nextList[0] || null;
+      await onUpdateProfile(
+        customer.key,
+        {
+          addresses: nextList,
+          address: def?.address || '',
+        },
+        customer.customerId || null
+      );
+    } finally {
+      setSavingAddr(false);
+    }
+  };
+
+  const handleSaveAddress = async () => {
+    if (!addrText.trim()) return;
+    const isNew = editingAddressId === 'new';
+    const entry = {
+      id: isNew ? `addr-${Date.now()}` : editingAddressId,
+      label: addrLabel.trim() || 'Dirección',
+      address: addrText.trim(),
+      notes: addrNotes.trim(),
+      coords: addrCoords && Number.isFinite(Number(addrCoords.lat)) && Number.isFinite(Number(addrCoords.lng))
+        ? { lat: Number(addrCoords.lat), lng: Number(addrCoords.lng) }
+        : null,
+      is_default: isNew ? addresses.length === 0 : Boolean(addresses.find(a => a.id === editingAddressId)?.is_default)
+    };
+    const nextList = isNew
+      ? [...addresses, entry]
+      : addresses.map(a => (a.id === editingAddressId ? entry : a));
+    await persistAddresses(nextList);
+    setEditingAddressId(null);
+    setShowAddrMap(false);
+  };
+
+  const handleSetDefaultAddress = async (addrId) => {
+    const nextList = addresses.map(a => ({ ...a, is_default: a.id === addrId }));
+    await persistAddresses(nextList);
+  };
+
+  const handleDeleteAddress = async (addrId) => {
+    if (!window.confirm('¿Eliminar esta dirección guardada?')) return;
+    let nextList = addresses.filter(a => a.id !== addrId);
+    if (nextList.length > 0 && !nextList.some(a => a.is_default)) {
+      nextList = nextList.map((a, idx) => ({ ...a, is_default: idx === 0 }));
+    }
+    await persistAddresses(nextList);
+    if (editingAddressId === addrId) setEditingAddressId(null);
+  };
 
   // Plan Comercial VIP en vivo para este cliente
   const [livePlans, setLivePlans] = useState(() => getConfiguredMealPlans(restaurantSettings));
@@ -525,11 +660,34 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                 <div>
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <h2 className="text-xl font-black text-[#1C2B1E] tracking-tight">
-                      {customer.name}
+                      {basicName || customer.name}
                     </h2>
                     {customer.isWhale && (
                       <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-black">
                         Top Cliente
+                      </span>
+                    )}
+                    {customer.appAccountStatus === 'registered' ? (
+                      <span
+                        className="inline-flex items-center gap-1 bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        title={customer.appAccountEmail ? `Cuenta registrada: ${customer.appAccountEmail}` : 'Usuario con cuenta activa en la app'}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        Cuenta App activa
+                      </span>
+                    ) : customer.appAccountStatus === 'web_guest' ? (
+                      <span
+                        className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        title={`${customer.webOrdersCount || 0} pedido(s) desde la web pública sin cuenta registrada`}
+                      >
+                        📱 Pide por Web (sin cuenta)
+                      </span>
+                    ) : (
+                      <span
+                        className="inline-flex items-center gap-1 bg-stone-100 text-stone-600 border border-stone-200 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        title="No ha pedido ni iniciado sesión en la app pública"
+                      >
+                        💬 Solo WhatsApp / Manual
                       </span>
                     )}
                   </div>
@@ -578,18 +736,42 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                       )}
                     </div>
 
-                    {customer.phone ? (
+                    {(basicPhone || customer.phone) ? (
                       <a 
-                        href={`tel:${customer.phone}`}
+                        href={`tel:${basicPhone || customer.phone}`}
                         className="inline-flex items-center gap-1 text-gray-600 hover:text-emerald-700 bg-white px-2.5 py-0.5 rounded-full border border-gray-200 text-xs font-mono font-medium transition-colors"
                       >
                         <Phone className="w-3 h-3 text-gray-400" />
-                        <span>{customer.phone}</span>
+                        <span>{basicPhone || customer.phone}</span>
                       </a>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-gray-400 bg-gray-100 px-2.5 py-0.5 rounded-full text-[11px] font-medium">
                         Sin WhatsApp registrado
                       </span>
+                    )}
+
+                    {(basicEmail || customer.email) && (
+                      <span className="inline-flex items-center gap-1 text-gray-600 bg-white px-2.5 py-0.5 rounded-full border border-gray-200 text-[11px] font-medium">
+                        <Mail className="w-3 h-3 text-gray-400" />
+                        <span>{basicEmail || customer.email}</span>
+                      </span>
+                    )}
+
+                    {/* Botón Editar Datos (CRUD) */}
+                    {onUpdateProfile && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingBasic(v => !v)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-bold transition-colors cursor-pointer ${
+                          editingBasic
+                            ? 'bg-[#1C2B1E] text-white border-[#1C2B1E]'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
+                        }`}
+                        title="Editar nombre, celular o correo del cliente"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>{editingBasic ? 'Cerrando edición' : 'Editar datos'}</span>
+                      </button>
                     )}
 
                     {/* Botón de archivar cliente de prueba */}
@@ -633,6 +815,73 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
 
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar bg-stone-50/40">
+
+              {/* ── EDITOR CRUD DE DATOS BÁSICOS (NOMBRE, CELULAR, CORREO) ── */}
+              {editingBasic && (
+                <form
+                  onSubmit={handleSaveBasicInfo}
+                  className="p-4 rounded-2xl bg-white border-2 border-[#1C2B1E]/20 shadow-xs space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-[#1C2B1E]">
+                      ✏️ Editar datos del cliente
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBasicName(customer.name || '');
+                        setBasicPhone(customer.phone || '');
+                        setBasicEmail(customer.email || customer.appAccountEmail || '');
+                        setEditingBasic(false);
+                      }}
+                      className="text-xs font-bold text-stone-400 hover:text-stone-700 cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-400 mb-1">Nombre *</label>
+                      <input
+                        type="text"
+                        required
+                        value={basicName}
+                        onChange={e => setBasicName(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-400 mb-1">Celular / WhatsApp</label>
+                      <input
+                        type="tel"
+                        value={basicPhone}
+                        onChange={e => setBasicPhone(e.target.value)}
+                        placeholder="3001234567"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-mono font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-black uppercase text-stone-400 mb-1">Correo / Google</label>
+                      <input
+                        type="email"
+                        value={basicEmail}
+                        onChange={e => setBasicEmail(e.target.value)}
+                        placeholder="cliente@gmail.com"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={savingBasic || !basicName.trim()}
+                      className="px-4 py-2 rounded-xl bg-[#1C2B1E] hover:bg-[#2f4131] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {savingBasic ? 'Guardando...' : 'Guardar datos'}
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* ── PLAN COMERCIAL / MODALIDAD VIP DEL CLIENTE ── */}
               {(() => {
@@ -710,6 +959,220 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                   </div>
                 );
               })()}
+
+              {/* ── LIBRETA DE DIRECCIONES DE ENTREGA (MÚLTIPLES + MAPA) ── */}
+              <div className="p-4 rounded-2xl bg-white border border-stone-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wider text-stone-900 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Direcciones de Entrega ({addresses.length})</span>
+                    </h4>
+                    <p className="text-[11px] text-stone-500">
+                      Guarda Casa, Trabajo u Oficina con su pin exacto en el mapa para usarlas en 1 clic al tomar pedidos.
+                    </p>
+                  </div>
+                  {editingAddressId === null && (
+                    <button
+                      type="button"
+                      onClick={openNewAddressForm}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Agregar dirección</span>
+                    </button>
+                  )}
+                </div>
+
+                {addresses.length === 0 && editingAddressId === null ? (
+                  <p className="text-xs text-stone-400 italic py-1">
+                    Este cliente aún no tiene direcciones guardadas.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {addresses.map(addr => (
+                      <div
+                        key={addr.id}
+                        className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                          addr.is_default ? 'bg-emerald-50/40 border-emerald-200/80' : 'bg-stone-50/60 border-stone-200/80'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-stone-200 text-[10px] font-black text-stone-800">
+                              {addr.label === 'Trabajo' || addr.label === 'Oficina' ? (
+                                <Briefcase className="w-2.5 h-2.5 text-stone-500" />
+                              ) : (
+                                <Home className="w-2.5 h-2.5 text-stone-500" />
+                              )}
+                              {addr.label || 'Dirección'}
+                            </span>
+                            {addr.is_default && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                Principal
+                              </span>
+                            )}
+                            {addr.coords?.lat && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-white border border-emerald-200 text-emerald-700 text-[10px] font-bold">
+                                📍 Con pin en mapa
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-stone-900 mt-1">{addr.address}</p>
+                          {addr.notes && (
+                            <p className="text-[11px] text-stone-500">{addr.notes}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!addr.is_default && (
+                            <button
+                              type="button"
+                              disabled={savingAddr}
+                              onClick={() => handleSetDefaultAddress(addr.id)}
+                              className="px-2 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-[10px] font-bold text-stone-700 cursor-pointer"
+                            >
+                              Hacer principal
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditAddressForm(addr)}
+                            className="px-2 py-1 rounded-lg bg-white border border-stone-200 hover:bg-stone-100 text-[10px] font-bold text-stone-700 cursor-pointer"
+                          >
+                            Editar / Mapa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAddress(addr.id)}
+                            className="p-1 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Eliminar dirección"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {editingAddressId !== null && (
+                  <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black uppercase text-stone-700">
+                        {editingAddressId === 'new' ? 'Nueva dirección' : 'Editar dirección'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { setEditingAddressId(null); setShowAddrMap(false); }}
+                        className="text-[11px] font-bold text-stone-400 hover:text-stone-700 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['Casa', 'Trabajo', 'Oficina', 'Otro'].map(preset => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setAddrLabel(preset)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            addrLabel === preset
+                              ? 'bg-[#1C2B1E] text-white border-[#1C2B1E]'
+                              : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-100'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        value={addrLabel}
+                        onChange={e => setAddrLabel(e.target.value)}
+                        placeholder="Etiqueta..."
+                        className="px-2.5 py-1 rounded-lg border border-stone-200 bg-white text-[11px] font-bold text-stone-800 w-28"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={addrText}
+                        onChange={e => setAddrText(e.target.value)}
+                        placeholder="Dirección exacta (ej: Calle 4 # 12-30, Barrio...)"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-900"
+                      />
+                      <input
+                        type="text"
+                        value={addrNotes}
+                        onChange={e => setAddrNotes(e.target.value)}
+                        placeholder="Referencia / Apto / Portería (opcional)"
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs text-stone-800"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!addrCoords) {
+                            setAddrCoords({ lat: sedeCoords[0], lng: sedeCoords[1] });
+                          }
+                          setShowAddrMap(v => !v);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold cursor-pointer"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>
+                          {showAddrMap
+                            ? 'Ocultar mapa'
+                            : addrCoords?.lat
+                              ? `Pin guardado (${Number(addrCoords.lat).toFixed(4)}, ${Number(addrCoords.lng).toFixed(4)}) · Mover`
+                              : 'Ubicar pin en el mapa'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!addrText.trim() || savingAddr}
+                        onClick={handleSaveAddress}
+                        className="px-4 py-1.5 rounded-xl bg-[#1C2B1E] hover:bg-[#2f4131] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        {savingAddr ? 'Guardando...' : 'Guardar dirección'}
+                      </button>
+                    </div>
+
+                    {showAddrMap && (
+                      <div className="rounded-xl overflow-hidden border border-stone-200 bg-white p-2 space-y-1.5">
+                        <p className="text-[10px] font-bold text-stone-500">
+                          Arrastra el pin verde o haz clic en el mapa para marcar la ubicación exacta del cliente (no usa tu GPS).
+                        </p>
+                        <CustomerRouteMap
+                          sedeCoords={sedeCoords}
+                          customerCoords={
+                            addrCoords?.lat && addrCoords?.lng
+                              ? [Number(addrCoords.lat), Number(addrCoords.lng)]
+                              : sedeCoords
+                          }
+                          isCovered={true}
+                          radiusKm={Number(currentLocation?.delivery_radius_km) || 5}
+                          onCoordsChange={(newCoords) => {
+                            if (newCoords?.lat && newCoords?.lng) {
+                              setAddrCoords({ lat: Number(newCoords.lat), lng: Number(newCoords.lng) });
+                            }
+                          }}
+                          onConfirmPoint={(newCoords) => {
+                            if (newCoords?.lat && newCoords?.lng) {
+                              setAddrCoords({ lat: Number(newCoords.lat), lng: Number(newCoords.lng) });
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* ── MEMORIA VIVA DEL CLIENTE (ETIQUETAS, PREFERENCIAS, CUMPLEAÑOS, CONTACTO) ── */}
               <div className="p-4 rounded-2xl bg-white border border-stone-200/90 space-y-3">
