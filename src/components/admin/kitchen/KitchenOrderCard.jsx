@@ -186,11 +186,11 @@ export default function KitchenOrderCard({
 
             return (
               <div key={item.id || idx} className="py-3 first:pt-0 last:pb-0 space-y-2">
-                {/* Foto guía ENCIMA del plato (solo en 1ª aparición; si hay otro igual con cambio, no se repite) */}
+                {/* Foto guía ENCIMA del plato (alta para apreciar el emplatado; solo en 1ª aparición) */}
                 {photoUrl && (
                   <div
                     onClick={() => onOpenDishRecipe(item)}
-                    className={`relative w-full h-24 rounded-xl overflow-hidden border cursor-pointer group ${
+                    className={`relative w-full h-36 sm:h-40 rounded-xl overflow-hidden border cursor-pointer group ${
                       isDark ? 'border-zinc-800 bg-zinc-900' : 'border-stone-200 bg-stone-100'
                     }`}
                     title="Toca para ver ficha técnica y gramajes"
@@ -201,15 +201,15 @@ export default function KitchenOrderCard({
                       loading="lazy"
                       className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
-                    <span className={`absolute top-2 left-2 rounded-lg font-mono font-black flex items-center justify-center shadow-md tabular-nums ${
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/15" />
+                    <span className={`absolute top-2.5 left-2.5 rounded-xl font-mono font-black flex items-center justify-center shadow-lg tabular-nums leading-none ${
                       isMulti
-                        ? 'px-2.5 py-1 bg-amber-400 text-zinc-950 text-base ring-2 ring-white'
-                        : 'px-2 py-0.5 bg-black/75 text-white text-xs backdrop-blur-xs'
+                        ? 'min-w-[54px] h-12 px-3 bg-amber-400 text-zinc-950 text-2xl ring-2 ring-white'
+                        : 'min-w-[44px] h-10 px-2.5 bg-[#1C2B1E]/90 text-white text-lg ring-1 ring-white/40 backdrop-blur-xs'
                     }`}>
                       {qty}×
                     </span>
-                    <span className="absolute bottom-1.5 right-2 text-[10px] font-bold text-white/90 bg-black/45 px-2 py-0.5 rounded-md backdrop-blur-xs">
+                    <span className="absolute bottom-2 right-2.5 text-[11px] font-bold text-white bg-black/55 px-2.5 py-1 rounded-lg backdrop-blur-xs">
                       Ver receta
                     </span>
                   </div>
@@ -218,12 +218,12 @@ export default function KitchenOrderCard({
                 {/* Fila principal del plato: Cantidad contundente + Nombre */}
                 <div className="flex items-start gap-2.5">
                   {!photoUrl && (
-                    <span className={`rounded-xl font-mono font-black flex items-center justify-center shrink-0 tabular-nums ${
+                    <span className={`rounded-xl font-mono font-black flex items-center justify-center shrink-0 tabular-nums leading-none ${
                       isMulti
-                        ? 'min-w-[38px] h-9 px-2 bg-amber-400 text-zinc-950 ring-2 ring-amber-300/80 text-base'
+                        ? 'min-w-[48px] h-11 px-2.5 bg-amber-400 text-zinc-950 ring-2 ring-amber-300 text-xl shadow-sm'
                         : isDark
-                          ? 'w-7 h-7 bg-zinc-800 text-zinc-100 text-xs border border-zinc-700'
-                          : 'w-7 h-7 bg-[#1C2B1E] text-white text-xs'
+                          ? 'min-w-[40px] h-9 px-2 bg-zinc-800 text-white text-base border border-zinc-700'
+                          : 'min-w-[40px] h-9 px-2 bg-[#1C2B1E] text-white text-base'
                     }`}>
                       {qty}×
                     </span>
