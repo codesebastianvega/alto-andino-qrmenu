@@ -1790,423 +1790,596 @@ export default function CartModal({ open, onClose }) {
     return MILK_OPTIONS.find((m) => m.id === milkId)?.label || milkId;
   };
 
+  const selectedScheduleDisplay = useMemo(() => {
+    if (scheduledTime) {
+      const matched = (preorderScheduleConfig.quickSlots || []).find(s => s.value === scheduledTime);
+      if (matched?.label) return matched.label;
+      try {
+        const dt = new Date(scheduledTime);
+        if (!Number.isNaN(dt.getTime())) {
+          return dt.toLocaleString('es-CO', {
+            weekday: 'short',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true,
+          });
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    return preorderScheduleConfig.minScheduleLabel || 'Elegir hora';
+  }, [scheduledTime, preorderScheduleConfig.quickSlots, preorderScheduleConfig.minScheduleLabel]);
+
+  const renderSummarySection = () => {
+    if (items.length === 0) return null;
+    return (
+      <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-neutral-100/60 border-dashed">
+        {/* Inline Schedule Picker (Step 1 when order requires scheduling) */}
+        {requiresScheduledOrder && !showFulfillmentSelector && !initialMesa && !isPOSMode && (
+          <div className="mb-3.5 bg-sky-50 border border-sky-200 rounded-2xl p-3.5 space-y-2.5 animate-in fade-in">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2 min-w-0">
+                <span className="text-base shrink-0 mt-0.5">📅</span>
+                <div className="min-w-0 text-xs leading-snug">
+                  <p className="font-extrabold text-sky-950">
+                    ¿A qué hora deseas recibirlo?
+                  </p>
+                  <p className="text-sky-800 font-medium mt-0.5">
+                    {hasRestrictedItems
+                      ? `Tu pedido incluye ${restrictedCartItems.map(i => i.name).join(', ')}. `
+                      : 'Estamos fuera de horario. '}
+                    Elige la hora de entrega ahora:
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 text-[10px] font-black bg-sky-200/80 text-sky-900 px-2 py-0.5 rounded-full">
+                {selectedScheduleDisplay}
+              </span>
+            </div>
+
+            {preorderScheduleConfig.quickSlots?.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {preorderScheduleConfig.quickSlots.map(slot => {
+                  const isSelected = scheduledTime === slot.value;
+                  return (
+                    <button
+                      key={slot.value}
+                      type="button"
+                      onClick={() => {
+                        setIsScheduled(true);
+                        setScheduledTime(slot.value);
+                      }}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer touch-manipulation active:scale-95 ${
+                        isSelected
+                          ? 'bg-sky-700 text-white border-sky-700 shadow-xs'
+                          : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-100/70'
+                      }`}
+                    >
+                      🕒 {slot.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <label className="block text-[10px] font-bold uppercase tracking-wider text-sky-800/90">
+                O elige otra fecha y hora (Colombia)
+              </label>
+              <input
+                type="datetime-local"
+                value={scheduledTime || ''}
+                min={colombiaDateTime()}
+                onChange={(e) => {
+                  setIsScheduled(true);
+                  setScheduledTime(e.target.value);
+                }}
+                className="w-full h-10 px-3 rounded-xl border border-sky-200 bg-white text-sm font-semibold text-neutral-900 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Coupon Code Section */}
+        <div className="mb-3 pt-0.5">
+          {appliedCoupon ? (
+            <div className="flex items-center justify-between gap-2 p-2.5 bg-emerald-50 border border-emerald-200/90 rounded-xl shadow-2xs animate-in fade-in slide-in-from-top-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Icon icon="solar:ticket-sale-bold" className="text-base" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono font-black text-xs text-emerald-950 uppercase tracking-wider">
+                      {appliedCoupon.is_meal_plan
+                        ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                          ? `Fiado VIP #${appliedCoupon.code}`
+                          : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                          ? `Recarga VIP #${appliedCoupon.code}`
+                          : `Tiquetera #${appliedCoupon.code}`
+                        : (appliedCoupon.code || appliedCoupon.name)}
+                    </span>
+                    <span className="text-[10px] font-black bg-emerald-200/80 text-emerald-800 px-1.5 py-0.5 rounded">
+                      {appliedCoupon.is_meal_plan
+                        ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                          ? 'Tarifa Preferencial'
+                          : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                          ? 'Cuenta con Tope'
+                          : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                          ? 'Billetera Prepaga'
+                          : '1 Crédito = 1 Almuerzo'
+                        : appliedCoupon.type === 'percentage_discount'
+                        ? `-${appliedCoupon.value}%`
+                        : appliedCoupon.type === 'free_delivery'
+                        ? 'Envío Gratis'
+                        : `-${formatCOP(appliedCoupon.value)}`}
+                    </span>
+                  </div>
+                  <p className="text-[10px] font-medium text-emerald-700 leading-tight mt-0.5">
+                    {appliedCoupon.is_meal_plan
+                      ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                        ? `Ahorras ${formatCOP(discountAmount)}${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}${fiadoMarginEval?.fiadoLimit > 0 ? ` · Cupo: ${formatCOP(fiadoMarginEval.remainingCredit)} / ${formatCOP(fiadoMarginEval.fiadoLimit)}` : ''}.`
+                        : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
+                        ? `Cuenta fiada con tope (corte ${appliedCoupon.billing_cycle || 'quincenal'})${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}.`
+                        : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
+                        ? `Se descuenta de tu saldo prepago${appliedCoupon.wallet_discount_pct > 0 ? ` con ${appliedCoupon.wallet_discount_pct}% OFF` : ''}.`
+                        : discountAmount > 0
+                        ? `Cubre 1 almuerzo base (-${formatCOP(discountAmount)})${appliedCoupon.includes_delivery ? ' + domicilio del plan' : ' • Domicilio aparte'}. Extras o 2° plato se cobran normal.`
+                        : 'Agrega tu Bowl del Plan o Bento del Día para redimir 1 crédito.'
+                      : appliedCoupon.type === 'free_delivery'
+                      ? 'Domicilio 100% gratis'
+                      : `Ahorras ${formatCOP(discountAmount)}`}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRemoveCoupon}
+                className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1.5 rounded-lg transition-colors shrink-0 cursor-pointer touch-manipulation"
+                title={appliedCoupon.is_meal_plan ? "No usar crédito hoy (Pagar normal)" : "Quitar cupón"}
+              >
+                {appliedCoupon.is_meal_plan ? 'No usar hoy' : 'Quitar'}
+              </button>
+            </div>
+          ) : skipPlanCreditForOrder && activeMemberPlanSession ? (
+            <div className="flex items-center justify-between gap-2 p-2.5 bg-stone-100 border border-stone-200 rounded-xl shadow-2xs">
+              <div className="min-w-0">
+                <span className="block text-xs font-extrabold text-stone-800">
+                  {activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_TOPE
+                    ? `Plan Fiado VIP #${activeMemberPlanSession.code} pausado en este pedido`
+                    : activeMemberPlanSession.plan_mode === PLAN_MODES.PREPAID_WALLET
+                    ? `Recarga VIP #${activeMemberPlanSession.code} pausada en este pedido`
+                    : `🎟️ Tiquetera #${activeMemberPlanSession.code} pausada en este pedido`}
+                </span>
+                <span className="block text-[10px] text-stone-500">
+                  Pagarás este pedido a tarifa normal sin usar tu beneficio VIP.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleRestoreMealPlanCredit}
+                className="px-2.5 py-1.5 rounded-lg bg-[#2f4131] text-white text-[11px] font-bold shrink-0 cursor-pointer touch-manipulation"
+              >
+                {activeMemberPlanSession.plan_mode === PLAN_MODES.CREDITS || !activeMemberPlanSession.plan_mode
+                  ? 'Usar 1 Crédito'
+                  : 'Activar Plan VIP'}
+              </button>
+            </div>
+          ) : automaticDiscountPromo ? (
+            <div className="flex items-center justify-between p-2.5 bg-blue-50 border border-blue-200/80 rounded-xl shadow-2xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <Icon icon="solar:sale-bold" className="text-blue-600 text-lg shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-blue-950">{automaticDiscountPromo.name}</span>
+                  <p className="text-[10px] text-blue-700">Promo automática aplicada ({formatCOP(discountAmount)} de descuento)</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              {!isCouponAccordionOpen ? (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsCouponAccordionOpen(true)}
+                    className="w-full flex items-center justify-between py-2 px-2 text-xs font-bold text-[#2f4131] hover:text-emerald-800 hover:bg-emerald-50/50 rounded-lg transition-all group touch-manipulation"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Icon icon="solar:ticket-sale-bold" className="text-sm text-emerald-600 group-hover:scale-110 transition-transform" />
+                      <span>¿Tienes un cupón de descuento?</span>
+                    </span>
+                    <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-0.5">
+                      Ingresar <Icon icon="solar:alt-arrow-right-linear" className="text-xs" />
+                    </span>
+                  </button>
+                  {availableCouponPromos.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 px-2">
+                      {availableCouponPromos.slice(0, 2).map(p => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleApplyCoupon(p.code)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70 text-[10px] font-bold text-emerald-800 transition-colors touch-manipulation"
+                        >
+                          <Icon icon="solar:ticket-sale-bold" className="text-xs text-emerald-600" />
+                          <span>Usar <strong>{p.code}</strong></span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2 p-2.5 bg-neutral-50 border border-neutral-200/80 rounded-xl animate-in fade-in slide-in-from-top-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[10px] font-black text-neutral-500 uppercase tracking-wider flex items-center gap-1">
+                      <Icon icon="solar:ticket-sale-bold" className="text-emerald-600 text-xs" />
+                      <span>Cupón de Descuento</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setIsCouponAccordionOpen(false)}
+                      className="text-[10px] font-semibold text-neutral-400 hover:text-neutral-600"
+                    >
+                      Cerrar
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyCoupon();
+                          }
+                        }}
+                        placeholder="Ej: PROMO15"
+                        className="w-full h-9 pl-3 pr-2 text-xs font-mono font-bold tracking-wider bg-white rounded-lg border border-neutral-200 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-neutral-400"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyCoupon()}
+                      disabled={isApplyingCoupon || !couponInput.trim()}
+                      className="px-3 h-9 bg-[#2f4131] hover:bg-[#202c21] disabled:bg-neutral-200 text-white disabled:text-neutral-400 rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95 flex items-center gap-1"
+                    >
+                      {isApplyingCoupon ? (
+                        <Icon icon="line-md:loading-loop" className="text-sm" />
+                      ) : (
+                        'Aplicar'
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex justify-between items-center mb-1">
+          <span className="text-sm text-neutral-500 font-medium">Subtotal</span>
+          <span className="text-sm font-semibold text-neutral-700">{formatCOP(total)}</span>
+        </div>
+        {mealPlanGoogleLocked && (
+          <div className="mb-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300/90 flex items-center justify-between gap-2.5">
+            <div className="min-w-0 text-[11px] text-amber-950">
+              <p className="font-black">🔐 Inicia sesión con Google para usar tu Plan VIP</p>
+              <p className="text-amber-800 leading-snug mt-0.5">
+                Por seguridad, tus créditos o saldo prepago solo se aplican con tu cuenta Google verificada.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: { redirectTo: window.location.href }
+                  });
+                } catch {
+                  toast.error('No se pudo abrir Google Login');
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
+            >
+              Google
+            </button>
+          </div>
+        )}
+
+        {fiadoMarginEval?.isOverLimit && (
+          <div className="mb-2 p-2.5 rounded-xl border text-[11px] bg-rose-50 border-rose-300 text-rose-900">
+            <p className="font-black text-rose-700">
+              ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoMarginEval.excessOverLimit)}. Abona primero o paga hoy por otro medio.
+            </p>
+          </div>
+        )}
+
+        {fiadoTopeEval && (
+          <div className={`mb-2 p-2.5 rounded-xl border text-[11px] space-y-1 ${
+            fiadoTopeEval.isOverLimit
+              ? 'bg-rose-50 border-rose-300 text-rose-900'
+              : 'bg-amber-50/80 border-amber-200 text-amber-950'
+          }`}>
+            <div className="flex items-center justify-between font-black">
+              <span>🤝 Cuenta Fiada VIP (#{effectivePromo.code})</span>
+              <span className={fiadoTopeEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
+                {fiadoTopeEval.tierLabel}
+              </span>
+            </div>
+            {fiadoTopeEval.surchargeAmount > 0 && (
+              <div className="flex items-center justify-between text-amber-900">
+                <span>Recargo por fiado (+{fiadoTopeEval.effectiveRatePct}%)</span>
+                <span className="font-bold">+{formatCOP(fiadoTopeEval.surchargeAmount)}</span>
+              </div>
+            )}
+            {fiadoTopeEval.fiadoLimit > 0 && (
+              <div className="flex items-center justify-between text-[10px] text-stone-600">
+                <span>Cupo disponible: <strong>{formatCOP(fiadoTopeEval.remainingCredit)}</strong> / {formatCOP(fiadoTopeEval.fiadoLimit)}</span>
+                <span>{fiadoTopeEval.orders30d} ped./30d</span>
+              </div>
+            )}
+            {fiadoTopeEval.isOverLimit && (
+              <p className="font-black text-rose-700 pt-0.5">
+                ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoTopeEval.excessOverLimit)}. Abona primero o paga hoy por otro medio.
+              </p>
+            )}
+          </div>
+        )}
+
+        {discountAmount > 0 && (
+          <div className="mb-1.5 animate-in fade-in slide-in-from-right-2">
+            <div className="flex justify-between items-center text-emerald-700">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Icon icon="solar:ticket-sale-bold" className="text-base text-emerald-600 shrink-0" />
+                <span className="text-sm font-bold truncate">
+                  {effectivePromo?.is_meal_plan
+                    ? effectivePromo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
+                      ? `Tarifa Preferencial VIP (#${effectivePromo.code})`
+                      : effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE
+                      ? `Descuento Fidelidad VIP (#${effectivePromo.code})`
+                      : effectivePromo.plan_mode === PLAN_MODES.PREPAID_WALLET || mealPlanBreakdown?.isWallet
+                      ? `💳 Billetera VIP (#${effectivePromo.code})`
+                      : `1 Crédito Tiquetera (#${effectivePromo.code})`
+                    : `Descuento (${effectivePromo?.code || effectivePromo?.name})`}
+                </span>
+              </div>
+              <span className="text-sm font-black text-emerald-700 shrink-0 ml-2">
+                -{formatCOP(discountAmount)}
+              </span>
+            </div>
+
+            {effectivePromo?.is_meal_plan && mealPlanBreakdown?.hasEligibleItem && (
+              <div className={`mt-1.5 p-2.5 rounded-xl border text-[11px] space-y-1 ${
+                mealPlanBreakdown.isWallet
+                  ? 'bg-violet-50/80 border-violet-200/80'
+                  : 'bg-emerald-50/80 border-emerald-200/80'
+              }`}>
+                {mealPlanBreakdown.isWallet ? (
+                  <>
+                    {mealPlanBreakdown.pctDiscount > 0 && (
+                      <div className="flex items-center justify-between text-emerald-800 font-bold">
+                        <span>🏷️ Descuento VIP (-{mealPlanBreakdown.walletDiscountPct}% en carta)</span>
+                        <span>-{formatCOP(mealPlanBreakdown.pctDiscount)}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-violet-900 font-bold">
+                      <span>💳 Saldo prepago aplicado</span>
+                      <span>-{formatCOP(mealPlanBreakdown.walletApplied)}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-violet-700 text-[10px]">
+                      <span>Saldo restante tras este pedido</span>
+                      <span className="font-black">{formatCOP(mealPlanBreakdown.walletRemainingAfter)}</span>
+                    </div>
+                    <div className="pt-1 border-t border-violet-200/70 flex items-center justify-between font-black">
+                      <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-violet-900'}>
+                        {mealPlanBreakdown.isHybrid
+                          ? '💳 Pago Híbrido (saldo + excedente hoy)'
+                          : '✨ 100% cubierto por tu Billetera VIP'}
+                      </span>
+                      <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-violet-900'}>
+                        {formatCOP(mealPlanBreakdown.outOfPocketSubtotal)}
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-emerald-900 font-bold">
+                      <span className="truncate pr-2">
+                        🎟️ Cubre: {mealPlanBreakdown.qualifyingItemName}
+                      </span>
+                      <span className="shrink-0">-{formatCOP(mealPlanBreakdown.discountAmount)}</span>
+                    </div>
+                    {mealPlanBreakdown.itemUpgradeDiff > 0 && (
+                      <div className="flex items-center justify-between text-amber-800">
+                        <span>↗ Diferencia por plato superior</span>
+                        <span className="font-bold">+{formatCOP(mealPlanBreakdown.itemUpgradeDiff)}</span>
+                      </div>
+                    )}
+                    {mealPlanBreakdown.extrasAmount > 0 && (
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>✨ Extras / modificadores</span>
+                        <span className="font-bold">+{formatCOP(mealPlanBreakdown.extrasAmount)}</span>
+                      </div>
+                    )}
+                    {mealPlanBreakdown.otherItemsAmount > 0 && (
+                      <div className="flex items-center justify-between text-stone-600">
+                        <span>🍽️ Otros ítems del carrito</span>
+                        <span className="font-bold">+{formatCOP(mealPlanBreakdown.otherItemsAmount)}</span>
+                      </div>
+                    )}
+                    <div className="pt-1 border-t border-emerald-200/70 flex items-center justify-between font-black">
+                      <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
+                        {mealPlanBreakdown.isHybrid
+                          ? '💳 Pago Híbrido (1 crédito + saldo hoy)'
+                          : '✨ 100% cubierto por tu crédito de hoy'}
+                      </span>
+                      <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
+                        {formatCOP(mealPlanBreakdown.outOfPocketSubtotal)}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {packagingFeeTotal > 0 && (fulfillmentType === 'takeaway' || fulfillmentType === 'delivery') && (
+          <div className="flex justify-between items-center mb-1 animate-in fade-in slide-in-from-right-2">
+            <span className="text-sm text-neutral-500 font-medium">Empaque</span>
+            <span className="text-sm font-semibold text-neutral-700">{formatCOP(packagingFeeTotal)}</span>
+          </div>
+        )}
+        {fulfillmentType === 'delivery' && (
+          <div className="flex justify-between items-center mb-1 animate-in fade-in slide-in-from-right-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-neutral-500 font-medium">Costo de Domicilio</span>
+              {deliveryFee === 0 && isFreeDeliveryPromoActive && (
+                <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
+                  {isMealPlanDeliveryCovered ? 'Plan Todo Incluido' : freeDeliveryPromo?.name ? 'Promo' : 'Cupón'}
+                </span>
+              )}
+            </div>
+            <span className={`text-sm font-semibold ${deliveryFee > 0 ? 'text-emerald-700' : isFreeDeliveryPromoActive ? 'text-emerald-600 font-black' : 'text-neutral-600'}`}>
+              {deliveryFee > 0 ? formatCOP(deliveryFee) : isMealPlanDeliveryCovered ? 'Incluido en tu Plan 🛵' : isFreeDeliveryPromoActive ? '¡GRATIS! 🎉' : dynamicDelivery ? (dynamicDeliveryQuote.ready ? 'Gratis por cercanía' : 'Confirma el pin') : '$ 0'}
+            </span>
+          </div>
+        )}
+        {isTipEnabled && (
+          <div className="flex justify-between items-center mb-1">
+            <label className="flex items-center gap-2 cursor-pointer group">
+              <div className="relative flex items-center">
+                <input
+                  type="checkbox"
+                  checked={includeTip}
+                  onChange={(e) => setIncludeTip(e.target.checked)}
+                  className="w-4 h-4 text-[#2f4131] bg-gray-100 border-gray-300 rounded focus:ring-[#2f4131] cursor-pointer"
+                />
+              </div>
+              <span className="text-sm text-neutral-500 font-medium group-hover:text-neutral-700 transition-colors">
+                Incluir servicio voluntario ({tipPercentage}%)
+              </span>
+            </label>
+            <span className="text-sm font-semibold text-neutral-700">
+              {includeTip ? formatCOP(serviceFeeAmount) : '-'}
+            </span>
+          </div>
+        )}
+        {!isTipEnabled && (
+          <div className="flex justify-between items-center text-sm text-neutral-400">
+            <span>Sin costo de servicio</span>
+            <span>-</span>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderMobileStickyBar = () => {
+    if (items.length === 0) return null;
+
+    if (blockedByStore) {
+      return (
+        <div
+          className="px-4 pt-3 bg-amber-50 border-t border-amber-200"
+          style={{ paddingBottom: "max(0.9rem, calc(env(safe-area-inset-bottom, 0px) + 0.65rem))" }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Icon icon="solar:clock-circle-bold" className="text-amber-600 text-xl shrink-0" />
+            <div className="min-w-0 text-xs">
+              <p className="font-black text-amber-950">
+                {storeStatusInfo.isScheduleClosed ? '🌙 Fuera de Horario' : '🔒 Cocina en Pausa'}
+              </p>
+              <p className="text-amber-800 truncate">
+                {storeStatusInfo.message || 'Tus platos quedan guardados para cuando abramos.'}
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (!isWithinOrderLimit && !isPOSMode) {
+      return (
+        <div
+          className="px-4 pt-3 bg-neutral-900 text-neutral-100"
+          style={{ paddingBottom: "max(0.9rem, calc(env(safe-area-inset-bottom, 0px) + 0.65rem))" }}
+        >
+          <p className="text-xs font-semibold">
+            El restaurante alcanzó su límite de pedidos este mes. Intenta más tarde.
+          </p>
+        </div>
+      );
+    }
+
+    const isDirectConfirm = (initialMesa || isPOSMode) && !isDarkKitchen && (!hasRestrictedItems || isPOSMode);
+
+    return (
+      <div
+        className="px-4 pt-2.5 bg-white flex items-center justify-between gap-3"
+        style={{ paddingBottom: "max(0.85rem, calc(env(safe-area-inset-bottom, 0px) + 0.6rem))" }}
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">Total</span>
+            {discountAmount > 0 && (
+              <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-full">
+                -{formatCOP(discountAmount)}
+              </span>
+            )}
+          </div>
+          <p className="text-xl font-black tracking-tight text-[#2f4131] tabular-nums leading-tight">
+            {formatCOP(finalTotal)}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (isDirectConfirm) {
+              handleConfirmOrder(e);
+            } else {
+              setShowFulfillmentSelector(true);
+            }
+          }}
+          disabled={!items.length || (isDirectConfirm && isSubmitting)}
+          className="flex min-h-[48px] px-5 py-2 items-center justify-center gap-2 rounded-2xl bg-[#2f4131] active:bg-[#202c21] text-white shadow-lg shadow-[#2f4131]/20 transition-all active:scale-[0.98] cursor-pointer touch-manipulation select-none shrink-0 disabled:opacity-50"
+        >
+          {isDirectConfirm && isSubmitting ? (
+            <Icon icon="line-md:loading-loop" className="text-lg pointer-events-none" />
+          ) : (
+            <div className="flex flex-col items-start text-left leading-tight pointer-events-none">
+              <span className="text-sm font-black flex items-center gap-1.5">
+                {isDirectConfirm
+                  ? 'Confirmar Pedido'
+                  : requiresScheduledOrder
+                  ? 'Continuar'
+                  : 'Elegir entrega'}
+                <Icon icon="heroicons:arrow-right" className="text-base" />
+              </span>
+              {requiresScheduledOrder && !isDirectConfirm && (
+                <span className="text-[10px] font-semibold text-white/80">
+                  📅 {selectedScheduleDisplay}
+                </span>
+              )}
+            </div>
+          )}
+        </button>
+      </div>
+    );
+  };
+
   const renderCheckoutFooter = (idSuffix = "") => {
     if (items.length === 0) return null;
     const toggleId = `paid-toggle-${idSuffix}`;
     return (
       <div className="w-full bg-white border-t border-neutral-100 shadow-[0_-10px_40px_rgba(0,0,0,0.03)] transition-all">
-        <div className="px-4 py-3 sm:px-6 sm:py-4 border-b border-neutral-100/60 border-dashed">
-          {/* Coupon Code Section */}
-          <div className="mb-3 pt-0.5">
-            {appliedCoupon ? (
-              <div className="flex items-center justify-between p-2.5 bg-emerald-50 border border-emerald-200/90 rounded-xl shadow-2xs animate-in fade-in slide-in-from-top-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                    <Icon icon="solar:ticket-sale-bold" className="text-base" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono font-black text-xs text-emerald-950 uppercase tracking-wider">
-                        {appliedCoupon.is_meal_plan
-                          ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
-                            ? `Fiado VIP #${appliedCoupon.code}`
-                            : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
-                            ? `Recarga VIP #${appliedCoupon.code}`
-                            : `Tiquetera #${appliedCoupon.code}`
-                          : (appliedCoupon.code || appliedCoupon.name)}
-                      </span>
-                      <span className="text-[10px] font-black bg-emerald-200/80 text-emerald-800 px-1.5 py-0.5 rounded">
-                        {appliedCoupon.is_meal_plan
-                          ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
-                            ? 'Tarifa Preferencial'
-                            : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
-                            ? 'Cuenta con Tope'
-                            : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
-                            ? 'Billetera Prepaga'
-                            : '1 Crédito = 1 Almuerzo'
-                          : appliedCoupon.type === 'percentage_discount'
-                          ? `-${appliedCoupon.value}%`
-                          : appliedCoupon.type === 'free_delivery'
-                          ? 'Envío Gratis'
-                          : `-${formatCOP(appliedCoupon.value)}`}
-                      </span>
-                    </div>
-                    <p className="text-[10px] font-medium text-emerald-700 leading-tight mt-0.5">
-                      {appliedCoupon.is_meal_plan
-                        ? appliedCoupon.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
-                          ? `Ahorras ${formatCOP(discountAmount)} en este pedido${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}. Corte ${appliedCoupon.billing_cycle || 'quincenal'}.`
-                          : appliedCoupon.plan_mode === PLAN_MODES.FIADO_TOPE
-                          ? `Cuenta fiada con tope (corte ${appliedCoupon.billing_cycle || 'quincenal'})${appliedCoupon.includes_delivery ? ' + domicilio incluido' : ''}.`
-                          : appliedCoupon.plan_mode === PLAN_MODES.PREPAID_WALLET
-                          ? `Se descuenta de tu saldo prepago${appliedCoupon.wallet_discount_pct > 0 ? ` con ${appliedCoupon.wallet_discount_pct}% OFF` : ''}.`
-                          : discountAmount > 0
-                          ? `Cubre 1 almuerzo base (-${formatCOP(discountAmount)})${appliedCoupon.includes_delivery ? ' + domicilio del plan' : ' • Domicilio aparte'}. Extras o 2° plato se cobran normal.`
-                          : 'Agrega tu Bowl del Plan o Bento del Día para redimir 1 crédito.'
-                        : appliedCoupon.type === 'free_delivery'
-                        ? 'Domicilio 100% gratis'
-                        : `Ahorras ${formatCOP(discountAmount)}`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRemoveCoupon}
-                  className="text-[11px] font-bold text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded-lg transition-colors shrink-0 cursor-pointer"
-                  title={appliedCoupon.is_meal_plan ? "No usar crédito hoy (Pagar normal)" : "Quitar cupón"}
-                >
-                  {appliedCoupon.is_meal_plan ? 'No usar hoy' : 'Quitar'}
-                </button>
-              </div>
-            ) : skipPlanCreditForOrder && activeMemberPlanSession ? (
-              <div className="flex items-center justify-between p-2.5 bg-stone-100 border border-stone-200 rounded-xl shadow-2xs">
-                <div className="min-w-0">
-                  <span className="block text-xs font-extrabold text-stone-800">
-                    {activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR || activeMemberPlanSession.plan_mode === PLAN_MODES.FIADO_TOPE
-                      ? `Plan Fiado VIP #${activeMemberPlanSession.code} pausado en este pedido`
-                      : activeMemberPlanSession.plan_mode === PLAN_MODES.PREPAID_WALLET
-                      ? `Recarga VIP #${activeMemberPlanSession.code} pausada en este pedido`
-                      : `🎟️ Tiquetera #${activeMemberPlanSession.code} pausada en este pedido`}
-                  </span>
-                  <span className="block text-[10px] text-stone-500">
-                    Pagarás este pedido a tarifa normal sin usar tu beneficio VIP.
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleRestoreMealPlanCredit}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#2f4131] text-white text-[11px] font-bold shrink-0 cursor-pointer"
-                >
-                  {activeMemberPlanSession.plan_mode === PLAN_MODES.CREDITS || !activeMemberPlanSession.plan_mode
-                    ? 'Usar 1 Crédito'
-                    : 'Activar Plan VIP'}
-                </button>
-              </div>
-            ) : automaticDiscountPromo ? (
-              <div className="flex items-center justify-between p-2.5 bg-blue-50 border border-blue-200/80 rounded-xl shadow-2xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Icon icon="solar:sale-bold" className="text-blue-600 text-lg shrink-0" />
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-blue-950">{automaticDiscountPromo.name}</span>
-                    <p className="text-[10px] text-blue-700">Promo automática aplicada ({formatCOP(discountAmount)} de descuento)</p>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div>
-                {!isCouponAccordionOpen ? (
-                  <div className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => setIsCouponAccordionOpen(true)}
-                      className="w-full flex items-center justify-between py-1.5 px-2 text-xs font-bold text-[#2f4131] hover:text-emerald-800 hover:bg-emerald-50/50 rounded-lg transition-all group"
-                    >
-                      <span className="flex items-center gap-1.5">
-                        <Icon icon="solar:ticket-sale-bold" className="text-sm text-emerald-600 group-hover:scale-110 transition-transform" />
-                        <span>¿Tienes un cupón de descuento?</span>
-                      </span>
-                      <span className="text-[11px] text-emerald-700 font-semibold flex items-center gap-0.5">
-                        Ingresar <Icon icon="solar:alt-arrow-right-linear" className="text-xs" />
-                      </span>
-                    </button>
-                    {availableCouponPromos.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 px-2">
-                        {availableCouponPromos.slice(0, 2).map(p => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => handleApplyCoupon(p.code)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70 text-[10px] font-bold text-emerald-800 transition-colors"
-                          >
-                            <Icon icon="solar:ticket-sale-bold" className="text-xs text-emerald-600" />
-                            <span>Usar <strong>{p.code}</strong></span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-2 p-2.5 bg-neutral-50 border border-neutral-200/80 rounded-xl animate-in fade-in slide-in-from-top-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[10px] font-black text-neutral-500 uppercase tracking-wider flex items-center gap-1">
-                        <Icon icon="solar:ticket-sale-bold" className="text-emerald-600 text-xs" />
-                        <span>Cupón de Descuento</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setIsCouponAccordionOpen(false)}
-                        className="text-[10px] font-semibold text-neutral-400 hover:text-neutral-600"
-                      >
-                        Cerrar
-                      </button>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <div className="relative flex-1">
-                        <input
-                          type="text"
-                          value={couponInput}
-                          onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleApplyCoupon();
-                            }
-                          }}
-                          placeholder="Ej: BOKU15"
-                          className="w-full h-9 pl-3 pr-2 text-xs font-mono font-bold tracking-wider bg-white rounded-lg border border-neutral-200 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:tracking-normal placeholder:text-neutral-400"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleApplyCoupon()}
-                        disabled={isApplyingCoupon || !couponInput.trim()}
-                        className="px-3 h-9 bg-[#2f4131] hover:bg-[#202c21] disabled:bg-neutral-200 text-white disabled:text-neutral-400 rounded-lg text-xs font-bold transition-all shrink-0 active:scale-95 flex items-center gap-1"
-                      >
-                        {isApplyingCoupon ? (
-                          <Icon icon="line-md:loading-loop" className="text-sm" />
-                        ) : (
-                          'Aplicar'
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-between items-center mb-1">
-            <span className="text-sm text-neutral-500 font-medium">Subtotal</span>
-            <span className="text-sm font-semibold text-neutral-700">{formatCOP(total)}</span>
-          </div>
-          {mealPlanGoogleLocked && (
-            <div className="mb-2.5 p-3 rounded-xl bg-amber-50 border border-amber-300/90 flex items-center justify-between gap-2.5">
-              <div className="min-w-0 text-[11px] text-amber-950">
-                <p className="font-black">🔐 Inicia sesión con Google para usar tu Plan VIP</p>
-                <p className="text-amber-800 leading-snug mt-0.5">
-                  Por seguridad, tus créditos o saldo prepago solo se aplican con tu cuenta Google verificada.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await supabase.auth.signInWithOAuth({
-                      provider: 'google',
-                      options: { redirectTo: window.location.href }
-                    });
-                  } catch {
-                    toast.error('No se pudo abrir Google Login');
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black shrink-0 cursor-pointer"
-              >
-                Google
-              </button>
-            </div>
-          )}
-
-          {fiadoMarginEval && (
-            <div className={`mb-2 p-2.5 rounded-xl border text-[11px] space-y-1 ${
-              fiadoMarginEval.isOverLimit
-                ? 'bg-rose-50 border-rose-300 text-rose-900'
-                : 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
-            }`}>
-              <div className="flex items-center justify-between font-black">
-                <span>💚 Tarifa Preferencial VIP (#{effectivePromo.code})</span>
-                <span className="text-emerald-700">
-                  Ahorras {formatCOP(fiadoMarginEval.totalDiscount)}
-                </span>
-              </div>
-              {fiadoMarginEval.fiadoLimit > 0 && (
-                <div className="flex items-center justify-between text-[10px] text-stone-600">
-                  <span>Cupo disponible: <strong>{formatCOP(fiadoMarginEval.remainingCredit)}</strong> / {formatCOP(fiadoMarginEval.fiadoLimit)}</span>
-                </div>
-              )}
-              {fiadoMarginEval.isOverLimit && (
-                <p className="font-black text-rose-700 pt-0.5">
-                  ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoMarginEval.excessOverLimit)}.
-                </p>
-              )}
-            </div>
-          )}
-
-          {fiadoTopeEval && (
-            <div className={`mb-2 p-2.5 rounded-xl border text-[11px] space-y-1 ${
-              fiadoTopeEval.isOverLimit
-                ? 'bg-rose-50 border-rose-300 text-rose-900'
-                : 'bg-amber-50/80 border-amber-200 text-amber-950'
-            }`}>
-              <div className="flex items-center justify-between font-black">
-                <span>🤝 Cuenta Fiada VIP (#{effectivePromo.code})</span>
-                <span className={fiadoTopeEval.effectiveRatePct <= 0 ? 'text-emerald-700' : 'text-amber-800'}>
-                  {fiadoTopeEval.tierLabel}
-                </span>
-              </div>
-              {fiadoTopeEval.surchargeAmount > 0 && (
-                <div className="flex items-center justify-between text-amber-900">
-                  <span>Recargo por fiado (+{fiadoTopeEval.effectiveRatePct}%)</span>
-                  <span className="font-bold">+{formatCOP(fiadoTopeEval.surchargeAmount)}</span>
-                </div>
-              )}
-              {fiadoTopeEval.fiadoLimit > 0 && (
-                <div className="flex items-center justify-between text-[10px] text-stone-600">
-                  <span>Cupo disponible: <strong>{formatCOP(fiadoTopeEval.remainingCredit)}</strong> / {formatCOP(fiadoTopeEval.fiadoLimit)}</span>
-                  <span>{fiadoTopeEval.orders30d} ped./30d</span>
-                </div>
-              )}
-              {fiadoTopeEval.isOverLimit && (
-                <p className="font-black text-rose-700 pt-0.5">
-                  ⚠️ Este pedido supera tu tope de fiado por {formatCOP(fiadoTopeEval.excessOverLimit)}. Abona primero o paga hoy por otro medio.
-                </p>
-              )}
-            </div>
-          )}
-
-          {discountAmount > 0 && (
-            <div className="mb-1.5 animate-in fade-in slide-in-from-right-2">
-              <div className="flex justify-between items-center text-emerald-700">
-                <div className="flex items-center gap-1.5">
-                  <Icon icon="solar:ticket-sale-bold" className="text-base text-emerald-600" />
-                  <span className="text-sm font-bold">
-                    {effectivePromo?.is_meal_plan
-                      ? effectivePromo.plan_mode === PLAN_MODES.FIADO_MARGIN_FLOOR
-                        ? `Tarifa Preferencial VIP (#${effectivePromo.code})`
-                        : effectivePromo.plan_mode === PLAN_MODES.FIADO_TOPE
-                        ? `Descuento Fidelidad VIP (#${effectivePromo.code})`
-                        : effectivePromo.plan_mode === PLAN_MODES.PREPAID_WALLET || mealPlanBreakdown?.isWallet
-                        ? `💳 Billetera VIP (#${effectivePromo.code})`
-                        : `1 Crédito Tiquetera (#${effectivePromo.code})`
-                      : `Descuento (${effectivePromo?.code || effectivePromo?.name})`}
-                  </span>
-                </div>
-                <span className="text-sm font-black text-emerald-700">
-                  -{formatCOP(discountAmount)}
-                </span>
-              </div>
-
-              {effectivePromo?.is_meal_plan && mealPlanBreakdown?.hasEligibleItem && (
-                <div className={`mt-1.5 p-2.5 rounded-xl border text-[11px] space-y-1 ${
-                  mealPlanBreakdown.isWallet
-                    ? 'bg-violet-50/80 border-violet-200/80'
-                    : 'bg-emerald-50/80 border-emerald-200/80'
-                }`}>
-                  {mealPlanBreakdown.isWallet ? (
-                    <>
-                      {mealPlanBreakdown.pctDiscount > 0 && (
-                        <div className="flex items-center justify-between text-emerald-800 font-bold">
-                          <span>🏷️ Descuento VIP (-{mealPlanBreakdown.walletDiscountPct}% en carta)</span>
-                          <span>-{formatCOP(mealPlanBreakdown.pctDiscount)}</span>
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between text-violet-900 font-bold">
-                        <span>💳 Saldo prepago aplicado</span>
-                        <span>-{formatCOP(mealPlanBreakdown.walletApplied)}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-violet-700 text-[10px]">
-                        <span>Saldo restante tras este pedido</span>
-                        <span className="font-black">{formatCOP(mealPlanBreakdown.walletRemainingAfter)}</span>
-                      </div>
-                      <div className="pt-1 border-t border-violet-200/70 flex items-center justify-between font-black">
-                        <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-violet-900'}>
-                          {mealPlanBreakdown.isHybrid
-                            ? '💳 Pago Híbrido (saldo + excedente hoy)'
-                            : '✨ 100% cubierto por tu Billetera VIP'}
-                        </span>
-                        <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-violet-900'}>
-                          {formatCOP(mealPlanBreakdown.outOfPocketSubtotal)}
-                        </span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between text-emerald-900 font-bold">
-                        <span className="truncate pr-2">
-                          🎟️ Cubre: {mealPlanBreakdown.qualifyingItemName}
-                        </span>
-                        <span className="shrink-0">-{formatCOP(mealPlanBreakdown.discountAmount)}</span>
-                      </div>
-                      {mealPlanBreakdown.itemUpgradeDiff > 0 && (
-                        <div className="flex items-center justify-between text-amber-800">
-                          <span>↗ Diferencia por plato superior</span>
-                          <span className="font-bold">+{formatCOP(mealPlanBreakdown.itemUpgradeDiff)}</span>
-                        </div>
-                      )}
-                      {mealPlanBreakdown.extrasAmount > 0 && (
-                        <div className="flex items-center justify-between text-stone-600">
-                          <span>✨ Extras / modificadores</span>
-                          <span className="font-bold">+{formatCOP(mealPlanBreakdown.extrasAmount)}</span>
-                        </div>
-                      )}
-                      {mealPlanBreakdown.otherItemsAmount > 0 && (
-                        <div className="flex items-center justify-between text-stone-600">
-                          <span>🍽️ Otros ítems del carrito</span>
-                          <span className="font-bold">+{formatCOP(mealPlanBreakdown.otherItemsAmount)}</span>
-                        </div>
-                      )}
-                      <div className="pt-1 border-t border-emerald-200/70 flex items-center justify-between font-black">
-                        <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
-                          {mealPlanBreakdown.isHybrid
-                            ? '💳 Pago Híbrido (1 crédito + saldo hoy)'
-                            : '✨ 100% cubierto por tu crédito de hoy'}
-                        </span>
-                        <span className={mealPlanBreakdown.isHybrid ? 'text-amber-900' : 'text-emerald-800'}>
-                          {formatCOP(mealPlanBreakdown.outOfPocketSubtotal)}
-                        </span>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {packagingFeeTotal > 0 && (fulfillmentType === 'takeaway' || fulfillmentType === 'delivery') && (
-            <div className="flex justify-between items-center mb-1 animate-in fade-in slide-in-from-right-2">
-              <span className="text-sm text-neutral-500 font-medium">Empaque</span>
-              <span className="text-sm font-semibold text-neutral-700">{formatCOP(packagingFeeTotal)}</span>
-            </div>
-          )}
-          {fulfillmentType === 'delivery' && (
-            <div className="flex justify-between items-center mb-1 animate-in fade-in slide-in-from-right-2">
-              <div className="flex items-center gap-1.5">
-                <span className="text-sm text-neutral-500 font-medium">Costo de Domicilio</span>
-                {deliveryFee === 0 && isFreeDeliveryPromoActive && (
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
-                    {isMealPlanDeliveryCovered ? 'Plan Todo Incluido' : freeDeliveryPromo?.name ? 'Promo' : 'Cupón'}
-                  </span>
-                )}
-              </div>
-              <span className={`text-sm font-semibold ${deliveryFee > 0 ? 'text-emerald-700' : isFreeDeliveryPromoActive ? 'text-emerald-600 font-black' : 'text-neutral-600'}`}>
-                {deliveryFee > 0 ? formatCOP(deliveryFee) : isMealPlanDeliveryCovered ? 'Incluido en tu Plan 🛵' : isFreeDeliveryPromoActive ? '¡GRATIS! 🎉' : dynamicDelivery ? (dynamicDeliveryQuote.ready ? 'Gratis por cercanía' : 'Confirma el pin') : '$ 0'}
-              </span>
-            </div>
-          )}
-          {isTipEnabled && (
-            <div className="flex justify-between items-center mb-1">
-              <label className="flex items-center gap-2 cursor-pointer group">
-                <div className="relative flex items-center">
-                  <input 
-                    type="checkbox" 
-                    checked={includeTip} 
-                    onChange={(e) => setIncludeTip(e.target.checked)}
-                    className="w-4 h-4 text-[#2f4131] bg-gray-100 border-gray-300 rounded focus:ring-[#2f4131] cursor-pointer"
-                  />
-                </div>
-                <span className="text-sm text-neutral-500 font-medium group-hover:text-neutral-700 transition-colors">
-                  Incluir servicio voluntario ({tipPercentage}%)
-                </span>
-              </label>
-              <span className="text-sm font-semibold text-neutral-700">
-                {includeTip ? formatCOP(serviceFeeAmount) : '-'}
-              </span>
-            </div>
-          )}
-          {!isTipEnabled && (
-            <div className="flex justify-between items-center text-sm text-neutral-400">
-              <span>Sin costo de servicio</span>
-              <span>-</span>
-            </div>
-          )}
-        </div>
+        {renderSummarySection()}
         
         <div
           className={`px-4 pt-3 sm:px-6 sm:pt-4 ${idSuffix === 'desktop' ? 'pb-8 sm:pb-6' : 'pb-6'}`}
@@ -2245,19 +2418,6 @@ export default function CartModal({ open, onClose }) {
               </div>
             ) : !showFulfillmentSelector && !initialMesa && !isPOSMode ? (
               <div className="flex flex-col gap-2">
-                {requiresScheduledOrder && (
-                  <div className="bg-sky-50 border border-sky-200 rounded-2xl p-3 flex items-start gap-2.5 animate-in fade-in">
-                    <span className="text-base shrink-0 mt-0.5">📅</span>
-                    <div className="flex-1 text-xs leading-snug">
-                      <p className="font-extrabold text-sky-950">
-                        Pedido Programado ({preorderScheduleConfig.minScheduleLabel || 'Horario especial'})
-                      </p>
-                      <p className="text-sky-800 font-medium mt-0.5">
-                        {hasRestrictedItems ? `Tu pedido incluye ${restrictedCartItems.map(i => i.name).join(', ')}. ` : 'Estamos fuera de horario. Puedes enviar tu pedido ahora para más tarde. '}Elige a continuación la hora en que deseas recibirlo.
-                      </p>
-                    </div>
-                  </div>
-                )}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -2273,7 +2433,7 @@ export default function CartModal({ open, onClose }) {
                     {(blockedByStore)
                       ? "Restaurante Cerrado"
                       : requiresScheduledOrder
-                      ? `Programar pedido (${preorderScheduleConfig.minScheduleLabel || 'Elegir hora'})`
+                      ? `Programar pedido (${selectedScheduleDisplay})`
                       : (fulfillmentType === 'takeaway' 
                           ? "Elegir entrega y horario"
                           : (isDarkKitchen ? "Elegir entrega y horario" : "Confirmar Pedido"))}
@@ -3063,6 +3223,13 @@ export default function CartModal({ open, onClose }) {
                 </div>
               )}
             </div>
+
+            {/* Mobile Step-1 Summary, VIP/Coupon & Schedule Picker (Inside unified scroll) */}
+            {items.length > 0 && !showFulfillmentSelector && (
+              <div className="md:hidden border-t border-neutral-100 bg-white pb-4">
+                {renderSummarySection()}
+              </div>
+            )}
           </div>
           
           {/* Right Column (Upselling + Footer) - Visible only on Desktop */}
@@ -3135,10 +3302,10 @@ export default function CartModal({ open, onClose }) {
             )}
           </div>
 
-          {/* Mobile Footer (Only when in items review step) */}
-          {!showFulfillmentSelector && (
-            <div className="md:hidden flex-shrink-0 bg-white border-t border-neutral-100 shadow-[0_-10px_30px_rgba(0,0,0,0.04)]">
-              {renderCheckoutFooter('mobile')}
+          {/* Mobile Compact Sticky Bar (Only when in items review step) */}
+          {!showFulfillmentSelector && items.length > 0 && (
+            <div className="md:hidden flex-shrink-0 bg-white border-t border-neutral-200/80 shadow-[0_-8px_24px_rgba(0,0,0,0.06)]">
+              {renderMobileStickyBar()}
             </div>
           )}
           
