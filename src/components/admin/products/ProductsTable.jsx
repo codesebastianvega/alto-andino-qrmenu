@@ -4,7 +4,7 @@ import AAImage from '../../ui/AAImage';
 import { computePlatformEffectiveRate, getProductPlatformPrice } from '../../../utils/deliveryPlatforms';
 import {
   ChevronDown, ChevronRight, GripVertical, Pencil, Copy, Trash2,
-  BookOpen, AlertTriangle, RotateCcw
+  BookOpen, AlertTriangle, RotateCcw, Sliders, Link2
 } from 'lucide-react';
 
 function getUnifiedState(product) {
@@ -17,17 +17,14 @@ const STATE_STYLES = {
   available: {
     pill: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     dot: 'bg-emerald-500',
-    label: 'Disponible',
   },
   out_of_stock: {
     pill: 'bg-amber-50 text-amber-900 border-amber-300',
     dot: 'bg-amber-500',
-    label: 'Agotado hoy',
   },
   hidden: {
     pill: 'bg-stone-100 text-stone-600 border-stone-300',
     dot: 'bg-stone-400',
-    label: 'Oculto',
   },
 };
 
@@ -39,6 +36,7 @@ export default function ProductsTable({
   onUpdatePlatformPrice = null,
   onUpdateDirectPrice = null,
   onSetUnifiedState = null,
+  onLinkCategoryToLocation = null,
   onEnterReorderMode = null,
   onViewRecipe = null,
   onDuplicate = null,
@@ -50,8 +48,8 @@ export default function ProductsTable({
   getVisibilityStatus,
 }) {
   const [collapsedCats, setCollapsedCats] = useState({});
+  const [linkingCatId, setLinkingCatId] = useState(null);
 
-  // Agrupar productos filtrados por categoría respetando el orden real de categorías
   const groupedSections = useMemo(() => {
     const catOrder = new Map(categories.map((c, idx) => [c.id, { cat: c, idx }]));
     const groupsMap = new Map();
@@ -101,6 +99,16 @@ export default function ProductsTable({
     setCollapsedCats(prev => ({ ...prev, [catId]: !prev[catId] }));
   };
 
+  const handleLinkCategory = async (catId) => {
+    if (!onLinkCategoryToLocation || !catId) return;
+    setLinkingCatId(catId);
+    try {
+      await onLinkCategoryToLocation(catId, locationFilter);
+    } finally {
+      setLinkingCatId(null);
+    }
+  };
+
   if (filtered.length === 0) {
     return (
       <div className="hidden md:flex flex-col items-center justify-center bg-white rounded-2xl border border-stone-200/90 py-16 px-6 text-center">
@@ -110,11 +118,14 @@ export default function ProductsTable({
     );
   }
 
+  const hasPlatforms = activePlatforms.length > 0;
+  const platColPct = hasPlatforms ? Math.max(12, Math.floor(14 / activePlatforms.length)) : 0;
+
   return (
     <div className="hidden md:block space-y-4">
       {groupedSections.map(section => {
         const isCollapsed = Boolean(collapsedCats[section.id]);
-        const colCount = 5 + activePlatforms.length;
+        const colCount = 7 + activePlatforms.length;
 
         return (
           <div
@@ -173,29 +184,33 @@ export default function ProductsTable({
 
             {!isCollapsed && (
               <div className="overflow-x-auto">
-                <table className="w-full table-fixed min-w-[960px] border-collapse">
+                <table className="w-full table-fixed min-w-[1060px] border-collapse">
                   <colgroup>
-                    <col style={{ width: activePlatforms.length > 0 ? '30%' : '38%' }} />
-                    <col style={{ width: activePlatforms.length > 0 ? '18%' : '22%' }} />
+                    <col style={{ width: hasPlatforms ? '25%' : '32%' }} />
+                    <col style={{ width: hasPlatforms ? '12%' : '14%' }} />
+                    <col style={{ width: hasPlatforms ? '12%' : '14%' }} />
+                    <col style={{ width: hasPlatforms ? '13%' : '15%' }} />
                     {activePlatforms.map(plat => (
-                      <col key={plat.id} style={{ width: `${Math.max(14, Math.floor(20 / activePlatforms.length))}%` }} />
+                      <col key={plat.id} style={{ width: `${platColPct}%` }} />
                     ))}
-                    <col style={{ width: '14%' }} />
-                    <col style={{ width: '10%' }} />
-                    <col style={{ width: '8%' }} />
+                    <col style={{ width: '11%' }} />
+                    <col style={{ width: '7%' }} />
+                    <col style={{ width: '6%' }} />
                   </colgroup>
                   <thead>
                     <tr className="border-b border-stone-200/80 bg-stone-50/50 text-[10px] font-black uppercase tracking-wider text-stone-500">
-                      <th className="text-left px-5 py-3">Plato</th>
-                      <th className="text-left px-4 py-3">Precio & Ganancia</th>
+                      <th className="text-left px-4 py-2.5">Plato</th>
+                      <th className="text-left px-3 py-2.5">Operación</th>
+                      <th className="text-left px-3 py-2.5">Precio & Costo</th>
+                      <th className="text-left px-3 py-2.5">Ganancia Directa</th>
                       {activePlatforms.map(plat => (
-                        <th key={plat.id} className="text-left px-4 py-3 truncate">
+                        <th key={plat.id} className="text-left px-3 py-2.5 truncate">
                           {plat.emoji || '🛵'} {plat.name} ({computePlatformEffectiveRate(plat).effectiveRatePct}%)
                         </th>
                       ))}
-                      <th className="text-left px-4 py-3">Disponibilidad</th>
-                      <th className="text-left px-4 py-3">Receta</th>
-                      <th className="text-right px-5 py-3">Acciones</th>
+                      <th className="text-left px-3 py-2.5">Disponibilidad</th>
+                      <th className="text-left px-3 py-2.5">Receta</th>
+                      <th className="text-right px-4 py-2.5">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -235,7 +250,6 @@ export default function ProductsTable({
                         );
                       }
 
-                      // Precio directo & ganancia en pesos
                       const locPrice = locationFilter !== 'all'
                         ? product.location_product_prices?.find(lp => lp.location_id === locationFilter)?.price
                         : null;
@@ -246,18 +260,21 @@ export default function ProductsTable({
                       const unitProfit = hasMargin ? displayPrice - cost : 0;
                       const margin = hasMargin ? (unitProfit / displayPrice) * 100 : 0;
                       const marginBarColor = margin >= 50 ? 'bg-emerald-500' : margin >= 30 ? 'bg-amber-500' : 'bg-rose-500';
-                      const marginTextColor = margin >= 50 ? 'text-emerald-700' : margin >= 30 ? 'text-amber-700' : 'text-rose-600';
+                      const marginBadgeCls = margin >= 50
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : margin >= 30
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-rose-50 text-rose-700 border-rose-200';
 
-                      // Visibilidad pública (solo mostramos alerta si hay problema real)
                       const vis = getVisibilityStatus ? getVisibilityStatus(product) : null;
                       const hasVisibilityIssue = vis && vis.status !== 'visible' && vis.status !== 'no_filter';
 
-                      // Estación legible
                       const stationLabel = product.station === 'bar'
                         ? 'Barra'
                         : (product.station === 'none' || product.requires_kitchen === false)
                           ? 'Directa'
                           : 'Cocina';
+                      const modGroupCount = Array.isArray(product.modifier_groups) ? product.modifier_groups.length : 0;
 
                       return (
                         <tr
@@ -267,12 +284,12 @@ export default function ProductsTable({
                           }`}
                         >
                           {/* 1. PLATO */}
-                          <td className="px-5 py-3.5 align-middle">
+                          <td className="px-4 py-3 align-middle">
                             <div
                               onClick={() => handleEdit(product)}
-                              className="flex items-center gap-3.5 cursor-pointer min-w-0"
+                              className="flex items-center gap-3 cursor-pointer min-w-0"
                             >
-                              <div className="w-12 h-12 rounded-xl overflow-hidden border border-stone-200/80 bg-stone-100 shrink-0">
+                              <div className="w-11 h-11 rounded-xl overflow-hidden border border-stone-200/80 bg-stone-100 shrink-0">
                                 <AAImage src={product.image_url} alt={product.name} />
                               </div>
                               <div className="min-w-0 flex-1">
@@ -284,94 +301,111 @@ export default function ProductsTable({
                                     {product.description}
                                   </p>
                                 )}
-                                <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
-                                  {product.subcategory && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[140px]">
-                                      {product.subcategory}
-                                    </span>
-                                  )}
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-stone-100 text-stone-600">
-                                    {stationLabel}
-                                  </span>
-                                  {product.is_upsell && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                                      Upsell
-                                    </span>
-                                  )}
-                                  {(product.packaging_fee || 0) > 0 && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-700">
-                                      Empaque +{formatCOP(product.packaging_fee)}
-                                    </span>
-                                  )}
-                                </div>
+                                {(product.subcategory || product.is_upsell) && (
+                                  <div className="flex items-center gap-1.5 mt-1">
+                                    {product.subcategory && (
+                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[140px]">
+                                        {product.subcategory}
+                                      </span>
+                                    )}
+                                    {product.is_upsell && (
+                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                        Upsell
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </td>
 
-                          {/* 2. PRECIO & GANANCIA DIRECTA (editable en línea) */}
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="space-y-1.5">
-                              <div className="flex items-center gap-1.5">
-                                <div className="relative">
-                                  <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-400">$</span>
-                                  <input
-                                    type="number"
-                                    step="500"
-                                    min="0"
-                                    defaultValue={displayPrice}
-                                    key={`${product.id}-price-${displayPrice}`}
-                                    disabled={isOverridden}
-                                    onBlur={e => {
-                                      const v = Number(e.target.value) || 0;
-                                      if (!isOverridden && v !== displayPrice && onUpdateDirectPrice) {
-                                        onUpdateDirectPrice(product, v);
-                                      }
-                                    }}
-                                    onKeyDown={e => {
-                                      if (e.key === 'Enter') e.currentTarget.blur();
-                                    }}
-                                    title={isOverridden ? 'Precio personalizado por sede (edita dentro del plato)' : 'Haz clic para editar el precio directo'}
-                                    className="w-24 pl-5 pr-2 py-1 rounded-lg border border-transparent hover:border-stone-300 focus:border-[#1C2B1E] focus:bg-white bg-stone-50/80 text-right text-sm font-black text-[#1C2B1E] tabular-nums focus:outline-none transition-colors"
-                                  />
-                                </div>
-                                {hasMargin && (
-                                  <span className={`text-xs font-black tabular-nums ${marginTextColor}`}>
-                                    {margin.toFixed(0)}%
-                                  </span>
-                                )}
+                          {/* 2. OPERACIÓN & OPCIONES */}
+                          <td className="px-3 py-3 align-middle">
+                            <div className="space-y-1">
+                              <span className="inline-block text-[11px] font-bold px-2 py-0.5 rounded-md bg-stone-100 text-stone-700">
+                                {stationLabel}
+                              </span>
+                              <div className="flex items-center gap-1 text-[10px] text-stone-500 font-medium">
+                                <Sliders size={10} className="text-stone-400 shrink-0" />
+                                <span>{modGroupCount > 0 ? `${modGroupCount} ${modGroupCount === 1 ? 'opción' : 'opciones'}` : 'Sin opciones'}</span>
                               </div>
-
-                              {/* Mini barra de margen + ganancia real en pesos */}
-                              {hasMargin ? (
-                                <div className="space-y-0.5">
-                                  <div className="w-28 h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full rounded-full ${marginBarColor}`}
-                                      style={{ width: `${Math.max(4, Math.min(100, margin))}%` }}
-                                    />
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-[10px] tabular-nums">
-                                    <span className="font-black text-emerald-700">+{formatCOP(unitProfit)}</span>
-                                    <span className="text-stone-300">·</span>
-                                    <span className="text-stone-500">Costo {formatCOP(cost)}</span>
-                                  </div>
-                                </div>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700">
-                                  <AlertTriangle size={11} />
-                                  Sin costo asignado
+                              {(product.packaging_fee || 0) > 0 && (
+                                <span className="inline-block text-[10px] font-bold text-purple-700">
+                                  Empaque +{formatCOP(product.packaging_fee)}
                                 </span>
                               )}
                             </div>
                           </td>
 
-                          {/* 3. PLATAFORMAS (Rappi / Apps) */}
+                          {/* 3. PRECIO & COSTO */}
+                          <td className="px-3 py-3 align-middle whitespace-nowrap">
+                            <div className="space-y-1">
+                              <div className="relative inline-block">
+                                <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-stone-400">$</span>
+                                <input
+                                  type="number"
+                                  step="500"
+                                  min="0"
+                                  defaultValue={displayPrice}
+                                  key={`${product.id}-price-${displayPrice}`}
+                                  disabled={isOverridden}
+                                  onBlur={e => {
+                                    const v = Number(e.target.value) || 0;
+                                    if (!isOverridden && v !== displayPrice && onUpdateDirectPrice) {
+                                      onUpdateDirectPrice(product, v);
+                                    }
+                                  }}
+                                  onKeyDown={e => {
+                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                  }}
+                                  title={isOverridden ? 'Precio por sede (edita dentro del plato)' : 'Clic para editar precio directo'}
+                                  className="w-24 pl-5 pr-2 py-1 rounded-lg border border-stone-200/80 hover:border-stone-300 focus:border-[#1C2B1E] focus:bg-white bg-stone-50/70 text-right text-xs font-black text-[#1C2B1E] tabular-nums focus:outline-none transition-colors"
+                                />
+                              </div>
+                              <div className="text-[10px] text-stone-500 tabular-nums">
+                                {cost > 0 ? (
+                                  <>Costo <strong className="text-stone-700">{formatCOP(cost)}</strong></>
+                                ) : (
+                                  <span className="text-amber-700 font-bold">Sin costo</span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* 4. GANANCIA DIRECTA */}
+                          <td className="px-3 py-3 align-middle whitespace-nowrap">
+                            {hasMargin ? (
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-sm font-black text-emerald-700 tabular-nums">
+                                    +{formatCOP(unitProfit)}
+                                  </span>
+                                  <span className={`text-[10px] font-black px-1.5 py-0.5 rounded border tabular-nums ${marginBadgeCls}`}>
+                                    {margin.toFixed(0)}%
+                                  </span>
+                                </div>
+                                <div className="w-28 h-1.5 bg-stone-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${marginBarColor}`}
+                                    style={{ width: `${Math.max(4, Math.min(100, margin))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
+                                <AlertTriangle size={12} />
+                                Falta costo
+                              </span>
+                            )}
+                          </td>
+
+                          {/* 5. PLATAFORMAS (Rappi / Apps) */}
                           {activePlatforms.map(plat => {
                             const info = getProductPlatformPrice(product, plat);
                             const hasCost = info.cost > 0;
                             const isBelowSuggested = info.publishedPrice < info.suggestedPrice - 500;
                             return (
-                              <td key={plat.id} className="px-4 py-3 whitespace-nowrap">
+                              <td key={plat.id} className="px-3 py-3 align-middle whitespace-nowrap">
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-1">
                                     <div className="relative">
@@ -391,7 +425,7 @@ export default function ProductsTable({
                                         onKeyDown={e => {
                                           if (e.key === 'Enter') e.currentTarget.blur();
                                         }}
-                                        title={`Precio publicado en ${plat.name}. Sugerido para igualar tu ingreso directo: ${formatCOP(info.suggestedPrice)}`}
+                                        title={`Precio en ${plat.name}. Sugerido: ${formatCOP(info.suggestedPrice)}`}
                                         className={`w-24 pl-5 pr-2 py-1 rounded-lg border text-right text-xs font-black tabular-nums focus:outline-none ${
                                           info.isCustomOverride
                                             ? 'border-amber-300 bg-amber-50/70 text-amber-950 focus:border-amber-500'
@@ -434,15 +468,15 @@ export default function ProductsTable({
                             );
                           })}
 
-                          {/* 4. DISPONIBILIDAD UNIFICADA (Stock + Estado + Alerta Sede) */}
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          {/* 6. DISPONIBILIDAD & VINCULACIÓN DE SEDE */}
+                          <td className="px-3 py-3 align-middle">
                             <div className="space-y-1">
                               <div className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-xs font-bold ${stateMeta.pill}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stateMeta.dot}`} />
                                 <select
                                   value={unifiedState}
                                   onChange={e => onSetUnifiedState && onSetUnifiedState(product, e.target.value)}
-                                  className="bg-transparent focus:outline-none cursor-pointer text-xs font-black pr-1"
+                                  className="bg-transparent focus:outline-none cursor-pointer text-[11px] font-black pr-0.5"
                                   aria-label={`Disponibilidad de ${product.name}`}
                                 >
                                   <option value="available" className="text-stone-900">Disponible</option>
@@ -452,42 +486,55 @@ export default function ProductsTable({
                               </div>
 
                               {hasVisibilityIssue && (
-                                <div className="flex items-center gap-1 text-[10px] font-bold text-amber-700">
-                                  <AlertTriangle size={11} className="shrink-0" />
-                                  <span>{vis.label}</span>
-                                </div>
+                                vis.status === 'cat_not_linked' && product.category_id && onLinkCategoryToLocation ? (
+                                  <button
+                                    type="button"
+                                    disabled={linkingCatId === product.category_id}
+                                    onClick={() => handleLinkCategory(product.category_id)}
+                                    title={`La categoría "${section.name}" no está activada en esta sede. Haz clic para activarla en 1 segundo.`}
+                                    className="inline-flex items-center gap-1 text-[10px] font-black text-amber-800 hover:text-emerald-800 underline cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Link2 size={11} className="shrink-0" />
+                                    <span>{linkingCatId === product.category_id ? 'Activando...' : 'Activar cat. en sede'}</span>
+                                  </button>
+                                ) : (
+                                  <div className="flex items-center gap-1 text-[10px] font-bold text-amber-700" title="Estado en menú público">
+                                    <AlertTriangle size={11} className="shrink-0" />
+                                    <span className="truncate">{vis.label}</span>
+                                  </div>
+                                )
                               )}
                             </div>
                           </td>
 
-                          {/* 5. RECETA (accionable) */}
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          {/* 7. RECETA */}
+                          <td className="px-3 py-3 align-middle whitespace-nowrap">
                             {recipe ? (
                               <button
                                 type="button"
                                 onClick={() => onViewRecipe && onViewRecipe(recipe)}
                                 title={`Ver ficha técnica: ${recipe.name}`}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 text-[11px] font-black cursor-pointer transition-colors"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200/80 text-[11px] font-black cursor-pointer transition-colors"
                               >
                                 <BookOpen size={12} />
                                 <span>Receta</span>
                               </button>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold">
+                              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
                                 <AlertTriangle size={11} />
-                                <span>Sin receta</span>
+                                <span>Falta</span>
                               </span>
                             )}
                           </td>
 
-                          {/* 6. ACCIONES */}
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1">
+                          {/* 8. ACCIONES */}
+                          <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-0.5">
                               <button
                                 type="button"
                                 onClick={() => handleEdit(product)}
                                 title="Editar plato completo"
-                                className="p-2 rounded-lg text-stone-400 hover:text-[#1C2B1E] hover:bg-stone-100 transition-colors cursor-pointer"
+                                className="p-1.5 rounded-lg text-stone-400 hover:text-[#1C2B1E] hover:bg-stone-100 transition-colors cursor-pointer"
                               >
                                 <Pencil size={14} />
                               </button>
@@ -496,7 +543,7 @@ export default function ProductsTable({
                                   type="button"
                                   onClick={() => onDuplicate(product)}
                                   title="Duplicar plato"
-                                  className="p-2 rounded-lg text-stone-400 hover:text-[#1C2B1E] hover:bg-stone-100 transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-lg text-stone-400 hover:text-[#1C2B1E] hover:bg-stone-100 transition-colors cursor-pointer"
                                 >
                                   <Copy size={14} />
                                 </button>
@@ -505,7 +552,7 @@ export default function ProductsTable({
                                 type="button"
                                 onClick={() => setConfirmDelete(product.id)}
                                 title="Eliminar plato"
-                                className="p-2 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                               >
                                 <Trash2 size={14} />
                               </button>

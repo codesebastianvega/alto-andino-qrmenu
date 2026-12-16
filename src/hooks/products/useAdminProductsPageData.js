@@ -180,6 +180,30 @@ export function useAdminProductsPageData() {
     return false;
   }, [fetchProducts, activeLocationId, refetchMenuData]);
 
+  // Vincular categoría a la sede activa en 1 clic (resuelve "Cat. no vinculada")
+  const linkCategoryToLocation = useCallback(async (categoryId, locId) => {
+    const targetLoc = locId && locId !== 'all' ? locId : activeLocationId;
+    if (!categoryId || !targetLoc) return false;
+    try {
+      const { error } = await supabase
+        .from('location_categories')
+        .upsert(
+          { location_id: targetLoc, category_id: categoryId, is_active: true },
+          { onConflict: 'location_id,category_id' }
+        );
+      if (error) throw error;
+      toast.success('Categoría activada en esta sede');
+      await fetchCategories('all');
+      fetchProducts(activeLocationId);
+      if (refetchMenuData) refetchMenuData();
+      return true;
+    } catch (err) {
+      console.error('Error vinculando categoría a sede:', err);
+      toast.error('No se pudo activar la categoría en la sede');
+      return false;
+    }
+  }, [activeLocationId, fetchCategories, fetchProducts, refetchMenuData]);
+
   // Duplicar plato (abre ProductForm precargado sin id)
   const handleDuplicate = useCallback((product) => {
     if (!product) return;
@@ -489,6 +513,7 @@ export function useAdminProductsPageData() {
     updateProductPlatformPrice,
     updateProductDirectPrice,
     setProductUnifiedState,
+    linkCategoryToLocation,
     handleDuplicate,
     viewingRecipe,
     setViewingRecipe,

@@ -88,6 +88,7 @@ export default function AdminProducts() {
         onUpdatePlatformPrice={p.updateProductPlatformPrice}
         onUpdateDirectPrice={p.updateProductDirectPrice}
         onSetUnifiedState={p.setProductUnifiedState}
+        onLinkCategoryToLocation={p.linkCategoryToLocation}
         onEnterReorderMode={p.enterReorderMode}
         onViewRecipe={(rec) => p.setViewingRecipe(rec)}
         onDuplicate={p.handleDuplicate}
