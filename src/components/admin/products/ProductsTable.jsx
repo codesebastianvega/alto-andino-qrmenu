@@ -173,19 +173,29 @@ export default function ProductsTable({
 
             {!isCollapsed && (
               <div className="overflow-x-auto">
-                <table className="w-full border-collapse">
+                <table className="w-full table-fixed min-w-[960px] border-collapse">
+                  <colgroup>
+                    <col style={{ width: activePlatforms.length > 0 ? '30%' : '38%' }} />
+                    <col style={{ width: activePlatforms.length > 0 ? '18%' : '22%' }} />
+                    {activePlatforms.map(plat => (
+                      <col key={plat.id} style={{ width: `${Math.max(14, Math.floor(20 / activePlatforms.length))}%` }} />
+                    ))}
+                    <col style={{ width: '14%' }} />
+                    <col style={{ width: '10%' }} />
+                    <col style={{ width: '8%' }} />
+                  </colgroup>
                   <thead>
-                    <tr className="border-b border-stone-100 bg-white text-[10px] font-black uppercase tracking-wider text-stone-400">
-                      <th className="text-left px-4 py-2.5 min-w-[290px]">Plato</th>
-                      <th className="text-left px-4 py-2.5 min-w-[185px]">Precio & Ganancia Directa</th>
+                    <tr className="border-b border-stone-200/80 bg-stone-50/50 text-[10px] font-black uppercase tracking-wider text-stone-500">
+                      <th className="text-left px-5 py-3">Plato</th>
+                      <th className="text-left px-4 py-3">Precio & Ganancia</th>
                       {activePlatforms.map(plat => (
-                        <th key={plat.id} className="text-left px-4 py-2.5 min-w-[180px]">
+                        <th key={plat.id} className="text-left px-4 py-3 truncate">
                           {plat.emoji || '🛵'} {plat.name} ({computePlatformEffectiveRate(plat).effectiveRatePct}%)
                         </th>
                       ))}
-                      <th className="text-left px-4 py-2.5 min-w-[155px]">Disponibilidad</th>
-                      <th className="text-left px-4 py-2.5 min-w-[115px]">Receta</th>
-                      <th className="text-right px-4 py-2.5 min-w-[105px]">Acciones</th>
+                      <th className="text-left px-4 py-3">Disponibilidad</th>
+                      <th className="text-left px-4 py-3">Receta</th>
+                      <th className="text-right px-5 py-3">Acciones</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -257,10 +267,10 @@ export default function ProductsTable({
                           }`}
                         >
                           {/* 1. PLATO */}
-                          <td className="px-4 py-3">
+                          <td className="px-5 py-3.5 align-middle">
                             <div
                               onClick={() => handleEdit(product)}
-                              className="flex items-start gap-3 cursor-pointer"
+                              className="flex items-center gap-3.5 cursor-pointer min-w-0"
                             >
                               <div className="w-12 h-12 rounded-xl overflow-hidden border border-stone-200/80 bg-stone-100 shrink-0">
                                 <AAImage src={product.image_url} alt={product.name} />
@@ -270,13 +280,13 @@ export default function ProductsTable({
                                   {product.name}
                                 </p>
                                 {product.description && (
-                                  <p className="text-[11px] text-stone-400 line-clamp-1 mt-0.5">
+                                  <p className="text-[11px] text-stone-400 truncate mt-0.5">
                                     {product.description}
                                   </p>
                                 )}
                                 <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
                                   {product.subcategory && (
-                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100">
+                                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-100 truncate max-w-[140px]">
                                       {product.subcategory}
                                     </span>
                                   )}
