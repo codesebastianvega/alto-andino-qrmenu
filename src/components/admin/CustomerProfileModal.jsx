@@ -634,7 +634,7 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 260 }}
-            className="relative w-full max-w-3xl h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col z-10"
+            className="relative w-full max-w-5xl h-full bg-white border-l border-stone-200 shadow-2xl flex flex-col z-10"
           >
             {/* Header */}
             <div className="p-6 border-b border-gray-200 bg-gray-50/50 flex items-start justify-between">
