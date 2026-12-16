@@ -393,24 +393,32 @@ export default function MealPlansAdminSection({
       delivery_fee: Number(firstTier.delivery_fee) || 0,
       soup_preference: programConfig.default_soup_preference || 'flexible',
       payment_status: 'paid',
-      default_address: '',
-      default_delivery_notes: '',
+      default_address: prefill?.address || '',
+      default_delivery_notes: prefill?.delivery_notes || '',
       default_coords: null,
       default_time: '12:30 PM',
-      dietary_notes: programConfig.default_dietary_rules || ''
+      dietary_notes: prefill?.dietary_notes || programConfig.default_dietary_rules || ''
     });
     setShowModal(true);
   }, [activeTiers, programConfig]);
 
   useEffect(() => {
-    if (prefillCustomer) {
-      setActiveTab('subscribers');
+    if (!prefillCustomer || loading) return;
+    setActiveTab('subscribers');
+    const prefillPhone = normalizePhoneDigits(prefillCustomer.phone || '');
+    const existing = plans.find(p =>
+      (prefillCustomer.planId && (p.id === prefillCustomer.planId || p.code === prefillCustomer.planId)) ||
+      (prefillPhone && normalizePhoneDigits(p.customer_phone) === prefillPhone)
+    );
+    if (existing) {
+      openEditModal(existing);
+    } else {
       openCreateModal(prefillCustomer);
-      if (typeof onConsumePrefill === 'function') {
-        onConsumePrefill();
-      }
     }
-  }, [prefillCustomer, openCreateModal, onConsumePrefill]);
+    if (typeof onConsumePrefill === 'function') {
+      onConsumePrefill();
+    }
+  }, [prefillCustomer, loading, plans, openCreateModal, onConsumePrefill]);
 
   useEffect(() => {
     if (externalActiveTab === 'subscribers' || externalActiveTab === 'config') {

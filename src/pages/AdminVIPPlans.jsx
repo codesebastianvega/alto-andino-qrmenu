@@ -41,6 +41,22 @@ export default function AdminVIPPlans() {
   const [adminProducts, setAdminProducts] = useState([]);
 
   useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('aluna_vip_prefill');
+      if (raw) {
+        sessionStorage.removeItem('aluna_vip_prefill');
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.name || parsed.phone || parsed.planId)) {
+          setPrefillCustomer(parsed);
+          setSectionTab('plans');
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
     const bid = promoData.activeBrandId;
     if (!bid) return;
     let cancelled = false;

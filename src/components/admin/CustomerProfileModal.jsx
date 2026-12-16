@@ -1,14 +1,24 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   X, Phone, ShoppingBag, Calendar, DollarSign, 
   TrendingUp, Star, MessageSquare, ExternalLink,
   ChevronRight, Clock, MapPin, Hash, Users, Zap, Ghost, MinusCircle,
-  AlertTriangle, Tag, CheckCircle2, Trash2, Check, CreditCard, Wallet, Banknote, HandCoins, Smartphone
+  AlertTriangle, Tag, CheckCircle2, Trash2, Check, CreditCard, Wallet, Banknote, HandCoins, Smartphone,
+  Crown, ArrowRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Portal from '../Portal';
+import { supabase } from '../../config/supabase';
 import { usePaymentMethods } from '../../hooks/usePaymentMethods';
 import { useAuth } from '../../context/AuthContext';
+import { useMenuData } from '../../context/MenuDataContext';
+import {
+  PLAN_MODES,
+  BILLING_CYCLES,
+  getConfiguredMealPlans,
+  getPlanMode,
+  normalizePhoneDigits
+} from '../../utils/mealPlans';
 
 const SEGMENT_CONFIG = {
   vip: { 
@@ -81,6 +91,97 @@ function CustomerProfileModalInner({
 }) {
   const { paymentMethods: brandMethods } = usePaymentMethods();
   const { activeBrand } = useAuth();
+  const { restaurantSettings } = useMenuData();
+
+  // Plan Comercial VIP en vivo para este cliente
+  const [livePlans, setLivePlans] = useState(() => getConfiguredMealPlans(restaurantSettings));
+  const [togglingPlan, setTogglingPlan] = useState(false);
+
+  useEffect(() => {
+    const bid = activeBrand?.id;
+    if (!bid) return;
+    let cancelled = false;
+    supabase
+      .from('restaurant_settings')
+      .select('id, location_id, brand_concepts')
+      .eq('brand_id', bid)
+      .then(({ data }) => {
+        if (cancelled || !Array.isArray(data)) return;
+        const brandRow = data.find(r => !r.location_id) || data[0] || null;
+        setLivePlans(getConfiguredMealPlans(brandRow));
+      });
+    return () => { cancelled = true; };
+  }, [activeBrand?.id, customer.key]);
+
+  const customerVipPlan = useMemo(() => {
+    const phone10 = normalizePhoneDigits(customer.phone || customer.key);
+    if (!phone10) return null;
+    return (livePlans || []).find(p => normalizePhoneDigits(p.customer_phone) === phone10) || null;
+  }, [livePlans, customer.phone, customer.key]);
+
+  const handleOpenVipPlans = (existingPlan = null) => {
+    try {
+      sessionStorage.setItem('aluna_vip_prefill', JSON.stringify({
+        name: customer.name || '',
+        phone: customer.phone || '',
+        email: customer.email || '',
+        address: customer.address || '',
+        delivery_notes: customer.deliveryNotes || '',
+        dietary_notes: memPreferences || customer.preferences || '',
+        planId: existingPlan ? (existingPlan.id || existingPlan.code) : null,
+      }));
+    } catch {
+      // ignore storage errors
+    }
+    onClose();
+    window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'vip_plans' } }));
+  };
+
+  const handleToggleVipPlanStatus = async (plan) => {
+    if (!activeBrand?.id || !plan) return;
+    const isPaused = plan.status === 'paused';
+    const nextStatus = isPaused ? 'active' : 'paused';
+    const confirmMsg = isPaused
+      ? `¿Reactivar el plan VIP de ${customer.name}?`
+      : `¿Pasar a ${customer.name} a Cliente Normal (pausar su plan VIP)? Sus precios volverán a ser los normales hasta que lo reactives.`;
+    if (!window.confirm(confirmMsg)) return;
+
+    setTogglingPlan(true);
+    try {
+      const { data: rsRows, error } = await supabase
+        .from('restaurant_settings')
+        .select('id, brand_concepts')
+        .eq('brand_id', activeBrand.id);
+      if (error) throw error;
+
+      const updatedPlans = (livePlans || []).map(p =>
+        (p.id || p.code) === (plan.id || plan.code)
+          ? { ...p, status: nextStatus, updated_at: new Date().toISOString() }
+          : p
+      );
+
+      await Promise.all(
+        (rsRows || []).map(row => {
+          const existingConcepts = Array.isArray(row.brand_concepts) ? row.brand_concepts : [];
+          const mealConcept = existingConcepts.find(c => c && c.id === 'meal_plans_config') || { id: 'meal_plans_config' };
+          const nextConcepts = [
+            ...existingConcepts.filter(c => c && c.id !== 'meal_plans_config'),
+            { ...mealConcept, plans: updatedPlans, updated_at: new Date().toISOString() }
+          ];
+          return supabase
+            .from('restaurant_settings')
+            .update({ brand_concepts: nextConcepts })
+            .eq('id', row.id);
+        })
+      );
+
+      setLivePlans(updatedPlans);
+    } catch (err) {
+      alert('No se pudo actualizar el estado del plan: ' + (err.message || 'Error'));
+    } finally {
+      setTogglingPlan(false);
+    }
+  };
 
   // Estado local editable para Memoria del Cliente (100% libre, cero etiquetas quemadas)
   const [memTags, setMemTags] = useState(() => Array.isArray(customer.tags) ? customer.tags : []);
@@ -533,6 +634,83 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
             {/* Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar bg-stone-50/40">
 
+              {/* ── PLAN COMERCIAL / MODALIDAD VIP DEL CLIENTE ── */}
+              {(() => {
+                const mode = customerVipPlan ? getPlanMode(customerVipPlan) : null;
+                const isPaused = customerVipPlan?.status === 'paused';
+                const cycleMeta = customerVipPlan?.billing_cycle
+                  ? BILLING_CYCLES.find(c => c.id === customerVipPlan.billing_cycle)
+                  : null;
+
+                let modeBadge = 'Cliente Normal (sin plan VIP)';
+                let modeDetail = 'Paga precio regular de carta. Puedes asignarle Fiado VIP, Tiquetera o Prepago.';
+                let badgeTone = 'bg-stone-100 text-stone-700 border-stone-200';
+
+                if (customerVipPlan && isPaused) {
+                  modeBadge = 'Cliente Normal · Plan pausado';
+                  modeDetail = `Tenía ${customerVipPlan.plan_label || 'Plan VIP'} (${customerVipPlan.code || 'VIP'}). Reactívalo cuando quieras.`;
+                  badgeTone = 'bg-amber-50 text-amber-800 border-amber-200';
+                } else if (customerVipPlan) {
+                  if (mode === PLAN_MODES.FIADO_MARGIN_FLOOR) {
+                    modeBadge = '💚 Fiado VIP Margen';
+                    modeDetail = `${customerVipPlan.plan_label || 'Tarifa VIP'}${cycleMeta ? ` · Corte ${cycleMeta.shortLabel}` : ''}${Number(customerVipPlan.fiado_limit) > 0 ? ` · Tope $${Number(customerVipPlan.fiado_limit).toLocaleString('es-CO')}` : ''}`;
+                    badgeTone = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                  } else if (mode === PLAN_MODES.FIADO_TOPE) {
+                    modeBadge = '🤝 Fiado con Tope';
+                    modeDetail = `Tope $${Number(customerVipPlan.fiado_limit || 0).toLocaleString('es-CO')}${cycleMeta ? ` · Corte ${cycleMeta.shortLabel}` : ''}`;
+                    badgeTone = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                  } else if (mode === PLAN_MODES.PREPAID_WALLET) {
+                    modeBadge = '💳 Billetera Prepago';
+                    modeDetail = `${customerVipPlan.plan_label || 'Recarga VIP'} · -${Number(customerVipPlan.wallet_discount_pct || 0)}% en carta`;
+                    badgeTone = 'bg-sky-50 text-sky-800 border-sky-200';
+                  } else {
+                    modeBadge = '🎟️ Tiquetera de Créditos';
+                    modeDetail = `${customerVipPlan.plan_label || 'Plan Tiquetera'} · ${Number(customerVipPlan.total_credits || 0)} créditos`;
+                    badgeTone = 'bg-[#1C2B1E] text-white border-[#1C2B1E]';
+                  }
+                }
+
+                return (
+                  <div className="p-4 rounded-2xl bg-white border border-stone-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                          Plan comercial
+                        </span>
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeTone}`}>
+                          {modeBadge}
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-500 mt-1 truncate" title={modeDetail}>
+                        {modeDetail}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {customerVipPlan && (
+                        <button
+                          type="button"
+                          disabled={togglingPlan}
+                          onClick={() => handleToggleVipPlanStatus(customerVipPlan)}
+                          className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {togglingPlan ? 'Guardando...' : isPaused ? 'Reactivar plan' : 'Pasar a Normal'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenVipPlans(customerVipPlan)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1C2B1E] hover:bg-[#2f4131] text-white text-[11px] font-bold transition-colors cursor-pointer"
+                      >
+                        <Crown className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>{customerVipPlan ? 'Cambiar / Editar plan' : 'Asignar plan VIP'}</span>
+                        <ArrowRight className="w-3 h-3 opacity-80" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* ── MEMORIA VIVA DEL CLIENTE (ETIQUETAS, PREFERENCIAS, CUMPLEAÑOS, CONTACTO) ── */}
               <div className="p-4 rounded-2xl bg-white border border-stone-200/90 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -559,16 +737,6 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                         🎂 Felicitar ({customer.daysUntilBirthday === 0 ? 'Hoy' : `en ${customer.daysUntilBirthday}d`})
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'vip_plans' } }));
-                      }}
-                      className="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-black cursor-pointer"
-                    >
-                      🎟️ Planes VIP
-                    </button>
                   </div>
                 </div>
 
