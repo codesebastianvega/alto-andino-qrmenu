@@ -114,11 +114,11 @@ export default function ProductsTable({
                         ? product.location_product_prices?.find(lp => lp.location_id === locationFilter)?.price 
                         : null;
                       
-                      const displayPrice = locPrice !== null && locPrice !== undefined ? locPrice : product.price;
+                      const displayPrice = locPrice !== null && locPrice !== undefined ? Number(locPrice) : Number(product.price || 0);
                       const isOverridden = locPrice !== null && locPrice !== undefined;
 
-                      const hasMargin = product.cost > 0 && product.price > 0;
-                      const margin = hasMargin ? ((product.price - product.cost) / product.price) * 100 : 0;
+                      const hasMargin = product.cost > 0 && displayPrice > 0;
+                      const margin = hasMargin ? ((displayPrice - product.cost) / displayPrice) * 100 : 0;
                       const marginColor = margin >= 45 
                         ? 'text-green-700 bg-green-50 border-green-200' 
                         : margin >= 25 
@@ -132,7 +132,7 @@ export default function ProductsTable({
                               {formatCOP(displayPrice)}
                             </span>
                             {hasMargin && (
-                              <span className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-extrabold tabular-nums border ${marginColor}`}>
+                              <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums border ${marginColor}`}>
                                 {margin.toFixed(0)}%
                               </span>
                             )}

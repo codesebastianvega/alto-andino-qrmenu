@@ -21,7 +21,15 @@ export const STOCK_BADGE = {
   out: { label: 'Agotado',    variant: 'red'   },
 };
 
-const SYSTEM_CONCEPT_IDS = new Set(['operations_model', 'telegram_dispatch']);
+const SYSTEM_CONCEPT_IDS = new Set([
+  'operations_model',
+  'telegram_dispatch',
+  'bento_del_dia_config',
+  'daily_special_config',
+  'delivery_platforms_config',
+  'vip_plans_config',
+  'meal_plans_config',
+]);
 
 export const normalizeBrandConcepts = (concepts = []) => {
   if (!Array.isArray(concepts)) return [];

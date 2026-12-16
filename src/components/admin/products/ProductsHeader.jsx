@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom';
 import { PageHeader, PrimaryButton } from '../ui';
 import { AlertTriangle, Printer } from 'lucide-react';
 
@@ -23,7 +22,7 @@ export default function ProductsHeader({
           <div className="text-[10px] font-black uppercase tracking-widest px-3 py-1.5 bg-white border border-gray-100 rounded-xl text-gray-500 shadow-sm italic flex flex-col items-start sm:items-end shrink-0">
             <span className="text-[8px] text-gray-400 leading-none mb-0.5">Cupo de Catálogo</span>
             <span className={`text-[10px] leading-none ${isAtLimit ? 'text-orange-600' : 'text-gray-900'}`}>
-              {productsCount} / {maxProducts} PRODS
+              {productsCount} / {maxProducts ?? '∞'} PRODS
             </span>
           </div>
           
@@ -41,7 +40,7 @@ export default function ProductsHeader({
           <button
             type="button"
             onClick={() => {
-              window.dispatchEvent(new CustomEvent('aluna:action', { detail: { target: 'menu_print' } }));
+              window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'menu_print' } }));
             }}
             className="flex items-center gap-1.5 py-2.5 px-3.5 sm:py-3 sm:px-4 text-xs font-bold rounded-xl border border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50 shadow-xs transition-colors shrink-0"
             title="Generador de Carta Imprimible y PDF para Rappi / DiDi"
@@ -78,12 +77,13 @@ export default function ProductsHeader({
               </p>
             </div>
           </div>
-          <Link 
-            to="/admin/settings?tab=plan"
-            className="px-6 py-2.5 bg-gray-900 text-white text-[13px] font-bold rounded-xl hover:bg-gray-800 transition-all shadow-md shrink-0"
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('aluna:navigate', { detail: { page: 'settings' } }))}
+            className="px-6 py-2.5 bg-gray-900 text-white text-[13px] font-bold rounded-xl hover:bg-gray-800 transition-all shadow-md shrink-0 cursor-pointer"
           >
             Ver Planes
-          </Link>
+          </button>
         </div>
       )}
     </>

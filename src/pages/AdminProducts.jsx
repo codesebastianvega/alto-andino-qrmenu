@@ -40,7 +40,7 @@ export default function AdminProducts() {
 
   /* ─── Normal mode UI ─── */
   return (
-    <div className="p-4 sm:p-8 max-w-[1700px] mx-auto space-y-6">
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 pb-24 space-y-5">
       <ProductsHeader
         productsCount={p.products.filter(item => !item.is_addon && (item.category_id || item.is_active !== false)).length}
         maxProducts={p.maxProducts}
