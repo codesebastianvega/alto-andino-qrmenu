@@ -35,7 +35,8 @@ export default function ManualOrderModal({
   onOrderCreated,
   brandId: propBrandId,
   locationId,
-  restaurantSettings: propRestaurantSettings
+  restaurantSettings: propRestaurantSettings,
+  initialFulfillmentType = 'delivery'
 }) {
   const { activeBrand, profile } = useAuth();
   const brandId = propBrandId || activeBrand?.id || profile?.brand_id || localStorage.getItem('aa_active_brand_id');
@@ -78,7 +79,13 @@ export default function ManualOrderModal({
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryFee, setDeliveryFee] = useState(4000);
   const [orderNotes, setOrderNotes] = useState('');
-  const [fulfillmentType, setFulfillmentType] = useState('delivery');
+  const [fulfillmentType, setFulfillmentType] = useState(initialFulfillmentType || 'delivery');
+
+  useEffect(() => {
+    if (isOpen && initialFulfillmentType) {
+      setFulfillmentType(initialFulfillmentType);
+    }
+  }, [isOpen, initialFulfillmentType]);
   
   // Autocompletado inteligente de clientes desde CRM/pedidos previos
   const [customerSuggestions, setCustomerSuggestions] = useState([]);
