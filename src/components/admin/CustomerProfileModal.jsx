@@ -89,6 +89,8 @@ function CustomerProfileModalInner({
   const [memNotes, setMemNotes] = useState(() => customer.crmNotes || '');
   const [savingMem, setSavingMem] = useState(false);
   const [memSavedMsg, setMemSavedMsg] = useState(false);
+  const [historyFilter, setHistoryFilter] = useState('all'); // 'all' | 'unpaid' | 'paid' | 'cancelled'
+  const [historyLimit, setHistoryLimit] = useState(15);
 
   const addCustomTag = () => {
     const clean = tagDraft.trim();
@@ -828,180 +830,209 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                 </div>
               </div>
 
-              {/* Historial Detallado de Pedidos */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-gray-600" />
-                    <h3 className="text-xs font-black text-gray-900 uppercase tracking-wider">
-                      Historial de Pedidos ({customer.orderHistory?.length || 0})
-                    </h3>
-                  </div>
-                </div>
+              {/* Historial de Pedidos — Tabla Compacta Estilo Aluna con Filtros */}
+              {(() => {
+                const allOrders = customer.orderHistory || [];
+                const isOrderUnpaid = (o) =>
+                  o.status !== 'cancelled' &&
+                  (o.payment_status === 'pending' ||
+                    String(o.payment_method || '').toLowerCase().includes('fiado') ||
+                    String(o.delivery_notes || '').toLowerCase().includes('fiado'));
 
-                <div className="space-y-2.5">
-                  {customer.orderHistory?.map((order, idx) => {
-                    const isOrdCancelled = order.status === 'cancelled';
-                    const isOrdDelivered = order.status === 'delivered';
-                    const isUnpaid = !isOrdCancelled && (
-                      order.payment_status === 'pending' || 
-                      order.payment_method === 'fiado' ||
-                      String(order.delivery_notes || '').toLowerCase().includes('fiado')
-                    );
+                const unpaidCount = allOrders.filter(isOrderUnpaid).length;
+                const cancelledCount = allOrders.filter(o => o.status === 'cancelled').length;
+                const paidCount = allOrders.length - unpaidCount - cancelledCount;
 
-                    return (
-                      <div 
-                        key={order.id || idx}
-                        className={`p-4 rounded-2xl bg-white border transition-all ${
-                          isUnpaid
-                            ? 'border-amber-300 bg-amber-50/20 shadow-xs'
-                            : isOrdCancelled 
-                            ? 'border-rose-200 bg-rose-50/20' 
-                            : 'border-gray-200/80 shadow-xs'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between mb-2.5 gap-2">
-                          <div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-mono text-xs font-black text-gray-900">
-                                #{order.id?.slice(-4).toUpperCase() || '---'}
-                              </span>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                                isOrdDelivered 
-                                  ? 'bg-emerald-100 text-emerald-800' 
-                                  : isOrdCancelled 
-                                  ? 'bg-rose-100 text-rose-800' 
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}>
-                                {isOrdDelivered ? 'Entregado' : isOrdCancelled ? 'Cancelado' : order.status}
-                              </span>
+                const filteredOrders = allOrders.filter(o => {
+                  if (historyFilter === 'unpaid') return isOrderUnpaid(o);
+                  if (historyFilter === 'cancelled') return o.status === 'cancelled';
+                  if (historyFilter === 'paid') return o.status !== 'cancelled' && !isOrderUnpaid(o);
+                  return true;
+                });
 
-                              {isUnpaid ? (
-                                <span className="px-2 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black uppercase tracking-wider">
-                                  🤝 Fiado / Por Cobrar
-                                </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-black uppercase tracking-wider">
-                                  ✓ Pagado ({order.payment_method || 'Confirmado'})
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[11px] text-gray-400 mt-0.5">
-                              {formatDate(order.created_at)}
-                            </p>
-                          </div>
+                const visibleOrders = filteredOrders.slice(0, historyLimit);
+                const remainingCount = Math.max(0, filteredOrders.length - visibleOrders.length);
 
-                          <div className="text-right shrink-0">
-                            {Number(order.discount_amount || 0) > 0 ? (
-                              <div>
-                                <span className="text-[10px] text-gray-400 line-through block font-medium">
-                                  {formatCurrency(Number(order.total_amount || 0) + Number(order.discount_amount || 0))}
-                                </span>
-                                <p className="text-sm font-black text-emerald-700">{formatCurrency(order.total_amount)}</p>
-                              </div>
-                            ) : (
-                              <p className="text-sm font-black text-gray-900">{formatCurrency(order.total_amount)}</p>
-                            )}
-                            {order.fulfillment_type && (
-                              <span className="text-[10px] text-gray-500 font-medium uppercase block">
-                                {order.fulfillment_type === 'delivery' 
-                                  ? (Number(order.delivery_fee || 0) > 0 ? `🛵 Domicilio (${formatCurrency(order.delivery_fee)})` : '🛵 Domicilio Exonerado ($0)') 
-                                  : '🛍️ Para Llevar'}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Banner de Descuento / Cortesía si aplica */}
-                        {Number(order.discount_amount || 0) > 0 && (
-                          <div className="p-2 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-semibold mb-2.5 border border-emerald-200/80 flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-1.5 font-bold">
-                              <Tag className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              Cortesía: -{formatCurrency(order.discount_amount)}
-                            </span>
-                            {order.discount_reason && (
-                              <span className="text-[10px] text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-md font-medium truncate max-w-[200px]" title={order.discount_reason}>
-                                "{order.discount_reason}"
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Motivo de cancelación si aplica */}
-                        {isOrdCancelled && order.cancellation_reason && (
-                          <div className="p-2.5 rounded-xl bg-rose-100/70 text-rose-800 text-xs font-medium mb-2.5 border border-rose-200">
-                            <span className="font-bold">Motivo de cancelación:</span> "{order.cancellation_reason}"
-                          </div>
-                        )}
-
-                        {/* Items del pedido */}
-                        <div className="flex flex-wrap gap-1.5 pt-1 border-t border-gray-100">
-                          {order.order_items?.map((item, i) => (
-                            <span key={i} className="text-xs text-gray-700 bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-200/80 font-medium">
-                              {item.quantity}x {item.products?.name}
-                            </span>
-                          ))}
-                        </div>
-
-                        {/* Acciones si está pendiente / fiado */}
-                        {isUnpaid && (
-                          <div className="mt-3 pt-2.5 border-t border-amber-200/60 flex items-center justify-between gap-2 flex-wrap">
-                            <span className="text-[11px] font-bold text-amber-800">
-                              Pendiente: {formatCurrency(order.total_amount)}
-                            </span>
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenAdjust(order)}
-                                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition-all border border-indigo-200 flex items-center gap-1 cursor-pointer"
-                                title="Ajustar total, exonerar domicilio o aplicar descuento con motivo"
-                              >
-                                ✏️ Ajustar / Descuento
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => sendFiadoReminder(order)}
-                                className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold transition-all"
-                              >
-                                📱 Recordar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSettlingOrder(order);
-                                  setSettleCustomAmount(String(Number(order.total_amount || 0) - Number(order.paid_amount || 0)));
-                                }}
-                                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-2xs transition-all cursor-pointer"
-                              >
-                                💰 Cobrar
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Botón de ajuste para pedidos ya pagados o entregados */}
-                        {!isUnpaid && !isOrdCancelled && (
-                          <div className="mt-2 pt-2 border-t border-gray-100 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAdjust(order)}
-                              className="text-[10px] font-bold text-gray-400 hover:text-indigo-600 flex items-center gap-1 transition-colors cursor-pointer"
-                            >
-                              ✏️ Ajustar comanda / cortesía
-                            </button>
-                          </div>
-                        )}
+                return (
+                  <div className="bg-white rounded-2xl border border-stone-200/90 overflow-hidden">
+                    {/* Header + Filtros rápidos */}
+                    <div className="px-4 py-3 border-b border-stone-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-[#1C2B1E]" />
+                        <h3 className="text-xs font-black text-[#1C2B1E] uppercase tracking-wider">
+                          Historial de Pedidos ({allOrders.length})
+                        </h3>
                       </div>
-                    );
-                  })}
 
-                  {(!customer.orderHistory || customer.orderHistory.length === 0) && (
-                    <div className="p-8 text-center bg-white rounded-2xl border border-dashed border-gray-200">
-                      <p className="text-xs text-gray-400 font-bold uppercase tracking-wider">Sin pedidos registrados</p>
+                      <div className="inline-flex items-center gap-1 bg-stone-100 p-0.5 rounded-xl text-[11px] font-bold">
+                        {[
+                          { id: 'all', label: `Todos (${allOrders.length})` },
+                          ...(unpaidCount > 0 ? [{ id: 'unpaid', label: `Fiado (${unpaidCount})` }] : []),
+                          { id: 'paid', label: `Pagados (${paidCount})` },
+                          ...(cancelledCount > 0 ? [{ id: 'cancelled', label: `Cancelados (${cancelledCount})` }] : []),
+                        ].map(tab => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => {
+                              setHistoryFilter(tab.id);
+                              setHistoryLimit(15);
+                            }}
+                            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                              historyFilter === tab.id
+                                ? 'bg-white text-stone-900 shadow-2xs'
+                                : 'text-stone-500 hover:text-stone-800'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
+
+                    {/* Tabla compacta */}
+                    {visibleOrders.length === 0 ? (
+                      <div className="px-4 py-10 text-center text-xs text-stone-400">
+                        No hay pedidos en esta categoría.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-stone-50/80 border-b border-stone-100 text-[10px] font-black uppercase tracking-wider text-stone-400">
+                              <th className="px-4 py-2.5">Pedido / Fecha</th>
+                              <th className="px-3 py-2.5">Platos</th>
+                              <th className="px-3 py-2.5">Pago</th>
+                              <th className="px-3 py-2.5 text-right">Total</th>
+                              <th className="px-4 py-2.5 text-right">Acción</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {visibleOrders.map((order, idx) => {
+                              const isOrdCancelled = order.status === 'cancelled';
+                              const isUnpaid = isOrderUnpaid(order);
+                              const balance = Math.max(0, Number(order.total_amount || 0) - Number(order.paid_amount || 0));
+                              const itemsSummary = (order.order_items || [])
+                                .map(it => `${it.quantity}× ${it.products?.name || 'Plato'}`)
+                                .join(', ');
+
+                              return (
+                                <tr
+                                  key={order.id || idx}
+                                  className={`transition-colors ${
+                                    isUnpaid
+                                      ? 'bg-amber-50/35 hover:bg-amber-50/60'
+                                      : isOrdCancelled
+                                      ? 'bg-rose-50/25 hover:bg-rose-50/40'
+                                      : 'hover:bg-stone-50/70'
+                                  }`}
+                                >
+                                  <td className="px-4 py-2.5 whitespace-nowrap">
+                                    <span className="font-mono font-black text-stone-900 text-[11px] block">
+                                      #{order.id?.slice(-4).toUpperCase() || '---'}
+                                    </span>
+                                    <span className="text-[10px] text-stone-400 block">
+                                      {new Date(order.created_at).toLocaleDateString('es-CO', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                      })}
+                                    </span>
+                                  </td>
+
+                                  <td className="px-3 py-2.5 max-w-[230px]">
+                                    <span className="font-semibold text-stone-800 block truncate" title={itemsSummary}>
+                                      {itemsSummary || 'Sin detalle de platos'}
+                                    </span>
+                                    {Number(order.discount_amount || 0) > 0 && (
+                                      <span className="text-[10px] text-emerald-700 font-bold block truncate">
+                                        Desc. -{formatCurrency(order.discount_amount)}
+                                        {order.discount_reason ? ` · ${order.discount_reason}` : ''}
+                                      </span>
+                                    )}
+                                    {isOrdCancelled && order.cancellation_reason && (
+                                      <span className="text-[10px] text-rose-600 font-semibold block truncate">
+                                        Motivo: {order.cancellation_reason}
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="px-3 py-2.5 whitespace-nowrap">
+                                    {isOrdCancelled ? (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">
+                                        Cancelado
+                                      </span>
+                                    ) : isUnpaid ? (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-200">
+                                        🤝 Fiado
+                                      </span>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                        ✓ {String(order.payment_method || 'Pagado').slice(0, 14)}
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                                    {Number(order.discount_amount || 0) > 0 && (
+                                      <span className="text-[10px] text-stone-400 line-through block">
+                                        {formatCurrency(Number(order.total_amount || 0) + Number(order.discount_amount || 0))}
+                                      </span>
+                                    )}
+                                    <span className={`font-black ${isUnpaid ? 'text-rose-600' : 'text-stone-900'}`}>
+                                      {formatCurrency(order.total_amount)}
+                                    </span>
+                                  </td>
+
+                                  <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
+                                      {isUnpaid && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setSettlingOrder(order);
+                                            setSettleCustomAmount(String(balance));
+                                          }}
+                                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black text-[11px] cursor-pointer"
+                                        >
+                                          Cobrar
+                                        </button>
+                                      )}
+                                      {!isOrdCancelled && (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenAdjust(order)}
+                                          title="Ajustar total o aplicar cortesía"
+                                          className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-[11px] cursor-pointer"
+                                        >
+                                          Ajustar
+                                        </button>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {remainingCount > 0 && (
+                      <div className="px-4 py-2.5 bg-stone-50/70 border-t border-stone-100 text-center">
+                        <button
+                          type="button"
+                          onClick={() => setHistoryLimit(l => l + 25)}
+                          className="text-xs font-black text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                        >
+                          Mostrar más pedidos (quedan {remainingCount}) ↓
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             </div>
 
