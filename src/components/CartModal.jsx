@@ -457,8 +457,8 @@ export default function CartModal({ open, onClose }) {
 
   // 3. Effective Promo: entered coupon takes precedence over automatic promo
   const mealPlanProgramConfig = useMemo(
-    () => getMealPlanProgramConfig(restaurantSettings),
-    [restaurantSettings]
+    () => getMealPlanProgramConfig(settings),
+    [settings]
   );
 
   const effectivePromo = appliedCoupon || automaticDiscountPromo;
