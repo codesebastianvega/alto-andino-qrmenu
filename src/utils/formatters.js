@@ -186,6 +186,23 @@ export const parsePaymentMethod = (methodStr, paymentStatus = 'pending') => {
     };
   }
 
+  // 1c. Contra entrega / Pagar al recibir
+  if (lower.includes('contra_entrega') || lower.includes('contra entrega') || lower.includes('al recibir')) {
+    return {
+      label: 'Contra entrega',
+      shortLabel: 'Contra entrega',
+      fullText: 'Contra entrega',
+      detail: 'Cobrar al entregar el pedido',
+      tendered: null,
+      change: null,
+      icon: 'heroicons:banknotes',
+      bg: 'bg-amber-50',
+      text: 'text-amber-900',
+      border: 'border-amber-200',
+      type: 'cod'
+    };
+  }
+
   // 2. Transferencia / Nequi / Bre-B / Daviplata / Bancolombia
   if (
     lower.includes('nequi') ||
