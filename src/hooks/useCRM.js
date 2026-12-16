@@ -840,7 +840,7 @@ export function useCRM() {
         return (normEmail && apEmail && apEmail === normEmail) || (normPhone10 && apPhone && apPhone === normPhone10);
       });
       const MANUAL_ORIGINS = new Set(['pos', 'manual', 'waiter', 'admin', 'whatsapp', 'mesero', 'caja']);
-      const allCustOrders = Array.isArray(customer.orders) ? customer.orders : [];
+      const allCustOrders = Array.isArray(customer.orderHistory) ? customer.orderHistory : [];
       const webOrdersCount = allCustOrders.filter(o => {
         const orig = String(o.origin || '').toLowerCase().trim();
         return orig && !MANUAL_ORIGINS.has(orig);
@@ -848,12 +848,12 @@ export function useCRM() {
       const manualOrdersCount = allCustOrders.length - webOrdersCount;
       customer.webOrdersCount = webOrdersCount;
       customer.manualOrdersCount = manualOrdersCount;
-      customer.hasAppAccount = Boolean(matchedAuthProfile);
+      customer.hasAppAccount = Boolean(matchedAuthProfile || (normEmail && webOrdersCount > 0));
       customer.appAccountEmail = matchedAuthProfile?.email || customer.email || '';
-      customer.appAccountStatus = matchedAuthProfile
+      customer.appAccountStatus = customer.hasAppAccount
         ? 'registered'
         : webOrdersCount > 0
-          ? 'web_guest'
+          ? 'web_user'
           : 'manual_only';
 
       // Último contacto WhatsApp

@@ -673,19 +673,19 @@ Te recordamos cordialmente tu saldo pendiente de ${amountStr}${orderInfo}.${paym
                         title={customer.appAccountEmail ? `Cuenta registrada: ${customer.appAccountEmail}` : 'Usuario con cuenta activa en la app'}
                       >
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        Cuenta App activa
+                        Cuenta App ({customer.webOrdersCount || 0} en App)
                       </span>
-                    ) : customer.appAccountStatus === 'web_guest' ? (
+                    ) : customer.appAccountStatus === 'web_user' ? (
                       <span
                         className="inline-flex items-center gap-1 bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-full text-[10px] font-bold"
-                        title={`${customer.webOrdersCount || 0} pedido(s) desde la web pública sin cuenta registrada`}
+                        title={`${customer.webOrdersCount || 0} pedido(s) desde la App Pública y ${customer.manualOrdersCount || 0} por WhatsApp/Manual`}
                       >
-                        📱 Pide por Web (sin cuenta)
+                        📱 Usa la App ({customer.webOrdersCount} web{customer.manualOrdersCount > 0 ? ` · ${customer.manualOrdersCount} WA` : ''})
                       </span>
                     ) : (
                       <span
                         className="inline-flex items-center gap-1 bg-stone-100 text-stone-600 border border-stone-200 px-2 py-0.5 rounded-full text-[10px] font-bold"
-                        title="No ha pedido ni iniciado sesión en la app pública"
+                        title="Todos sus pedidos han sido registrados por WhatsApp / Manual"
                       >
                         💬 Solo WhatsApp / Manual
                       </span>
