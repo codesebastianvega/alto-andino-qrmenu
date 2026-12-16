@@ -7,6 +7,14 @@ import { useLocations } from '../../context/LocationContext';
 import { useMenuData } from '../../context/MenuDataContext';
 import { getDefaultBrandCoupons } from '../../utils/couponSecurity';
 
+/** Convierte una fecha a formato YYYY-MM-DDTHH:mm en HORA LOCAL (evita el desfase +5h UTC en datetime-local) */
+export function toLocalDateTimeInput(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export const initialPromotionFormState = {
   name: '',
   type: 'free_delivery', // 'free_delivery' | 'percentage_discount' | 'fixed_discount'
@@ -15,11 +23,11 @@ export const initialPromotionFormState = {
   target_ids: [],
   min_order_amount: 0,
   code: '',
-  start_date: new Date().toISOString().slice(0, 16),
-  end_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+  start_date: toLocalDateTimeInput(new Date()),
+  end_date: toLocalDateTimeInput(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
   is_active: true,
   show_banner: true,
-  banner_message: '🎉 ¡Semana de Apertura! Domicilio 100% GRATIS en todos tus pedidos',
+  banner_message: '🎉 ¡Semana Especial! Domicilio 100% GRATIS en todos tus pedidos',
   banner_bg_color: '#047857',
   banner_text_color: '#ffffff',
   location_id: ''
@@ -77,6 +85,12 @@ export function useAdminPromotionsData() {
   const applyTemplate = (templateType) => {
     const now = new Date();
     const oneWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const brandPrefix = String(activeBrand?.name || 'BIENVENIDO')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(0, 8)
+      .toUpperCase() || 'BIENVENIDO';
 
     if (templateType === 'free_delivery_opening') {
       setFormData({
@@ -88,8 +102,8 @@ export function useAdminPromotionsData() {
         min_order_amount: 0,
         banner_message: '🎉 ¡Semana de Apertura! Domicilio 100% GRATIS en todos tus pedidos',
         banner_bg_color: '#047857',
-        start_date: now.toISOString().slice(0, 16),
-        end_date: oneWeek.toISOString().slice(0, 16),
+        start_date: toLocalDateTimeInput(now),
+        end_date: toLocalDateTimeInput(oneWeek),
         is_active: true,
         show_banner: true
       });
@@ -103,8 +117,8 @@ export function useAdminPromotionsData() {
         min_order_amount: 25000,
         banner_message: '✨ ¡10% de Descuento en toda la carta por tiempo limitado!',
         banner_bg_color: '#1e3a8a',
-        start_date: now.toISOString().slice(0, 16),
-        end_date: oneWeek.toISOString().slice(0, 16),
+        start_date: toLocalDateTimeInput(now),
+        end_date: toLocalDateTimeInput(oneWeek),
         is_active: true,
         show_banner: true
       });
@@ -118,26 +132,27 @@ export function useAdminPromotionsData() {
         target_ids: firstCat ? [firstCat.id] : [],
         value: 20,
         min_order_amount: 0,
-        banner_message: `🍱 ¡20% OFF en ${firstCat?.name || 'platos seleccionados'} hoy!`,
+        banner_message: `🔥 ¡20% OFF en ${firstCat?.name || 'platos seleccionados'} hoy!`,
         banner_bg_color: '#9333ea',
-        start_date: now.toISOString().slice(0, 16),
-        end_date: oneWeek.toISOString().slice(0, 16),
+        start_date: toLocalDateTimeInput(now),
+        end_date: toLocalDateTimeInput(oneWeek),
         is_active: true,
         show_banner: true
       });
     } else if (templateType === 'social_coupon') {
+      const dynamicCode = `${brandPrefix}10`;
       setFormData({
         ...initialPromotionFormState,
         name: 'Cupón Personalizado de Carrito (10% OFF)',
         type: 'percentage_discount',
         target: 'all',
         value: 10,
-        code: 'BOKU10',
+        code: dynamicCode,
         min_order_amount: 20000,
-        banner_message: '🎟️ Usa el código BOKU10 en tu carrito y recibe 10% OFF',
+        banner_message: `🎟️ Usa el código ${dynamicCode} en tu carrito y recibe 10% OFF`,
         banner_bg_color: '#b45309',
-        start_date: now.toISOString().slice(0, 16),
-        end_date: oneWeek.toISOString().slice(0, 16),
+        start_date: toLocalDateTimeInput(now),
+        end_date: toLocalDateTimeInput(oneWeek),
         is_active: true,
         show_banner: false
       });
@@ -152,8 +167,8 @@ export function useAdminPromotionsData() {
         min_order_amount: 25000,
         banner_message: '🛵 Cupón DOMIGRATIS: Domicilio sin costo en tu pedido',
         banner_bg_color: '#047857',
-        start_date: now.toISOString().slice(0, 16),
-        end_date: oneWeek.toISOString().slice(0, 16),
+        start_date: toLocalDateTimeInput(now),
+        end_date: toLocalDateTimeInput(oneWeek),
         is_active: true,
         show_banner: false
       });
@@ -230,8 +245,8 @@ export function useAdminPromotionsData() {
       target_ids: promo.target_ids || [],
       min_order_amount: promo.min_order_amount || 0,
       code: promo.code || '',
-      start_date: promo.start_date ? new Date(promo.start_date).toISOString().slice(0, 16) : '',
-      end_date: promo.end_date ? new Date(promo.end_date).toISOString().slice(0, 16) : '',
+      start_date: promo.start_date ? toLocalDateTimeInput(promo.start_date) : '',
+      end_date: promo.end_date ? toLocalDateTimeInput(promo.end_date) : '',
       is_active: promo.is_active ?? true,
       show_banner: promo.show_banner ?? true,
       banner_message: promo.banner_message || '',

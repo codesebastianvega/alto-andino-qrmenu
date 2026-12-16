@@ -1,3 +1,4 @@
+import React, { useState, useMemo } from 'react';
 import { Icon } from '@iconify-icon/react';
 import { formatCOP } from '../../../utils/money';
 import { toast } from '../../Toast';
@@ -11,13 +12,44 @@ export default function PromotionsList({
   onDeletePromo,
   getPromoStatus
 }) {
+  const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'live' | 'inactive'
+
+  const filteredPromotions = useMemo(() => {
+    if (statusFilter === 'all') return promotions;
+    return promotions.filter(p => {
+      const st = getPromoStatus(p);
+      if (statusFilter === 'live') return st.label === 'En Vivo' || st.label === 'Programada';
+      return st.label === 'Inactiva' || st.label === 'Vencida';
+    });
+  }, [promotions, statusFilter, getPromoStatus]);
+
   return (
     <div className="bg-white rounded-2xl border border-neutral-200/80 shadow-xs overflow-hidden">
-      <div className="p-4 border-b border-neutral-100 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider">
-          Listado de Campañas ({promotions.length})
-        </h3>
-        <button 
+      <div className="p-4 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3 flex-wrap">
+          <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider">
+            Listado de Campañas ({filteredPromotions.length})
+          </h3>
+          <div className="inline-flex bg-stone-100 p-0.5 rounded-lg border border-stone-200/70 gap-0.5">
+            {[
+              { id: 'all', label: 'Todas' },
+              { id: 'live', label: 'Activas' },
+              { id: 'inactive', label: 'Pausadas / Vencidas' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                  statusFilter === tab.id ? 'bg-white text-[#1C2B1E] shadow-2xs' : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <button
           onClick={onRefresh}
           className="text-xs text-neutral-500 hover:text-neutral-800 flex items-center gap-1 cursor-pointer"
         >
@@ -31,17 +63,21 @@ export default function PromotionsList({
           <Icon icon="line-md:loading-loop" className="text-3xl mb-2 text-emerald-600" />
           <p className="text-xs font-medium">Cargando campañas promocionales...</p>
         </div>
-      ) : promotions.length === 0 ? (
+      ) : filteredPromotions.length === 0 ? (
         <div className="p-12 text-center text-neutral-400 space-y-3">
           <Icon icon="solar:tag-price-bold" className="text-4xl text-neutral-300" />
-          <p className="text-sm font-bold text-neutral-700">No hay campañas configuradas todavía</p>
+          <p className="text-sm font-bold text-neutral-700">
+            {promotions.length === 0 ? 'No hay campañas configuradas todavía' : 'No hay campañas en este filtro'}
+          </p>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto">
-            Utiliza una plantilla rápida arriba para activar tu primera campaña de Domicilio Gratis o Descuento.
+            {promotions.length === 0
+              ? 'Utiliza una plantilla rápida arriba para activar tu primera campaña de Domicilio Gratis o Descuento.'
+              : 'Prueba cambiando el filtro a "Todas" para ver tus demás campañas.'}
           </p>
         </div>
       ) : (
         <div className="divide-y divide-neutral-100">
-          {promotions.map((promo) => {
+          {filteredPromotions.map((promo) => {
             const status = getPromoStatus(promo);
             return (
               <div key={promo.id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-neutral-50/50 transition-colors">
@@ -79,12 +115,12 @@ export default function PromotionsList({
                           🔒 1 uso por Dispositivo / Teléfono
                         </span>
                       )}
-                      {(promo.code === 'VOLVER10' || promo.coupon_scope === 'pause_only') && (
+                      {promo.coupon_scope === 'pause_only' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100/80 text-amber-900 border border-amber-300">
                           🛡️ Exclusivo Pausa de Cocina (Huella Digital)
                         </span>
                       )}
-                      {(promo.code === 'DISCULPABOKU' || promo.coupon_scope === 'crm_recovery') && (
+                      {promo.coupon_scope === 'crm_recovery' && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200">
                           💛 Exclusivo Recuperación CRM
                         </span>
@@ -102,7 +138,12 @@ export default function PromotionsList({
 
                     <div className="flex items-center gap-3 text-xs text-neutral-500 flex-wrap pt-0.5">
                       <span>
-                        <strong>Beneficio:</strong> {promo.type === 'free_delivery' ? 'Domicilio $0 COP' : `${promo.value}% OFF`}
+                        <strong>Beneficio:</strong>{' '}
+                        {promo.type === 'free_delivery'
+                          ? 'Domicilio $0 COP'
+                          : promo.type === 'fixed_discount'
+                            ? `${formatCOP(promo.value || 0)} OFF`
+                            : `${promo.value || 0}% OFF`}
                       </span>
                       <span>•</span>
                       <span>

@@ -7,9 +7,17 @@ export default function PromotionFormModal({
   formData,
   setFormData,
   onSubmit,
-  isSaving
+  isSaving,
+  allCategories = [],
+  allProducts = []
 }) {
   if (!isOpen) return null;
+
+  const toggleTargetId = (id) => {
+    const current = Array.isArray(formData.target_ids) ? formData.target_ids : [];
+    const next = current.includes(id) ? current.filter(x => x !== id) : [...current, id];
+    setFormData({ ...formData, target_ids: next });
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200">
@@ -47,7 +55,7 @@ export default function PromotionFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
               type="button"
-              onClick={() => setFormData({ ...formData, type: 'free_delivery', target: 'delivery' })}
+              onClick={() => setFormData({ ...formData, type: 'free_delivery', target: 'delivery', target_ids: [] })}
               className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                 formData.type === 'free_delivery'
                   ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500/30'
@@ -62,7 +70,11 @@ export default function PromotionFormModal({
 
             <button
               type="button"
-              onClick={() => setFormData({ ...formData, type: 'percentage_discount' })}
+              onClick={() => setFormData({
+                ...formData,
+                type: 'percentage_discount',
+                target: formData.target === 'delivery' ? 'all' : (formData.target || 'all')
+              })}
               className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                 formData.type === 'percentage_discount'
                   ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-500/30'
@@ -77,7 +89,11 @@ export default function PromotionFormModal({
 
             <button
               type="button"
-              onClick={() => setFormData({ ...formData, type: 'fixed_discount' })}
+              onClick={() => setFormData({
+                ...formData,
+                type: 'fixed_discount',
+                target: formData.target === 'delivery' ? 'all' : (formData.target || 'all')
+              })}
               className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
                 formData.type === 'fixed_discount'
                   ? 'border-purple-500 bg-purple-50/60 ring-1 ring-purple-500/30'
@@ -123,6 +139,81 @@ export default function PromotionFormModal({
             </div>
           </div>
 
+          {/* Alcance del Descuento: Toda la carta / Categorías / Platos específicos */}
+          {formData.type !== 'free_delivery' && (
+            <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="font-bold text-neutral-700 text-xs">¿Dónde aplica este descuento?</label>
+                <div className="inline-flex bg-white p-0.5 rounded-lg border border-stone-200 gap-0.5">
+                  {[
+                    { id: 'all', label: 'Toda la carta' },
+                    { id: 'category', label: 'Categorías' },
+                    { id: 'product', label: 'Platos' },
+                  ].map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, target: opt.id, target_ids: opt.id === formData.target ? formData.target_ids : [] })}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                        (formData.target || 'all') === opt.id ? 'bg-[#1C2B1E] text-white' : 'text-stone-500 hover:bg-stone-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {formData.target === 'category' && (
+                <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
+                  {allCategories.length === 0 ? (
+                    <span className="text-[11px] text-stone-400">No hay categorías cargadas.</span>
+                  ) : allCategories.map(cat => {
+                    const selected = (formData.target_ids || []).includes(cat.id);
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => toggleTargetId(cat.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}{cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {formData.target === 'product' && (
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pt-1">
+                  {allProducts.length === 0 ? (
+                    <span className="text-[11px] text-stone-400">No hay platos cargados.</span>
+                  ) : allProducts.map(prod => {
+                    const selected = (formData.target_ids || []).includes(prod.id);
+                    return (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        onClick={() => toggleTargetId(prod.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-white text-stone-700 border-stone-200 hover:border-stone-400'
+                        }`}
+                      >
+                        {selected ? '✓ ' : ''}{prod.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Código de Cupón Opcional */}
           <div>
             <label className="block font-bold text-neutral-700 mb-1">
@@ -132,7 +223,7 @@ export default function PromotionFormModal({
               type="text"
               value={formData.code}
               onChange={e => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
-              placeholder="Ej: BOKUAPERTURA (dejar vacío si aplica automáticamente)"
+              placeholder="Ej: BIENVENIDO10 (dejar vacío si aplica automáticamente)"
               className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:ring-2 focus:ring-emerald-500/20 font-mono font-bold uppercase"
             />
             <p className="text-[11px] text-neutral-400 mt-1">
