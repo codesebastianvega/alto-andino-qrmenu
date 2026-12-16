@@ -11,15 +11,21 @@ export default function AdminModifierGroups() {
   const {
     activeLocationId,
     isAllLocations,
+    hasMultipleLocations,
     activeLocation,
     modifierGroups,
     filteredGroups,
+    mainCount,
+    subCount,
+    fetchModifierGroups,
     ingredients,
     recipes,
     menuProducts,
     categories,
     activeTab,
     setActiveTab,
+    searchTerm,
+    setSearchTerm,
     expandedGroups,
     toggleGroup,
     isGroupModalOpen,
@@ -53,8 +59,13 @@ export default function AdminModifierGroups() {
     <div className="p-4 sm:p-6 md:p-8 w-full space-y-6 md:space-y-8 animate-fade-in overflow-x-hidden">
       <ModifierGroupsHeader
         isAllLocations={isAllLocations}
+        hasMultipleLocations={hasMultipleLocations}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        mainCount={mainCount}
+        subCount={subCount}
+        searchTerm={searchTerm}
+        setSearchTerm={setSearchTerm}
         onOpenLinkModal={() => setIsLinkModalOpen(true)}
         onOpenCreateGroup={() => handleOpenGroup()}
       />
@@ -122,7 +133,10 @@ export default function AdminModifierGroups() {
       {isLinkModalOpen && (
         <LinkCatalogModal
           isOpen={isLinkModalOpen}
-          onClose={() => setIsLinkModalOpen(false)}
+          onClose={() => {
+            setIsLinkModalOpen(false);
+            fetchModifierGroups?.();
+          }}
           type="modifier_group"
           locationId={activeLocationId}
           locationName={activeLocation?.name}

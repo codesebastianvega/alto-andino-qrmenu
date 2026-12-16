@@ -33,7 +33,9 @@ const DEFAULT_OPTION_FORM = {
 };
 
 export function useAdminModifierGroupsPageData() {
-  const { activeLocationId, isAllLocations, activeLocation } = useLocation();
+  const { activeLocationId, isAllLocations, activeLocation, locations = [] } = useLocation();
+  const hasMultipleLocations = Array.isArray(locations) && locations.length > 1;
+  const effectiveLocationId = hasMultipleLocations ? activeLocationId : 'all';
   const {
     modifierGroups,
     fetchModifierGroups,
@@ -44,7 +46,7 @@ export function useAdminModifierGroupsPageData() {
     createOption,
     updateOption,
     deleteOption,
-  } = useAdminModifierGroups(activeLocationId);
+  } = useAdminModifierGroups(effectiveLocationId);
 
   const { ingredients, fetchIngredients } = useAdminIngredients();
   const { recipes } = useAdminRecipes();
@@ -183,16 +185,28 @@ export function useAdminModifierGroupsPageData() {
     if (saved) setIsOptionModalOpen(false);
   };
 
+  const mainCount = modifierGroups.filter((g) => !g.is_submodifier).length;
+  const subCount = modifierGroups.filter((g) => g.is_submodifier).length;
+
   const filteredGroups = modifierGroups
     .filter((group) => (activeTab === 'sub' ? group.is_submodifier : !group.is_submodifier))
-    .filter((group) => group.name.toLowerCase().includes(searchTerm.toLowerCase()));
+    .filter((group) => {
+      const q = searchTerm.trim().toLowerCase();
+      if (!q) return true;
+      if ((group.name || '').toLowerCase().includes(q)) return true;
+      return (group.options || []).some((opt) => (opt.name || '').toLowerCase().includes(q));
+    });
 
   return {
     activeLocationId,
     isAllLocations,
+    hasMultipleLocations,
     activeLocation,
     modifierGroups,
     filteredGroups,
+    mainCount,
+    subCount,
+    fetchModifierGroups,
     ingredients,
     recipes,
     menuProducts,
